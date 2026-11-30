@@ -42,6 +42,60 @@ export const EN_REGION_LABELS: Record<string, string> = {
   'en-IE': '爱尔兰', 'en-IN': '印度', 'en-ZA': '南非',
 };
 
+/**
+ * 读音 `tags` 里的**地区/方言**标签 → 中文名。2026-11-30。
+ *
+ * 起因：`pronunciation.region` 只收 10 个国家/大区码（uk/us/au/…），而 kaikki 的
+ * `sounds[].tags` 里有很多**次国家级地区**（`Northumbria`、`Southern-US`、
+ * `New-York-City`）和**跨国大区**（`South-Asia`、`Caribbean`）。这些词的读音因此
+ * 全部落到「未标注」—— **「我们没抽」被说成了「源头没写」**。
+ * ⇒ 服务层从 `tags` 里识别出地区，作为派生字段 `regionLabel` 返回（**不加库列**：
+ *    信息本来就在 `tags` 里，加列是冗余，见 11-30 的评估）。
+ *
+ * ⚠️ 只收**明确是地区/方言**的值。`obsolete` / `dialectal` / `cot-caught-merger` /
+ *    `plural` 这些是语域、音变、语法标签，一个都不许进来 —— 放进来的后果是把
+ *    「这条读音很罕见」印成「这条读音来自某地」。
+ * ⚠️ 模糊值不收：`Southern` / `Western` / `Northern` / `Eastern` / `Central` /
+ *    `English` / `Commonwealth` —— 不知道指的是哪里，就不猜。
+ */
+export const EN_PRON_TAG_REGION_LABELS: Record<string, string> = {
+  // ── 英国与爱尔兰 ──
+  Northumbria: '诺森布里亚', Yorkshire: '约克郡', Cumbria: '坎布里亚',
+  Cornwall: '康沃尔', Norfolk: '诺福克', Essex: '埃塞克斯',
+  Midlands: '米德兰兹', 'West-Midlands': '西米德兰兹', 'East-Anglia': '东盎格利亚',
+  'West-Country': '英格兰西南部', Wearside: '威尔赛德', Geordie: '纽卡斯尔',
+  Cockney: '伦敦土话', 'Estuary-English': '泰晤士河口英语',
+  'Multicultural-London-English': '多元伦敦英语', London: '伦敦',
+  'Northern-English': '英格兰北部', 'South-Wales': '南威尔士',
+  'Welsh-English': '威尔士英语', Ulster: '阿尔斯特',
+  'Northern-Ireland': '北爱尔兰', Cork: '科克', Munster: '芒斯特',
+  'Hiberno-English': '爱尔兰英语', Orkney: '奥克尼',
+  // ── 美国 ──
+  'Southern-US': '美国南部', 'Northern-US': '美国北部',
+  'Midwestern-US': '美国中西部', 'Inland-Northern-American': '内陆北部美式',
+  'Eastern-New-England': '新英格兰东部', 'New-England': '新英格兰',
+  'New-York-City': '纽约市', 'New-York': '纽约', Philadelphia: '费城',
+  Boston: '波士顿', California: '加利福尼亚', Pennsylvania: '宾夕法尼亚',
+  Texas: '得克萨斯', Louisiana: '路易斯安那', Appalachia: '阿巴拉契亚',
+  Hawaii: '夏威夷', 'Mid-Atlantic': '中大西洋', 'East-Coast': '东海岸',
+  'African-American-Vernacular-English': '非裔美国人英语',
+  // ── 加拿大 / 澳新 ──
+  Ontario: '安大略', Quebec: '魁北克', 'Atlantic-Canada': '大西洋加拿大',
+  Canadian: '加拿大', Tasmania: '塔斯马尼亚', Tasmanian: '塔斯马尼亚',
+  Australian: '澳大利亚',
+  // ── 亚洲 ──
+  'South-Asia': '南亚', Philippines: '菲律宾', Philippine: '菲律宾',
+  Singapore: '新加坡', 'Singapore-English': '新加坡英语',
+  Malaysia: '马来西亚', Brunei: '文莱', 'Hong-Kong': '香港',
+  China: '中国', Guangdong: '广东', Guangzhou: '广州', Taiwan: '台湾',
+  Japan: '日本', Pakistan: '巴基斯坦', Bangladesh: '孟加拉国', Iran: '伊朗',
+  // ── 非洲 ──
+  Nigeria: '尼日利亚', Kenya: '肯尼亚', 'General-South-African': '南非通用英语',
+  // ── 加勒比 / 欧洲 ──
+  Caribbean: '加勒比', Jamaica: '牙买加', 'Puerto-Rico': '波多黎各',
+  Germany: '德国', Spain: '西班牙',
+};
+
 /** 语义关系。`derived`/`related`/`abbreviation` 在库里是 hidden=1，此处仍给名字备用 */
 export const EN_RELATION_LABELS: Record<string, string> = {
   synonym: '近义词', antonym: '反义词',

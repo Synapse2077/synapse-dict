@@ -39,6 +39,7 @@ import { getService } from '@synapse-dict/dict-core';
 import {
   EnglishEntryView, SpanishEntryView, ItalianEntryView, FrenchEntryView,
   PortugueseEntryView, GermanEntryView, JapaneseEntryView, KoreanEntryView,
+  HUMAN_AUDIO_ENABLED,
 } from './App';
 
 const VIEW: Record<string, unknown> = {
@@ -148,6 +149,46 @@ if (DUMP) {
     if (ls.length) console.log(`  ${lang}  ${DUMP}  → ${JSON.stringify(ls)}`);
   }
   process.exit(0);
+}
+
+/**
+ * 🔴🔴 **2026-11-26：真人录音总开关关着时，这道闸翻面，不是跳过。**
+ *    开关关着，正常的页面一个 `.audio-region` 都渲染不出来 ⇒「标签两两不同」无从验证。
+ *    但**跳过就是永远绿的假闸**（`[[permanently-red-gate-masks-real-reds]]`），
+ *    所以换成一条仍然有内容的断言：**开着录音的那批词，页面上一个按钮都不许有**。
+ *    它守的是「开关真的生效了」，以及「没人在别处偷偷把行渲染回来」。
+ */
+if (!HUMAN_AUDIO_ENABLED) {
+  console.log('■ 真人录音总开关已关（`HUMAN_AUDIO_ENABLED = false`）');
+  console.log('  原判据（按钮标签两两不同）无从验证 ⇒ 翻面为「开关关着时一条录音都不许渲染」。\n');
+  let probes = 0;
+  let leak = 0;
+  for (const lang of LANGS) {
+    if (ONLY && !ONLY.has(lang)) continue;
+    let svc: Svc;
+    try { svc = getService(lang) as never; } catch { continue; }
+    let cand: { word: string; sig: string }[] = [];
+    try { cand = candidates(svc); } catch { continue; }
+    // 每个签名取一个代表词就够了（同一签名的按钮集合必然相同，见文件头）。
+    const seen = new Set<string>();
+    const probe = cand.filter((c) => (seen.has(c.sig) ? false : (seen.add(c.sig), true)));
+    for (const c of probe) {
+      let e: unknown = null;
+      try { e = svc.getEntry(c.word); } catch { continue; }
+      if (!e) continue;
+      probes += 1;
+      const n = chipLabels(render(lang, e)).length;
+      if (n > 0) {
+        leak += 1;
+        if (leak <= 6) console.log(`   🔴 ${lang} ${c.word}：开关已关，页面仍渲染了 ${n} 个录音按钮`);
+      }
+    }
+  }
+  if (probes === 0) { console.log('   🔴 一台服务都没读到候选词 —— 闸没在工作'); process.exit(2); }
+  console.log(leak
+    ? `\n🔴 ${leak} 个有录音的词在开关关闭时仍渲染了录音按钮`
+    : `\n✅ 开关关闭：抽 ${probes} 个有录音的词，页面一个录音按钮都没有`);
+  process.exit(leak ? 1 : 0);
 }
 
 console.log('■ 跨语种闸：同一个词的多条真人发音，按钮标签必须两两不同');

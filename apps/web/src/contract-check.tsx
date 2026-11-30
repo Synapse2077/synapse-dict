@@ -35,7 +35,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { getService, probeLanguages, LANGUAGES, type ItalianEntry } from '@synapse-dict/dict-core';
 import { POS_LABELS, REL_LABELS, itAudioRegion, IT_EXAMPLE_TAG_LABELS } from '@synapse-dict/dict-labels';
 import { ItalianEntryView, groupItSenses, getInitialLang, readingBelongsTo, EXAMPLES,
-         hashFor } from './App';
+         hashFor, HUMAN_AUDIO_ENABLED } from './App';
 
 // 🔴 走 `getService('it')` —— 与 API **同一条代码路径、同一个数据目录推算逻辑**。
 //    第一版直接 `new ItalianDictService()` 少传路径，报 ERR_INVALID_ARG_TYPE。
@@ -156,8 +156,16 @@ const CHECKS: Check[] = [
   },
   {
     name: '🔴 有真人录音就必须渲染出录音行',
-    hit: (e, html) => (e.audios.length > 0 && !html.includes('audio-chip'))
-      ? `有 ${e.audios.length} 条录音却没有录音行` : null,
+    hit: (e, html) => {
+      // 🔴 2026-11-26：总开关关着时**翻面**成「一个都不许有」，不是跳过。
+      //    （上一轮改开关时漏了本闸：en/es/pt/de/ru/vi 七道都翻了，it 这道从那天起一直红。
+      //      `[[decision-not-propagated-across-editions]]` 的同一形状。）
+      if (!HUMAN_AUDIO_ENABLED) {
+        return html.includes('audio-chip') ? '真人录音开关已关，页面却还有录音按钮' : null;
+      }
+      return (e.audios.length > 0 && !html.includes('audio-chip'))
+        ? `有 ${e.audios.length} 条录音却没有录音行` : null;
+    },
   },
   {
     // 与 POS_LABELS 那条同一个形状：录音地区是**法语原值**，映射不到就会把法语印在中文词典上。

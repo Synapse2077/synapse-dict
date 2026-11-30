@@ -62,6 +62,7 @@
 // ============================================================================
 
 import { DatabaseSync } from 'node:sqlite';
+import { EN_PRON_TAG_REGION_LABELS } from '@synapse-dict/dict-labels';
 // 词源号解析：与 de 共用一份（两门的 `sense` 都没有 `entry_id`，只能看 `src_ref` 的形状）。
 import { etymKeyOfSrcRef } from './etym.js';
 import { sourcesForWord, type SourceLink } from './sources.js';
@@ -124,6 +125,13 @@ export type EnglishReading = {
   ipa: string;
   notation: string;
   region: string | null;
+  /**
+   * 2026-11-30：`region` 为空、但源头把地区写在了 `sounds[].tags` 里时，这里给出那个
+   * **英文地区标签**（`Philippines` / `Northumbria` …，由 `EN_PRON_TAG_REGION_LABELS` 认定）。
+   * 展示层用它当地区分组键、映射成中文；`region` 仍只管发音 locale。
+   * ⚠️ 这不是新落库的列 —— 值从 `tags` 现算，库一个字节没动。
+   */
+  regionLabel: string | null;
   /** en-edition = kaikki ／ en-selfgen = 本项目 2026-07 自产的 11.6 万条 */
   src: string;
 };
@@ -321,8 +329,10 @@ export class EnglishDictService {
       // 🔴 2026-11-02（EN_PLAN §16.7①）：地区内的顺序＝**主读音在前、其余按源头列出的顺序**（源头给的在我们生成的前面）。
       //    原来是 `ORDER BY …, notation, ipa`（IPA 字母序）⇒ 每个地区印在第一、做成可点按钮的那条是任意的
       //    （`curious` 英式第一条是边缘转写 `/ˈkjɵːɹɪjəs/`）。`is_primary` 由 `en/fixes/fill_is_primary.py` 填，回归闸 A16 守。
+      // 2026-11-30：多取一列 `tags` —— 地区有时只写在 tags 里（`Philippines` 等），
+      //    `region` 列为空，展示层因此把它印成「未标注」。
       readings: this.db.prepare(
-        `SELECT ipa, notation, region, MIN(src) AS src FROM pronunciation
+        `SELECT ipa, notation, region, MIN(src) AS src, MIN(tags) AS tags FROM pronunciation
           WHERE word_id = ? GROUP BY ipa, notation, region
           ORDER BY (region IS NULL), region, MAX(is_primary) DESC,
                    MIN(CASE WHEN src = 'en-edition' THEN id END) IS NULL, MIN(id)`),
@@ -470,7 +480,23 @@ export class EnglishDictService {
         collins: row.collins, oxford: row.oxford, examTag: row.exam_tag,
         bnc: row.bnc, freqRank: row.freq_rank, freqZipf: row.freq_zipf,
       },
-      readings: this.q.readings.all(row.id) as EnglishReading[],
+      readings: (this.q.readings.all(row.id) as Array<EnglishReading & { tags: string | null }>)
+        .map((r) => {
+          // 只在 `region` 为空时才看 tags —— region 已经有了就不拿标签覆盖它。
+          let regionLabel: string | null = null;
+          if (!r.region && r.tags) {
+            try {
+              const arr = JSON.parse(r.tags) as unknown;
+              if (Array.isArray(arr)) {
+                regionLabel = arr.find(
+                  (t): t is string => typeof t === 'string' && t in EN_PRON_TAG_REGION_LABELS,
+                ) ?? null;
+              }
+            } catch { /* 坏 JSON 就当没有标签，不猜 */ }
+          }
+          const { tags: _tags, ...rest } = r;
+          return { ...rest, regionLabel };
+        }),
       audio: (this.q.audio.all(row.word) as Array<{
         file: string; url: string | null; region: string | null;
         region_src: string | null; speaker: string | null }>).map((a) => ({

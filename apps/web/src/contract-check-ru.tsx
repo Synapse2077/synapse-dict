@@ -288,10 +288,9 @@ if (!MUTATE) {
     ['C7', '占位回到词源', (w, e) => { if (w === 'тараса') e.etymologies.push({ entryId: e.entries[0].id, etymNo: 0, text: 'От ??', etymType: null, src: 'ru-edition' }); return e; }],
     ['C8', '构词示意式被放出来', (w, e) => { if (w === 'на-') e.examples.push({ senseId: null, entryId: e.entries[0].id, text: 'на- (na-) + идти́ (idtí, “to go”) → найти́', ref: null, zh: null, zhSrc: null, en: null, src: 'en-edition' }); return e; }],
     ['C9', '指针词源被放出来', (w, e) => { if (w === 'день') e.etymologies.push({ entryId: e.entries[0].id, etymNo: 0, text: 'See the etymology of the corresponding lemma form.', etymType: null, src: 'en-edition' }); return e; }],
-    // ⚠️ 用 `unshift` 不用 `push`：2026-11-24 换成共用 `HumanAudioRow` 后，
-    //    `capAudios` 每个地区只留 2 条 —— `нога` 本来就有 2 条，追加在最后的那条
-    //    **根本不会被渲染**，C10 在构造上就成了假绿。加到最前面才进入渲染集。
-    ['C10', '张冠李戴录音被放出来', (w, e) => { if (w === 'нога') e.audios.unshift({ entryId: null, url: 'https://upload.wikimedia.org/x/Ru-ноги.ogg', commonsKey: 'Ru-ноги.ogg', src: 'pl-edition' }); return e; }],
+    // ⚠️ 2026-11-26：C10 的变异**从数据侧搬到 HTML 侧**（见下面 C10/C29 那段）。
+    //    真人录音总开关关着时页面本来就不渲染胶囊按钮，往数据里塞一条录音是空操作
+    //    ⇒ 这条变异会在构造上恒绿（`[[it-display-layer-stage8]]`）。
     // 注入一处**不经 RuTilde 渲染**的 ～（出处位）⇒ 页面上出现一个光秃秃的 ～
     ['C17', '一个 ～ 没带说明', (w, e) => { if (w === 'агентство' && e.examples[0]) e.examples[0].ref = 'торго́вое ～'; return e; }],
     ['C12', '释义回到繁体原文', (w, e) => { if (w === 'товарищ') e.senses.forEach((s: any) => s.glosses.forEach((g: any) => { g.text = g.text.replace('同学', '同學'); })); return e; }],
@@ -317,20 +316,28 @@ if (!MUTATE) {
     if (!ok) fails += 1;
     console.log(`   ${ok ? '✅' : '🔴🔴 没逮到'} ${id.padEnd(4)} ${why}${ok && red.length > 1 ? `（连带 ${red.filter((x) => x !== id).join(',')}）` : ''}`);
   }
-  // C29 的变异：**先正常渲染，再把渲染结果里的一个胶囊按钮换回原生 `<audio controls>`**。
+  // C10 / C29 的变异：**先正常渲染，再往渲染结果里注入那个元件**。
   //    C29 问的是「组件渲染出了什么元素」，改数据碰不到它 —— 与 ko 那批
   //    「改数据、组件照样忠实渲染」的假变异是同一个构造问题
   //    （`[[it-display-layer-stage8]]`）。
-  {
-    const e = svc.getEntry('ебать');
+  //    🔴 2026-11-26：C10 也搬到这里。真人录音总开关关着时正常页面**本来就没有**
+  //    胶囊按钮，「把按钮换成 `<audio>`」与「往数据里塞一条录音」都成了空操作 ⇒
+  //    变异恒绿。改成无条件**注入**，两种开关状态下都成立。
+  //    ⚠️ 原来数据变异用 `unshift` 的坑（`capAudios` 每地区只留 2 条，push 到最后的
+  //    那条根本不会被渲染）随之一并消失。
+  const htmlMuts: Array<[string, string, string, (h: string) => string]> = [
+    ['C10', 'нога', '张冠李戴录音被放出来',
+      (h) => h + '<button data-audio-file="Ru-ноги.ogg"></button>'],
+    ['C29', 'ебать', '真人录音换成浏览器原生播放器',
+      (h) => h + '<audio controls src="x"></audio>'],
+  ];
+  for (const [id, word, why, inject] of htmlMuts) {
+    const e = svc.getEntry(word);
     const html = e ? render(e) : '';
-    const broken = html.replace(
-      /<button[^>]*data-audio-file="[^"]*"[^>]*>[\s\S]*?<\/button>/,
-      '<audio controls src="x"></audio>');
-    const c29 = CHECKS.find((c) => c.id === 'C29');
-    const ok = !!c29 && c29.hit('', e, broken) !== null;
+    const c = CHECKS.find((x) => x.id === id);
+    const ok = !!c && c.hit('', e, inject(html)) !== null;
     if (!ok) fails += 1;
-    console.log(`   ${ok ? '✅' : '🔴🔴 没逮到'} C29  渲染结果被换回原生 <audio controls>`);
+    console.log(`   ${ok ? '✅' : '🔴🔴 没逮到'} ${id.padEnd(4)} ${why}`);
   }
   // C16 的变异：搜索退回「只按 word_norm 前缀」（R30 之前的样子）—— 省写 ё 的那条必须红
   {

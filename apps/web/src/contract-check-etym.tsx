@@ -32,7 +32,7 @@ import {
   FrenchEntryView, PortugueseEntryView, GermanEntryView, JapaneseEntryView,
   KoreanEntryView,
 } from './App';
-import { etymologyBrief } from '@synapse-dict/dict-labels';
+import { etymologyDisplay } from '@synapse-dict/dict-labels';
 
 const mutate = process.argv.includes('--mutate');
 const PER = 24;
@@ -330,9 +330,11 @@ function etymBlocksOf(senses: Sense[], shape: Shape, texts?: Record<string, stri
   groups.forEach((g, i) => {
     if (g.etym !== null && (i === 0 || groups[i - 1].etym !== g.etym)) out.push(g.etym);
   });
-  // B18：单词源只在库里有正文时才印（判据与 `EtymologyNote` 同一个 `etymologyBrief`）
+  // B18：单词源只在库里有正文时才印（判据与 `EtymologyNote` 同一个 `etymologyDisplay`）
+  //   🔴 2026-11-26：`EtymologyNote` 改印 `etymologyDisplay`（第一句压到 ≤220 字），
+  //   「有没有正文」的判据跟着换；两者非空性相同，但判据必须同源。
   if (shape.noteMode === 'multi-or-text' && distinct.size <= 1) {
-    return out.filter((k) => etymologyBrief(texts?.[k]));
+    return out.filter((k) => etymologyDisplay(texts?.[k]));
   }
   return out;
 }
@@ -535,7 +537,7 @@ const CHECKS: Array<{
       const norm = (x: string) => x.replace(/&amp;/g, '&').replace(/&lt;/g, '<')
         .replace(/&gt;/g, '>').replace(/&#x27;/g, "'").replace(/&quot;/g, '"').trim();
       for (let k = 0; k < keys.length; k += 1) {
-        const want = etymologyBrief(texts[keys[k]]);
+        const want = etymologyDisplay(texts[keys[k]]);
         const got = norm(shown[k]);
         if (!want) {
           if (!got.includes('源头未给出')) {
@@ -562,7 +564,7 @@ const CHECKS: Array<{
       const all = etymBlocksOf(senses, shape, textsOf(e));
       if (all.length < (shape.noteMode === 'multi-only' ? 2 : 1)) return null;
       const keys = [...new Set(all.filter((k) => ed.includes(editionOf(k))))];
-      const have = keys.filter((k) => etymologyBrief(texts[k])).length;
+      const have = keys.filter((k) => etymologyDisplay(texts[k])).length;
       const none = (stripOrphan(h).match(/etym-text-none/g) || []).length;
       return none > keys.length - have
         ? `${keys.length} 支里库中 ${have} 支有正文，页面却有 ${none} 条「源头未给出」` : null;
@@ -592,7 +594,11 @@ const CHECKS: Array<{
       const texts = (e as { etymologyTexts?: Record<string, string> }).etymologyTexts;
       if (!texts) return null;
       const page = [...shownTexts(h), ...koOrphanTexts(h)].join('\n');
-      const lost = Object.entries(texts).map(([k, v]) => [k, etymologyBrief(v)] as const)
+      // 🔴 2026-11-26：页面默认印的是 `etymologyDisplay`（第一句压到 ≤220 字）——
+      //    这里必须用同一个函数算期望值，而不是 `etymologyBrief`。两者前 60 字相同
+      //    （截断点至少 60 字），所以原来比前 40 字也能过，但那是**碰巧**；
+      //    同用一处才是契约（`[[fix-regression-and-gate]]`）。
+      const lost = Object.entries(texts).map(([k, v]) => [k, etymologyDisplay(v)] as const)
         .filter(([, b]) => b && !page.includes(unescape(b).trim().slice(0, 40)));
       return lost.length ? `${lost.length} 段没印出来（如 ${lost[0][0]}「${lost[0][1]!.slice(0, 30)}」）` : null;
     },
@@ -606,11 +612,11 @@ const CHECKS: Array<{
       // 页面用的是 ko 那种「按正文去重」的汇总块 ⇒ 配对契约不同（同正文只印一次），本条不管；I1 照样守「印没印」
       if (h.includes('ko-etym-orphan')) return null;
       const used = new Set(etymBlocksOf(senses, shape, textsOf(e)));
-      const want = Object.keys(texts).filter((k) => !used.has(k) && etymologyBrief(texts[k])).sort();
+      const want = Object.keys(texts).filter((k) => !used.has(k) && etymologyDisplay(texts[k])).sort();
       const shown = shownTexts(orphanOf(h));
       if (shown.length !== want.length) return `应单独印 ${want.length} 段，页面上 ${shown.length} 段`;
       for (let k = 0; k < want.length; k += 1) {
-        const b = unescape(etymologyBrief(texts[want[k]])!).trim();
+        const b = unescape(etymologyDisplay(texts[want[k]])!).trim();
         if (!shown[k].startsWith(b.slice(0, 40))) return `第 ${k + 1} 段（${want[k]}）印的不是它自己的`;
       }
       return null;

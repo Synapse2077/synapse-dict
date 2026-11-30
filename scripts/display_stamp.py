@@ -7,13 +7,14 @@
     · 从没跑过              ⇒ 红
     · 上次跑是红的          ⇒ 红
     · 新出现的变化累加进 `pending`（`seen` 快照保证同一批只算一次）
-        · `pending < LIMIT` ⇒ **只提示、不红**（「已欠 N/50 次改动」）
+        · `pending < LIMIT` ⇒ **只提示、不红**（「已欠 N/100 次改动」）
         · `pending ≥ LIMIT` ⇒ 红，逼你跑
     · 跑绿后 `pending` 归零
-阈值默认 **50**，`DISPLAY_STAMP_LIMIT` 可覆盖。
+阈值默认 **100**，`DISPLAY_STAMP_LIMIT` 可覆盖。
 🔴 为什么改：用户 2026-11-23「汇总闸每次跑太费劲，代码改动频繁，可以每改动 100 次跑一次」。
-   阈值定为 50（100 太远、30 太近）。**代价**：阈值内不红 ⇒ 回归可能积累一批才发现，定位要二分。
-   ⚠️ 这条不是把闸拆掉 —— 到 50 会自己红；`rare-han` 则单独移出汇总（只在库变时需要）。
+   2026-11-24 用户确认「把那个 50 的阈值调整到 100」—— 按他最初的口径执行。
+   **代价**：阈值内不红 ⇒ 回归可能积累一批才发现，定位要二分。
+   ⚠️ 这条不是把闸拆掉 —— 到 100 会自己红；`rare-han` 则单独移出汇总（只在库变时需要）。
 锚的是**内容**不是时间：改回去 sha 就对上（照搬 vi `gates.MUTLOG` 的形状）。
 
 ═══ 为什么挂在账的闸上、不挂在 `gates.self_check()` 上 ═══
@@ -108,7 +109,7 @@ def load():
         raise SystemExit("🔴 展示层台账读不动：%s（%s）—— 别当成「没欠」" % (STAMP, e))
 
 
-LIMIT = int(os.environ.get("DISPLAY_STAMP_LIMIT", "50"))
+LIMIT = int(os.environ.get("DISPLAY_STAMP_LIMIT", "100"))
 
 
 def record(files, ok):
@@ -139,7 +140,7 @@ def check():
     用户：「汇总闸每次跑太费劲，代码改动频繁，可以每改动 100 次跑一次」。
     ⇒ 每次检查把**新出现的变化数**累加进 `pending`（`seen` 快照保证同一批只算一次）；
     `pending < LIMIT` 时只打一行提示、**不红**；到 `LIMIT` 才红，逼你跑。
-    跑绿后 `record()` 把 `pending` 归零。阈值默认 50（`DISPLAY_STAMP_LIMIT` 可覆盖）。
+    跑绿后 `record()` 把 `pending` 归零。阈值默认 100（`DISPLAY_STAMP_LIMIT` 可覆盖）。
     ⚠️ 代价写清楚：阈值内不红＝回归可能积累一批才发现，定位要二分。
     """
     if os.environ.get("DISPLAY_GATES_RUNNING"):
@@ -183,7 +184,7 @@ def notice():
 if __name__ == "__main__":
     if "--mutate" in sys.argv:
         # `mutation_stamp` 跑本档时会设 `DISPLAY_GATES_RUNNING=1`（那是给汇总闸内部用的），
-        # `check()` 一开头见它就直接返回空 ⇒ 「欠 50/50 红」永远测不到。
+        # `check()` 一开头见它就直接返回空 ⇒ 「欠 100/100 红」永远测不到。
         # 自检测的是计数机制本身，先清掉这个短路。
         os.environ.pop("DISPLAY_GATES_RUNNING", None)
         fails = []

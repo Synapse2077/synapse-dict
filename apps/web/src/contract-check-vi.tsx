@@ -20,7 +20,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 (globalThis as { __EXPAND_ALL__?: boolean }).__EXPAND_ALL__ = true;   // 折叠默认展开：闸验证完整内容（见 App.tsx expandAll）
 import { getService } from '@synapse-dict/dict-core';
-import { VietnameseEntryView, EXAMPLES } from './App';
+import { VietnameseEntryView, EXAMPLES, HUMAN_AUDIO_ENABLED } from './App';
 import { POS_LABELS, REL_LABELS, VI_POS_LABELS, VI_RELATION_LABELS,
          VI_DIALECT_LABELS, VI_ETYM_TYPE_LABELS, VI_SPELLING_RULE,
          VI_EDITION_LABELS, VI_EXAMPLE_TAG_LABELS } from '@synapse-dict/dict-labels';
@@ -242,6 +242,11 @@ const CHECKS: Check[] = [
   { word: 'và', name: '真人录音不是浏览器原生播放器',
     hit: (_t, e, html) => {
       if ((e.audios as any[]).length === 0) return '`và` 现在没有录音 ⇒ 这条检查空过了，换一个样本词';
+      // 🔴 2026-11-26：总开关关着时判据翻面成「页面上不许有任何播放器」。
+      if (!HUMAN_AUDIO_ENABLED) {
+        return (html.includes('data-audio-file=') || /<audio[^>]*\bcontrols\b/.test(html))
+          ? '真人录音开关已关，页面却还有播放器' : null;
+      }
       if (/<audio[^>]*\bcontrols\b/.test(html)) return '页面上出现了原生 <audio controls>';
       return html.includes('data-audio-file=') ? null : '一条录音都没有渲染成按钮（无从判断播放器形态）';
     } },
@@ -260,6 +265,10 @@ const CHECKS: Check[] = [
       const matched = (e.audios as any[]).filter(
         (a) => (e.pronunciations as any[]).some((p) => p.dialect === a.dialect));
       if (matched.length === 0) return '`và` 没有方言对得上的录音 ⇒ 这条检查空过了，换样本词';
+      // 🔴 2026-11-26：总开关关着时判据翻面成「一条都不许渲染」。
+      if (!HUMAN_AUDIO_ENABLED) {
+        return html.includes('data-audio-file=') ? '真人录音开关已关，方言行却还有播放按钮' : null;
+      }
       // 🔴 **挂在方言行上**才算（`vi-audio-inline`）；落到下面「没标方言」那一区不算，
       //    否则「全部塞进那一区」也能满足这条断言。
       // 🔴 2026-11-24：播放器从原生 `<audio>` 换成胶囊按钮，URL 不再出现在 HTML 里
@@ -567,9 +576,13 @@ function main() {
   if (argv.includes('--mutate')) {
     const e = svc.getEntry('và');
     const html = e ? render(e) : '';
-    const broken = html.replace(
-      /<button[^>]*data-audio-file="[^"]*"[^>]*>[\s\S]*?<\/button>/,
-      '<audio controls src="x"></audio>');
+    const broken = HUMAN_AUDIO_ENABLED
+      ? html.replace(
+          /<button[^>]*data-audio-file="[^"]*"[^>]*>[\s\S]*?<\/button>/,
+          '<audio controls src="x"></audio>')
+      // 🔴 2026-11-26：开关关着时页面本就没有胶囊按钮，「换成 <audio>」是空操作 ⇒
+      //    直接注入一个原生播放器，变异在两种状态下都成立。
+      : html + '<audio controls src="x"></audio>';
     const check = CHECKS.find((c) => c.name.includes('原生播放器'));
     const caught = !!check && !!e && check.hit('', e, broken) !== null;
     const base = !!check && !!e && check.hit('', e, html) === null;

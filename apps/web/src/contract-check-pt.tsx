@@ -31,7 +31,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 (globalThis as { __EXPAND_ALL__?: boolean }).__EXPAND_ALL__ = true;   // 折叠默认展开：闸验证完整内容（见 App.tsx expandAll）
 import { getService } from '@synapse-dict/dict-core';
 import { PT_EXAMPLE_TAG_LABELS } from '@synapse-dict/dict-labels';
-import { PortugueseEntryView, capAudios } from './App';
+import { PortugueseEntryView, capAudios, HUMAN_AUDIO_ENABLED } from './App';
 
 const svc = getService('pt') as unknown as {
   getEntry(w: string): unknown;
@@ -175,6 +175,10 @@ const CHECKS: Check[] = [
       //    当场报 4 条假红。放宽断言是错的：它的职责是「少一个也红」。
       const want = capAudios(e.audio as Array<{ url: string | null; region?: string | null }>).length;
       const got = count(h, /class="audio-chip[^"]*"/g);
+      // 🔴 2026-11-26：总开关关着时这条**翻面**成「一个都不许有」，不是跳过。
+      if (!HUMAN_AUDIO_ENABLED) {
+        return got === 0 ? null : `真人录音开关已关，页面却还渲染了 ${got} 个播放按钮`;
+      }
       return want > 0 && got !== want ? `${want} 条录音，页面上 ${got} 个播放按钮` : null;
     },
   },
@@ -342,7 +346,10 @@ for (const w of words) {
   //    ③ 抹掉 `sense-rels` ＝ 义项级关系被拍回词条级；
   //    ④ 把义项级关系原样复制到词条级 ＝ 同一条印两遍那个回归。
   if (mutate) {
-    html = html.replace(/class="audio-chip[^"]*"/g, 'class="x"')
+    // 🔴 2026-11-26：开关关着时断言已翻面成「不许有 audio-chip」，变异就反过来塞一个。
+    html = (HUMAN_AUDIO_ENABLED
+      ? html.replace(/class="audio-chip[^"]*"/g, 'class="x"')
+      : html + '<button class="audio-chip"></button>')
       .replace(/class="sense-src-lang"/g, 'class="x"')
       .replace(/class="sense-rels"/g, 'class="x"')
       .replace(/class="alt-of-row"/g, 'class="x"')

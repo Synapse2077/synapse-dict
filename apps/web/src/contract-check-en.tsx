@@ -42,7 +42,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 (globalThis as { __EXPAND_ALL__?: boolean }).__EXPAND_ALL__ = true;   // 折叠默认展开：闸验证完整内容（见 App.tsx expandAll）
 import { getService } from '@synapse-dict/dict-core';
 import { enSenseTopics, EN_EXAMPLE_TAG_LABELS } from '@synapse-dict/dict-labels';
-import { EnglishEntryView, capAudios } from './App';
+import { EnglishEntryView, capAudios, HUMAN_AUDIO_ENABLED, EN_REGION_LOCALE } from './App';
 
 const svc = getService('en') as unknown as {
   getEntry(w: string): unknown;
@@ -233,10 +233,17 @@ const CHECKS: Check[] = [
     //    主读音从库里独立取（不读服务给的顺序），在 HTML 里找可点按钮（`button.phonetic-btn`，不是 `.phonetic-alt`）。
     name: '🔴 D4 主读音不是可点的那一条（地区内顺序回到 IPA 字母序）',
     hit: (e, h) => {
-      const prim = (db.prepare(
-        'SELECT DISTINCT p.ipa FROM pronunciation p JOIN dict d ON d.id = p.word_id WHERE d.word = ? AND p.is_primary = 1',
-      ).all(e.word) as { ipa: string }[]).map((r) => r.ipa);
-      const btn = new Set([...h.matchAll(/<button class="phonetic-btn"[\s\S]*?class="phonetic-value">\/([^<]*)\/</g)]
+      // 🔴 2026-11-30：**只对「这个地区自己有语音包」的读音断言**。
+      //    组件现在对未标注地区、以及没有独立语音的地区（gb-sct / gb-wls）不给按钮
+      //    （`EN_REGION_LOCALE` 有意不收它们，见组件注释）—— 那不是顺序错，是设计。
+      //    ⚠️ 地区表 import 自 App，不在这里另抄一份，否则两边迟早漂开。
+      const rows = db.prepare(
+        'SELECT DISTINCT p.ipa, p.region FROM pronunciation p JOIN dict d ON d.id = p.word_id WHERE d.word = ? AND p.is_primary = 1',
+      ).all(e.word) as { ipa: string; region: string | null }[];
+      const prim = rows.filter((r) => !!r.region && !!EN_REGION_LOCALE[r.region]).map((r) => r.ipa);
+      // 🔴 2026-11-25：定界符按 notation —— 窄式是 `[...]`、音位是 `/.../`。
+      //    旧正则只认斜杠，把窄式主读音误判成「没印成按钮」。
+      const btn = new Set([...h.matchAll(/<button class="phonetic-btn"[\s\S]*?class="phonetic-value">(?:\/|\[)([^<\]]*)(?:\/|\])/g)]
         .map((m) => m[1]));
       const miss = prim.filter((ipa) => !btn.has(ipa));
       return miss.length ? `主读音 ${miss.slice(0, 3).map((x) => `/${x}/`).join(' ')} 没有印成可点按钮` : null;
@@ -253,6 +260,11 @@ const CHECKS: Check[] = [
     hit: (e, h) => {
       const want = capAudios(e.audio as Array<{ url: string | null; region?: string | null }>).length;
       const got = count(h, /class="audio-chip"/g);
+      // 🔴 2026-11-26：总开关关着时这条**翻面**成「一个都不许有」，不是跳过。
+      //    （`[[permanently-red-gate-masks-real-reds]]`：跳过就是永远绿的假闸。）
+      if (!HUMAN_AUDIO_ENABLED) {
+        return got === 0 ? null : `真人录音开关已关，页面却还渲染了 ${got} 个播放按钮`;
+      }
       return want > 0 && got < want ? `可渲染录音 ${want} 条，页面只有 ${got} 个` : null;
     },
   },
@@ -260,13 +272,26 @@ const CHECKS: Check[] = [
     // ⭐ 「英美同拼不同读」是 en 的核心价值之一，只印一个等于抹掉一半。
     name: '🔴 D3 多读音只渲染了一个（读者看不到另一读）',
     hit: (e, h) => {
-      const uniq = [...new Set(e.readings.map((r: Entry) => r.ipa))] as string[];
-      if (uniq.length < 2) return null;
+      // 🔴 2026-11-25：**同一种记法、只差音节分隔点 `.` 的算同一组读音。**
+      //    英式 `/ˈmiː.nɪŋ/`（源头）与 `/ˈmiːnɪŋ/`（自产 en-selfgen）读者不需要看两遍；
+      //    组件按 `notation + 去点 IPA` 归组。闸的期望值也按同一个归组算 ——
+      //    不这么改，合并本身会被判成「少印了一个读音」。
+      //    不同记法（phonemic / narrow）或真的不同音素仍是不同组，少印照样红。
+      const groups = new Map<string, string[]>();
+      for (const r of e.readings as Array<{ ipa: string; notation: string }>) {
+        const k = `${r.notation}\u0000${r.ipa.replace(/\./g, '')}`;
+        const a = groups.get(k);
+        if (a) a.push(r.ipa); else groups.set(k, [r.ipa]);
+      }
+      if (groups.size < 2) return null;
       const t = text(h);
-      // 折叠成 `+N` 的算渲染到了（组件有意折叠），但一个 `+N` 都没有就是真丢了
-      if (/\+\d/.test(t)) return null;
-      const miss = uniq.filter((x) => !t.includes(x));
-      return miss.length ? `${uniq.length} 个读音，页面缺 ${miss.length} 个（如 /${miss[0]}/）` : null;
+      // 折叠成「X另有 N 种记法」的算渲染到了（组件有意折叠）；
+      // 一条这样的提示都没有，才说明真的只印了一个。
+      if (/\d+\s*种记法/.test(t)) return null;
+      const miss = [...groups.values()].filter((ipas) => !ipas.some((ipa) => t.includes(ipa)));
+      return miss.length
+        ? `${groups.size} 组读音，页面缺 ${miss.length} 组（如 /${miss[0][0]}/）`
+        : null;
     },
   },
 
@@ -521,7 +546,11 @@ const MUTS: Mut[] = [
     (h) => h.replace(/(<div class="entry-meta-row">)/, '$1<span class="badge oxford">Oxford 3000</span>')],
   ['D1 音标没渲染',
     (h) => h.replace(/class="phonetic-value">[^<]*</g, 'class="phonetic-value">/xx/<')],
-  ['D2 录音没渲染', (h) => h.replace(/class="audio-chip"/g, 'class="x"')],
+  // 开关开时：抹掉录音按钮；开关关时：断言已翻面成「不许有」，变异反过来塞一个进去。
+  ...(HUMAN_AUDIO_ENABLED
+    ? [['D2 录音没渲染', (h: string) => h.replace(/class="audio-chip"/g, 'class="x"')] as Mut]
+    : [['D2 开关已关却仍渲染录音按钮',
+        (h: string) => h.replace('</article>', '<button class="audio-chip"></button></article>')] as Mut]),
   // 只留第一个读音按钮，并抹掉 `+N` 折叠标记 —— 模拟组件只读 readings[0]
   ['D3 多读音只渲染了一个',
     (h) => h.replace(/<span class="rel-more">\+\d+<\/span>/g, '')

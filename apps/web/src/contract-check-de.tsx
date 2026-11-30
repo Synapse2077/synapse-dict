@@ -40,7 +40,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 (globalThis as { __EXPAND_ALL__?: boolean }).__EXPAND_ALL__ = true;   // 折叠默认展开：闸验证完整内容（见 App.tsx expandAll）
 import { getService } from '@synapse-dict/dict-core';
 import { DE_EXAMPLE_TAG_LABELS } from '@synapse-dict/dict-labels';
-import { GermanEntryView, capAudios, deShownExamples } from './App';
+import { GermanEntryView, capAudios, deShownExamples, HUMAN_AUDIO_ENABLED } from './App';
 
 const svc = getService('de') as unknown as {
   getEntry(w: string): unknown;
@@ -154,6 +154,10 @@ const CHECKS: Check[] = [
     hit: (e, h) => {
       const want = capAudios(e.audio as Array<{ url: string | null; region?: string | null }>).length;
       const got = count(h, /class="audio-chip"/g);
+      // 🔴 2026-11-26：总开关关着时这条**翻面**成「一个都不许有」，不是跳过。
+      if (!HUMAN_AUDIO_ENABLED) {
+        return got === 0 ? null : `真人录音开关已关，页面却还渲染了 ${got} 个播放按钮`;
+      }
       return want > 0 && got !== want ? `可渲染录音 ${want} 条，页面上 ${got} 个播放按钮` : null;
     },
   },
@@ -362,9 +366,10 @@ for (const w of words) {
       .replace(/class="sense-src" lang="de"/g, 'class="x"')
       // 模拟修复之前的状态：源语言行只有正文、没有语种徽标（照 contract-check-fr 那条）
       .replace(/<span class="sense-src-lang">\w+<\/span>/g, '')
-      .replace(/class="audio-chip"/g, 'class="x"')
+      // 🔴 2026-11-26：开关关着时断言已翻面成「不许有 audio-chip」，变异反过来塞一个。
       .replace(/class="example-item"/g, 'class="x"')
       .replace(/class="sense-example"/g, 'class="x"')
+      .concat(HUMAN_AUDIO_ENABLED ? '' : '<button class="audio-chip"></button>')
       // 🔴 抹类名打不到「例句有中文却没渲染出来」——**正文还在页面上**，
       //    那条断言查的是文字不是类名 ⇒ 单独造一条：把译文整行删掉。
       //    （2026-09-10：不造这条的话它在 --mutate 下恒绿，看起来却像合格。）

@@ -102,13 +102,12 @@ body {
   height: 100vh;
 }
 
-/* 2026-11-24：三列 grid —— 左组 / 搜索 / 操作。
-   中间列固定上限 620px，左右两个 `1fr` 等宽 ⇒ **搜索在视口正中**，
-   不再被「左组比右组长多少」推着偏。 */
+/* 2026-11-25：搜索框移回左栏后，顶栏只剩两组：品牌＋语言 / 操作。
+   原来是「左组 / 搜索 / 操作」三列。 */
 .top-bar {
   grid-area: top;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 620px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 16px;
   padding: 0 24px;
@@ -223,10 +222,12 @@ button.brand:focus-visible {
 }
 
 .search-input-wrap {
-  width: 100%;
-  max-width: 620px;
-  padding: 0;
-  margin: 0 auto;
+  /* 在左栏顶部：与结果列表同栏，搜索和结果是一个整体。
+     横向 margin 必须等于 `.result-list` 的左右 padding（8px），
+     否则搜索框比结果条目窄一截（4px/边），左边缘对不上。
+     用 margin 而不是 padding —— 放大镜/加载圈是按 wrap 的边框定位的。 */
+  flex: 0 0 auto;
+  margin: 12px 8px 4px;
   position: relative;
 }
 
@@ -291,7 +292,7 @@ button.brand:focus-visible {
 .result-list {
   flex: 1;
   overflow-y: auto;
-  padding: 4px 10px 14px;
+  padding: 6px 8px 16px;
 }
 
 .result-item {
@@ -300,9 +301,9 @@ button.brand:focus-visible {
   grid-template-rows: auto auto;
   gap: 2px 10px;
   width: 100%;
-  padding: 10px 12px;
+  padding: 9px 11px;
   border: 1px solid transparent;
-  border-radius: 10px;
+  border-radius: 8px;
   background: transparent;
   color: inherit;
   text-align: left;
@@ -318,19 +319,23 @@ button.brand:focus-visible {
 }
 
 .result-item.active {
-  background: var(--accent-soft);
-  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+  /* 2026-11-25：选中态从「整块蓝底 + 蓝边」收成「浅底 + 左侧 2px 蓝线」。
+     列表是导航，不是按钮；整块填色会把左栏变成一片蓝。 */
+  background: var(--surface-hover);
+  border-color: transparent;
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 
 .result-word {
   font-weight: 650;
   font-size: 15px;
+  line-height: 1.45;
   grid-column: 1;
   grid-row: 1;
 }
 
 .result-brief {
-  font-size: 13px;
+  font-size: 12.5px;
   color: var(--text-secondary);
   grid-column: 1 / -1;
   grid-row: 2;
@@ -356,7 +361,7 @@ button.brand:focus-visible {
 
 .retry-btn {
   margin-top: 12px;
-  padding: 7px 16px;
+  padding: 7.5px 16px;
   border-radius: 999px;
   border: 1px solid var(--border-strong);
   background: var(--surface);
@@ -384,11 +389,15 @@ button.brand:focus-visible {
   padding: 40px 56px;
 }
 
-/* 内容限宽：通栏会让行太长、层级散掉（2026-11-17 界面骨架）。 */
+/* 内容限宽：通栏会让行太长、层级散掉（2026-11-17 界面骨架）。
+   2026-11-25（用户定）：**不再居中**，靠左对齐 —— 详情栏 1100px 里
+   居中的 760px 会在左边缘留下 170px 空白，看起来跟结果栏是两截。
+   同天用户又要「每行展示多一点」：760 → 920（详情栏可用 988，仍留 68px 余量）。
+   中文正文约 57 字/行，还在词典可读范围内；例句/关系少换行。 */
 .detail-column > * {
   width: 100%;
-  max-width: 760px;
-  margin-left: auto;
+  max-width: 920px;
+  margin-left: 0;
   margin-right: auto;
 }
 
@@ -439,6 +448,81 @@ button.brand:focus-visible {
   margin-bottom: 12px;
 }
 
+/* 2026-11-25（产品层）：**语言字标**取代地球/国旗。
+   国旗会把「语言」说成「国家」：英语有英/美/澳，西语有西班牙/拉美，葡语有葡/巴 ——
+   而我们的读音与词条本来就跨地区。字标用 ISO 码（EN/ES/…），到处都渲染得出来；
+   国旗 emoji 在 Windows 上只显示 GB/ES 这样的字母，等于没有。
+   放在语言名前面，是**索引标记**，不是国旗。 */
+.lang-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: var(--surface-soft);
+  color: var(--text-secondary);
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  flex-shrink: 0;
+}
+.lang-picker-btn:hover .lang-mark,
+.lang-picker-btn[aria-expanded='true'] .lang-mark {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+/* 欢迎页的「词典语言 · N 种」：把下拉菜单里的 11 种语言摊在唯一一屏留白上。 */
+.welcome-lang-label {
+  margin-top: 4px;
+}
+.lang-gallery {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  max-width: 560px;
+  margin: 0 auto 26px;
+  text-align: left;
+}
+.lang-card {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s;
+}
+.lang-card:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
+}
+.lang-card.active {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--accent-soft);
+}
+.lang-card .lang-mark { width: 28px; height: 28px; font-size: 10px; }
+.lang-card-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.lang-card.active .lang-mark { background: var(--surface); color: var(--accent); }
+.lang-card-endonym { font-size: 14px; font-weight: 650; line-height: 1.3; }
+.lang-card-name { font-size: 11.5px; color: var(--text-tertiary); line-height: 1.3; }
+.lang-card.active .lang-card-name { color: var(--accent); }
+
+@media (min-width: 561px) {
+  /* 10 种语言 = 3+3+3+1；最后一张居中，避免孤零零贴左。 */
+  .lang-card:last-child:nth-child(3n + 1) { grid-column: 2; }
+}
+
+@media (max-width: 560px) {
+  .lang-gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 .example-chips {
   display: flex;
   flex-wrap: wrap;
@@ -474,7 +558,8 @@ button.brand:focus-visible {
 
 /* ---- Entry detail ---- */
 .entry-detail {
-  max-width: 720px;
+  /* 与 `.detail-column > *` 同步：原来这里 720px 才是实际生效的那条限宽。 */
+  max-width: 920px;
 }
 
 .entry-header {
@@ -554,6 +639,68 @@ button.brand:focus-visible {
   margin-bottom: 10px;
 }
 
+/* 2026-11-25：主读音一行、备选记法一行。两行之间的间距比「读音区 → 下一块」小，
+   视觉上属于同一组。 */
+.phonetic-row:has(+ .phonetic-alt-row) {
+  margin-bottom: 10px;
+}
+.phonetic-alt-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin: 0 0 22px;
+}
+.phonetic-alt-row .phonetic-value {
+  font-size: 13.5px;
+}
+/* 2026-11-30：「更多读音」展开区 —— 每组一行（标签 + 全部记法），纯文本、不可播。
+   每组第 4 种起、以及「其他地区」的全部记法都收在这里。 */
+.phonetic-alt-row:has(.phonetic-more-list) {
+  flex-direction: column;
+  align-items: flex-start;
+}
+.phonetic-more-list {
+  /* 2026-11-30（用户定）：**每个地区一个胶囊**，不是整体一个大框 ——
+     混在一个框里的「美」和「其他地区」会读成一坨。 */
+  /* 2026-11-30（用户定）：与上面的音标行一样**横向平铺、自动换行**，
+     不是每个地区独占一行。 */
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+.phonetic-more-row {
+  /* 一个地区一个胶囊，与上方音标按钮同一套外观（同底色、同边框、同圆角）。
+     上下内边距 7.5px 是为了与按钮等高（实测 36 vs 37）。 */
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  width: fit-content;
+  padding: 7.5px 16px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-soft);
+}
+/* 框里的音标与上方按钮里的**同一档字号**（都是音标数据，不该更小）。 */
+.phonetic-more-row .phonetic-value {
+  font-size: 15px;
+}
+.phonetic-more-label {
+  /* 与上面按钮里的 `.phonetic-label` 同一套（11px/700/tertiary），
+     并且不设最小宽度 —— 原来 `min-width: 3.5em` 把「美」和音标之间撑出一大段空白。 */
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-tertiary);
+  text-transform: uppercase;
+}
+/* 一个地区按钮里几条记法之间的分隔点（不是可点元素，别做成按钮）。 */
+.phonetic-sep {
+  color: var(--text-tertiary);
+  margin: 0 5px;
+  font-size: 11px;
+}
+
 .entry-meta-row.entry-badges {
   margin-bottom: 26px;
 }
@@ -574,6 +721,36 @@ button.brand:focus-visible {
 .phonetic-btn:hover {
   border-color: var(--accent);
   background: var(--accent-soft);
+}
+
+/* 2026-11-30：浏览器**没有**这个地区的语音时，音标不再伪装成按钮。
+   原来「澳/新西兰/苏格兰/威尔士」都落到默认音（美音），点了读出来是同一个声音
+   —— 一个承诺「听澳音」而播放美音的按钮比没有更坏（用户在 `draw` 上听出来的）。 */
+.phonetic-btn.is-static {
+  cursor: default;
+}
+.phonetic-btn.is-static:hover {
+  border-color: var(--border);
+  background: var(--surface-soft);
+}
+
+/* 2026-11-30：本机没有该语言语音时（`disabled`），音标照常显示，但不再像能点的按钮 ——
+   藏掉喇叭、去掉 hover。与英语的 `.is-static` 是同一个意思的两个实现
+   （英语需要按地区逐颗判断，其余门是按整页一种 locale 判断）。 */
+.phonetic-btn:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.phonetic-btn:disabled:hover {
+  border-color: var(--border);
+  background: var(--surface-soft);
+}
+.phonetic-btn:disabled .phonetic-speaker {
+  display: none;
+}
+.ru-speak:disabled {
+  cursor: default;
+  opacity: 0.4;
 }
 
 /* 有成品合成音（Piper 文件）时的标记。只做**正向**加重，不去调淡默认态——
@@ -606,18 +783,28 @@ button.brand:focus-visible {
 
 /* ---- Definition sections ---- */
 .entry-section {
-  margin-bottom: 26px;
-  padding-top: 22px;
+  margin-bottom: 22px;
+  padding-top: 18px;
   border-top: 1px solid var(--border);
 }
 
-.entry-section h3 {
-  font-size: 12px;
+/* 2026-11-25：区块标题原来是 12px 三级灰、几乎看不见。
+   现在让它承担「这一段是什么」的层级：13px、次级色、字距收小。 */
+.entry-section h3,
+.vi-sec-title,
+.ru-sec-title,
+.ja-kanji-readings h3,
+.ja-readings-title {
+  /* 2026-11-26（用户定）：**层级靠字号与颜色，不靠缩进。**
+     原来区块标题 13px 次级灰，而它下面的词性组标题 14px 蓝色 —— **一级比二级还小**，
+     读者只能靠颜色猜谁管谁。现在一级 14px / 700 / 主色，二级 13px / 600 / 蓝，
+     中间夹着 16px 的义项中文（内容主体，本来就该最大）。 */
+  font-size: 14px;
   font-weight: 700;
-  color: var(--text-tertiary);
+  color: var(--text);
   text-transform: uppercase;
-  letter-spacing: 0.06em;
-  margin-bottom: 12px;
+  letter-spacing: 0.04em;
+  margin: 0 0 10px;
 }
 
 /* ---- Exchange / word forms ---- */
@@ -715,15 +902,28 @@ button.brand:focus-visible {
   margin-bottom: 0;
 }
 
+/* 2026-11-26（用户定）：**撤销 11-25 的「单词源词源移到义项之后」。**
+   撤销理由不是审美，是**三种顺序不一致**：`order: 3` 只改视觉排列，DOM 顺序不变，
+   于是读者看到的是「释义 → 义项 → 词源」，复制出来的文字却是「释义 → 词源 → 义项」，
+   屏幕阅读器也按后者朗读；而多词源页面上词源仍在分组前 ⇒ 同一个读者在不同词条上
+   遇到两种顺序。
+   重新量过代价（按页面实际印出的 `etymologyBrief` 第一句，不是库里全文）：
+   单词源 467,109 个词条里，页面词源 ≤120 字占 94.4%、>300 字只有 0.43%（2,014 个）；
+   高频词里 >300 字的 15/212。第一屏多出 1–6 行，不是最初估的几十行。
+   ⇒ 所有词源的 DOM 顺序与视觉顺序现在天然一致，这里一条规则都不需要。 */
+
 /* 角色：词源分隔（`词源 ①`）。2026-09-12。
    只在一个词**真有多个词源**时出现（en 1.2% 的词）。比词性标题更"上一级"，
    所以给一条上边框把两个词源在视觉上切开 —— 它们本来就是两个不同的词。
    ⚠️ 第一个词源不画上边框：那条线会紧贴在「释义」小标题下面，像是标题的下划线。 */
 .etym-label {
+  /* 2026-11-30（用户定 B）：**浅背景条** —— 词源这一层要能在页面上一眼挑出来。
+     原来的上边框在长页面上很容易被忽略；背景条把「词源 ①」做成一个可扫读的分区标签。 */
   margin: 14px 0 6px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
-  font-size: 12px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: var(--surface-soft);
+  font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.04em;
   color: var(--text-secondary);
@@ -739,7 +939,10 @@ button.brand:focus-visible {
       那条线会变成「释义」小标题的下划线（`.etym-label` 的注释里记过同一个坑）。 */
 .etym-title {
   margin: 10px 0 4px;
-  font-size: 12px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: var(--surface-soft);
+  font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.04em;
   color: var(--text-secondary);
@@ -757,6 +960,32 @@ button.brand:focus-visible {
   margin: 2px 0 8px;
   padding-left: 9px;
   border-left: 2px solid var(--border);
+}
+
+/* 词源「全文」展开（2026-11-26）。默认段由 `etymologyDisplay` 压到 ≤220 字，
+   被压掉的派生链与后面的考据/同源词表点这里看 —— 全文一直在库里。 */
+.etym-more {
+  margin-top: 4px;
+}
+.etym-more > summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--accent);
+  list-style: none;
+  width: fit-content;
+}
+.etym-more > summary::-webkit-details-marker {
+  display: none;
+}
+.etym-more > summary::after {
+  content: ' ▾';
+}
+.etym-more[open] > summary::after {
+  content: ' ▴';
+}
+.etym-more-body {
+  display: block;
+  margin-top: 4px;
 }
 
 /* B4（2026-11-01）：配不上任何义项分组的词源单独成块（`OrphanEtym`）。
@@ -782,12 +1011,12 @@ button.brand:focus-visible {
 }
 
 .pos-group-label {
+  /* 2026-11-26：二级标题回到 13px、去掉下边框 —— 14px + 下边框会让它看起来
+     比上面的区块标题（「释义」）还像一级。现在层级是：区块 14 粗主色 > 词性组 13 蓝。 */
   font-size: 13px;
   font-weight: 600;
   color: var(--accent);
-  margin-bottom: 10px;
-  padding-bottom: 4px;
-  border-bottom: 1px solid var(--border);
+  margin-bottom: 8px;
 }
 
 /* 「未标注词性」这一组：它说的是**源头没给**，不是一种词性。
@@ -801,7 +1030,7 @@ button.brand:focus-visible {
   margin: 0;
   padding-left: 22px;
   display: grid;
-  gap: 14px;
+  gap: 16px;
 }
 
 .sense-item {
@@ -812,7 +1041,7 @@ button.brand:focus-visible {
    分隔线用最淡的边框色，深色主题自动跟着变量走。 */
 .sense-item + .sense-item {
   border-top: 1px solid var(--border);
-  padding-top: 14px;
+  padding-top: 16px;
 }
 /* K20（ko）：关系链接带词条锚跳过来时，高亮那个词条的义项（`부인(否認)` 落到 否認 那几条） */
 .sense-item.ko-entry-hit {
@@ -1118,22 +1347,16 @@ button.brand:focus-visible {
    否则中间那列 620px 会把左右两组挤到重叠。
    断点比版式断点（820px）宽：主区还能两栏，只是导航换行。 */
 @media (max-width: 1100px) {
-  /* 🔴 顶栏变成两行后，外层 grid 的 `72px` 会把第二行挤到结果栏上（实测 1024px
-     搜索框盖住第一条结果）。顶栏这一行必须改成 auto，让它自己撑高。 */
   .dict-app {
-    grid-template-rows: auto 1fr;
+    grid-template-rows: 72px 1fr;
   }
   .top-bar {
     grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-rows: auto auto;
-    height: auto;
-    padding: 12px 18px;
+    grid-template-rows: 1fr;
+    height: 72px;
+    padding: 0 18px;
     gap: 10px;
   }
-  .top-left { grid-column: 1; grid-row: 1; }
-  .brand-actions { grid-column: 2; grid-row: 1; }
-  /* 搜索仍保持 620px 上限并居中 —— 1024px 下铺满一整行会拉成一根长条。 */
-  .search-input-wrap { grid-column: 1 / -1; grid-row: 2; }
 }
 
 @media (max-width: 820px) {
@@ -1159,6 +1382,9 @@ button.brand:focus-visible {
   /* 2026-11-24：选词后收起结果栏，把整屏让给词条；浮动按钮回列表。
      只在 ≤820px 生效 —— 桌面端两栏并排，不需要这个状态。 */
   .search-column.results-hidden {
+    max-height: none;
+  }
+  .search-column.results-hidden .result-list {
     display: none;
   }
 
@@ -1518,15 +1744,17 @@ button.brand:focus-visible {
 .example-ref {
   font-size: 11.5px;
   color: var(--text-tertiary);
-  opacity: 0.75;
+  opacity: 0.8;
   margin-top: 1px;
 }
 
+/* 2026-11-25：中文译文原来是三级灰，比外文原文还弱 —— 而读者是中文读者。
+   ⇒ 与外文原文同级（次级色），字号相同；出处仍是三级灰。 */
 .sense-example .ex-zh,
 .example-zh {
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--text-tertiary);
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--text-secondary);
   margin-top: 1px;
 }
 
@@ -1534,10 +1762,10 @@ button.brand:focus-visible {
    `linkable=false` 的目标词不给链接：源头给的可能是短语或库里没收的词
    （实测 9.4% 点不动，多为词缀 `-achón` 这类）。 */
 .rel-groups {
-  margin-top: 5px;
+  margin-top: 6px;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 6px;
 }
 
 .rel-group {
@@ -1545,13 +1773,12 @@ button.brand:focus-visible {
   line-height: 1.6;
 }
 
+/* 2026-11-25：关系类别不再做灰底小胶囊 —— 一页上七八个灰块，
+   和可点的蓝词抢注意力。改成纯文字标签，靠字距和次级色区分。 */
 .rel-kind {
   display: inline-block;
-  min-width: 30px;
+  min-width: 34px;
   margin-right: 6px;
-  padding: 0 4px;
-  border-radius: 3px;
-  background: var(--surface-soft);
   color: var(--text-tertiary);
   font-size: 11px;
   vertical-align: 1px;
@@ -1582,7 +1809,7 @@ button.brand:focus-visible {
 .rel-link {
   color: var(--accent);
   text-decoration: none;
-  border-bottom: 1px dotted color-mix(in srgb, var(--accent) 45%, transparent);
+  border-bottom: 1px dotted color-mix(in srgb, var(--accent) 22%, transparent);
 }
 
 .rel-link:hover { border-bottom-style: solid; }
@@ -1621,16 +1848,25 @@ button.brand:focus-visible {
   margin-left: 1px;
 }
 
-/* 非默认读音（意语）：同一个词形的其他读法，不可点（没有对应的音频）。
-   用虚线边框与主读音区分 —— 主读音是可播放的按钮，这些只是并列信息。 */
+/* 其他记法／非默认读音：**不是按钮**。
+   🔴 2026-11-25：原来它们继承 `.phonetic-btn` 的胶囊外壳、再加虚线边 ——
+   读者看到一排「长得像按钮但没有扬声器图标」的东西，会问「为什么这些音标没有发音按钮」。
+   真相是：它们是同一个读音的**不同记法**（或另一条读音），TTS 读的是词，
+   根本无法按某一条 IPA 记法发音；给每条挂按钮只会让 N 个按钮发出同一个音，
+   正是 vi 五个方言按钮栽过的那个坑。⇒ 画成**纯文本**，主读音的胶囊按钮才是播放入口。 */
 .phonetic-btn.phonetic-alt {
-  border-style: dashed;
+  border: 0;
+  background: transparent;
+  padding: 0 2px;
+  border-radius: 0;
   cursor: default;
-  opacity: 0.85;
+  color: var(--text-secondary);
+  opacity: 1;
 }
 .phonetic-btn.phonetic-alt:hover {
-  border-color: var(--border);
-  background: var(--surface-soft);
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
 }
 
 .rel-tag {
@@ -1714,6 +1950,32 @@ button.brand:focus-visible {
   font-size: 12.5px;
 }
 
+/* 2026-11-25：**「词形」独立板块**（所属词条 + 变化形式）。
+   标签列固定宽度，两个方向对齐；内容列沿用 exchange-list 的词形样式。 */
+.form-row {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 12px;
+  align-items: baseline;
+  margin-top: 8px;
+}
+.form-row:first-of-type { margin-top: 0; }
+.form-row-label {
+  font-size: 12px;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+}
+.form-row-body {
+  /* 内容可以是块（es 的原形+释义行、ja/ko/ru 的表格），也可以是词形列表；
+     列表自己用 `.exchange-list` 排成一行。 */
+  display: block;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.form-row-body .exchange-list { gap: 8px 20px; }
+.form-row-body .rel-item { margin-right: 0; }
+.entry-forms .form-row + .form-row { margin-top: 10px; }
+
 .sense-altof .alt-of {
   font-size: 12.5px;
 }
@@ -1787,16 +2049,6 @@ button.brand:focus-visible {
    ⚠️ 一个字最多 27 条（`生`），所以是 wrap 的 flex 不是一行。 */
 .ja-kanji-readings {
   margin-top: 10px;
-}
-
-/* 同一个视觉角色只留一个声明块：词读音与字读音两块的分区标题。 */
-.ja-kanji-readings h3,
-.ja-readings-title {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-tertiary);
-  letter-spacing: 0.04em;
-  margin: 0 0 4px;
 }
 
 .ja-kr-group {
@@ -2404,14 +2656,6 @@ button.brand:focus-visible {
 }
 
 /* ---- 区块标题（汉字表记 / 读音 / 例句 / 词源 / 量词 / 指针）---- */
-.vi-sec-title {
-  margin: 0 0 6px;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  color: var(--text-tertiary);
-}
-
 .vi-spellings,
 .vi-prons,
 .vi-audios,
@@ -2754,7 +2998,6 @@ button.brand:focus-visible {
 .ru-homographs { font-size: 12px; color: var(--text-secondary); display: inline-flex; gap: 6px; }
 .ru-tilde { text-decoration: underline dotted; cursor: help; }
 .ru-folded { font-size: 12px; color: var(--text-secondary); margin: 4px 0 8px; }
-.ru-sec-title { margin: 0 0 6px; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; color: var(--text-tertiary); }
 .ru-pointers { display: block; }
 .ru-pointer { margin: 0 0 4px; font-size: 14px; line-height: 1.6; }
 .ru-pointer-text { color: var(--text); }
@@ -2890,12 +3133,16 @@ button.brand:focus-visible {
 .sense-more-row { list-style: none; margin: 6px 0 2px; }
 
 /* 同一地区有多个记法时的「+N 种记法」（2026-11-17），能展开、能收起。 */
+/* 「更多（N）/ 收起」是文字链接，**不加框** —— 用户 2026-11-30：
+   要框的是它展开后的音标数据，不是按钮本身。 */
+/* 2026-11-30（用户定）：与例句的「再显示 N 条」保持同一套样式（`.rel-more`）：
+   accent 蓝、12.5px、下划线，hover 变主色。 */
 .phonetic-alt-more {
   border: 0; background: none; padding: 0 2px;
-  color: var(--text-tertiary); font-size: 12px; cursor: pointer;
+  color: var(--accent); font-size: 12.5px; cursor: pointer;
   text-decoration: underline; text-underline-offset: 2px;
 }
-.phonetic-alt-more:hover { color: var(--accent); }
+.phonetic-alt-more:hover { color: var(--text); }
 
 /* 标签页隐藏期间禁掉过渡/动画 —— 见 main.tsx 的 visibilitychange 处理。
    浏览器切回标签页时会把 :focus/:hover 的过渡整组重播（探针实测 8/8 次），
@@ -2905,4 +3152,58 @@ html.anim-off *::before,
 html.anim-off *::after {
   transition: none !important;
   animation: none !important;
+}
+
+/* ── 例句总开关（2026-11-26，`ExamplesToggle`）──────────────────────────────
+   场景：读者只想快速扫一遍释义时，例句占版面。开关是**视觉隐藏**，
+   例句仍在 DOM 里（复制整页文字仍会带上），见组件上的注释。
+   ⚠️ 隐藏名单必须覆盖十门的每一种例句容器 —— 漏一个就会出现「点了还有例句」。 */
+.examples-toggle {
+  margin-left: 10px;
+  padding: 2px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  vertical-align: middle;
+}
+.examples-toggle:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+/* vi/ru 没有「释义」标题，开关单独一行、靠右。 */
+.examples-toggle-row {
+  display: flex;
+  justify-content: flex-end;
+  margin: 6px 0 2px;
+}
+/* 🔴 2026-11-26（用户选 B）：开关**只管义项内的例句**。
+   词条级「例句」区块是与「释义」同级的独立区块，由一个挂在「释义」标题上的按钮
+   去控制它，语义错位（用户原话：「看上去是一个层级的，但释义右侧的按钮却可以控制它」）。
+   ⇒ 词条级区块（`.examples-section` / `.vi-examples-entry` / `.ru-examples-entry`）
+     里的东西用 `revert` 原样显示（这些元素在作者样式里都没设 `display`，等价于没隐藏过）。 */
+.hide-examples .sense-example,
+.hide-examples .sense-example-list,
+.hide-examples .example-item,
+.hide-examples .example-list,
+.hide-examples .ru-example,
+.hide-examples .vi-example,
+.hide-examples .ex-more,
+.hide-examples .ru-more {
+  display: none;
+}
+.hide-examples .examples-section .sense-example,
+.hide-examples .examples-section .sense-example-list,
+.hide-examples .examples-section .example-item,
+.hide-examples .examples-section .example-list,
+.hide-examples .examples-section .ex-more,
+.hide-examples .ru-examples-entry .ru-example,
+.hide-examples .ru-examples-entry .ru-more,
+.hide-examples .vi-examples-entry .vi-example,
+.hide-examples .vi-examples-entry .ex-more {
+  display: revert;
 }

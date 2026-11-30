@@ -94,3 +94,63 @@ export function etymologyBrief(text: string | null | undefined): string {
     .replace(/\s+([.,;:!?）)])/g, '$1')
     .trim();
 }
+
+// 页面上默认印的那一段最多这么长（约 2 行，与 `.etym-text` 的 12.5px/1.65 行高相配）。
+const DISPLAY_MAX = 220;
+
+// 220 字内最后一个安全边界；优先句号，其次分号/逗号，最后退到空格。
+// ⚠️ 截断点必须**不在括号/引号里面**：`(“household management;…` 这种半截括号
+//    比少印一句更难看，读者会以为页面坏了。
+const openDepth = (s: string, open: RegExp, close: RegExp) =>
+  (s.match(open)?.length ?? 0) - (s.match(close)?.length ?? 0);
+
+function cutAtBoundary(s: string, max: number): string {
+  const head = s.slice(0, max);
+  const cands: number[] = [];
+  for (const sep of ['. ', '; ', ', ', ' ']) {
+    const bump = sep === ' ' ? 0 : 1;
+    for (let i = head.lastIndexOf(sep); i > 60; i = head.lastIndexOf(sep, i - 1)) cands.push(i + bump);
+  }
+  cands.sort((a, b) => b - a);
+  for (const i of cands) {
+    const t = head.slice(0, i).trimEnd();
+    if (openDepth(t, /\(/g, /\)/g) <= 0 && openDepth(t, /“/g, /”/g) <= 0) return t;
+  }
+  return head.trimEnd();
+}
+
+/**
+ * 页面上默认印的**那一段** ＝ `etymologyBrief` 的第一句，但压到可读长度。2026-11-26。
+ *
+ * 起因：`etymologyBrief` 按句号切句，而维基的词源有两种它切不开的形状：
+ *   ① 一个超长句：整条派生链套在括号里、一路逗号到句号（`termagant` 1,503 字）；
+ *   ② 列表：`The noun is derived from:` 下面 `* from …` 各项没有句号，
+ *      整块被当成「第一句」（`economic` 1,094 字、`engineer` 1,466 字）。
+ * 实测：492,531 行词源里 **7,809 行（1.59%）第一句超过 220 字**，最长 1,503 字；
+ * 超过 220 字的行里只有 **1 行**找不到安全截断点。
+ * ⇒ 超过 220 字时按「句号 > 分号 > 逗号 > 空格」截断，末尾加 `…`。
+ *
+ * 🔴 截掉的不是删掉的：全文仍在库里，页面 `EtymologyNote` 提供「全文」展开；
+ *    这里只决定**默认展开多少**，与 `etymologyBrief` 的分工是
+ *    「第一句是什么」对「默认印多长」。
+ * 🔴 页面与契约闸必须**同用这一个函数** —— 两边各写一份判据，闸迟早与实现漂开
+ *    （`[[fix-regression-and-gate]]` 的第三种机制）。
+ */
+export function etymologyDisplay(text: string | null | undefined): string {
+  const brief = etymologyBrief(text);
+  if (brief.length <= DISPLAY_MAX) return brief;
+  return `${cutAtBoundary(brief, DISPLAY_MAX)}…`;
+}
+
+/**
+ * 词源全文（剥掉维基残渣），给页面「全文」展开用。与 `etymologyBrief` 同一套清洗规则。
+ * ⚠️ 它**不受** `DISPLAY_MAX` 限制 —— 展开就是给读者看完整的一段。
+ */
+export function etymologyFull(text: string | null | undefined): string {
+  const { prose } = etymologyShape(text);
+  if (!prose) return '';
+  return prose.replace(WIKI_RESIDUE, '')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/\s+([.,;:!?）)])/g, '$1')
+    .trim();
+}

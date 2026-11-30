@@ -34,7 +34,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 (globalThis as { __EXPAND_ALL__?: boolean }).__EXPAND_ALL__ = true;   // 折叠默认展开：闸验证完整内容（见 App.tsx expandAll）
 import { getService } from '@synapse-dict/dict-core';
-import { SpanishEntryView, capAudios } from './App';
+import { SpanishEntryView, capAudios, HUMAN_AUDIO_ENABLED } from './App';
 import { ES_REGION_LABELS, ES_EXAMPLE_TAG_LABELS } from '@synapse-dict/dict-labels';
 
 const svc = getService('es') as unknown as {
@@ -205,6 +205,11 @@ const CHECKS: Check[] = [
     hit: (e, html) => {
       const want = capAudios(e.audios ?? []).length;
       const got = (html.match(/class="audio-chip/g) || []).length;
+      // 🔴 2026-11-26：真人录音总开关关着时（`HUMAN_AUDIO_ENABLED`）这条断言**翻面**，
+      //    不是跳过 —— 跳过就是永远绿的假闸（`[[permanently-red-gate-masks-real-reds]]`）。
+      if (!HUMAN_AUDIO_ENABLED) {
+        return got === 0 ? null : `真人录音开关已关，页面却还渲染了 ${got} 个播放按钮`;
+      }
       return want > 0 && got !== want ? `可渲染录音 ${want} 条，页面上 ${got} 个播放按钮` : null;
     },
   },
@@ -377,9 +382,9 @@ function mutate(words: string[]): void {
     ['B31：给例句塞一个没有中文名的标签键',
      (e) => { e.examples.find((y) => y.tags)!.tags = 'collocation|zzz-nokey'; },
      (e) => e.examples.some((y) => !!y.tags)],
-    ['🔴 录音地区给一个映射表里没有的原名',
-     (e) => { if (e.audios[0]) { e.audios[0].region = 'Neverland'; e.audios[0].speaker = null; } },
-     (e) => capAudios(e.audios ?? []).length > 0],
+    // ⚠️ 「录音地区映射不出来」这条**挪到 htmlCases**（2026-11-26）：真人录音总开关
+    //    关着时页面不渲染录音行，改数据是空操作（可试对象 0）。开关开/关两种状态下
+    //    用不同形状的变异，见下面 `htmlCases` 末尾那组。
   ];
 
   const htmlCases: HtmlCase[] = [
@@ -403,8 +408,25 @@ function mutate(words: string[]): void {
      (e) => e.examples.some((y) => !!y.tags)],
     ['B31：每条例句前都塞一个「搭配」', (h) => h.replace(/<div class="ex-es" lang="es">/g, '$&<span class="ex-chip">搭配</span>'),
      (e) => e.examples.length > 0],
-    ['🔴 组件漏渲染真人录音行', (h) => h.replace(/class="audio-chip/g, 'class="x-chip'),
-     (e) => capAudios(e.audios ?? []).length > 0],
+    // 🔴 2026-11-26：真人录音两条变异**随总开关翻面** ——
+    //    开关开：抹按钮 / 印出映射表里没有的原名；开关关：断言已翻面成「不许有」，
+    //    变异就反过来塞一个进去。两种状态下都必须能打红。
+    ...(HUMAN_AUDIO_ENABLED
+      ? [
+          ['🔴 组件漏渲染真人录音行', (h: string) => h.replace(/class="audio-chip/g, 'class="x-chip'),
+           (e: EsEntry) => capAudios(e.audios ?? []).length > 0] as HtmlCase,
+          ['🔴 录音地区给一个映射表里没有的原名',
+           (h: string) => h + '<span class="audio-region">Neverland</span>',
+           (e: EsEntry) => capAudios(e.audios ?? []).length > 0] as HtmlCase,
+        ]
+      : [
+          ['🔴 开关已关却仍渲染录音按钮',
+           (h: string) => h + '<button class="audio-chip"></button>',
+           (e: EsEntry) => capAudios(e.audios ?? []).length > 0] as HtmlCase,
+          ['🔴 开关已关却仍印录音地区',
+           (h: string) => h + '<span class="audio-region">Neverland</span>',
+           (e: EsEntry) => capAudios(e.audios ?? []).length > 0] as HtmlCase,
+        ]),
   ];
 
   console.log('\n═══ 变异验证 ═══');
