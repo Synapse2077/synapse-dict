@@ -84,6 +84,8 @@ export type EnglishRelationGroup = { kind: string; targets: EnglishRelationTarge
 export type EnglishAltOf = { target: string; clickable: boolean };
 
 export type EnglishExample = {
+  /** 这条例句挂在哪个义项上（2026-12-01：搭配的「↗」跳回义项要用） */
+  senseId: number | null;
   text: string;
   /** 中文译文；阶段 5e 之前**一律为 null，但例句照样要显示** */
   zh: string | null;
@@ -185,6 +187,10 @@ export type EnglishEntry = {
   readings: EnglishReading[];
   audio: EnglishAudio[];
   senses: EnglishSense[];
+  /** 2026-12-01：没挂在任何义项上的例句（`example.sense_id IS NULL`）。
+   *  全库 131 条 / 82 词。原来算例句用的是 `JOIN sense`（内连接），这批**一条都没取过** ——
+   *  契约闸 E1 改成「从库里查期望值」之后当场逮到。 */
+  looseExamples: EnglishExample[];
   /** 这个词有哪些变形（查 `inflection.base`）*/
   forms: EnglishForm[];
   /** 这个词是谁的变形（查 `inflection.word_id`）；`saw` 两者都非空是**合法**的 */
@@ -309,9 +315,16 @@ export class EnglishDictService {
                 EXISTS(SELECT 1 FROM dict d WHERE d.word = r.target) AS ok
            FROM sense_relation r JOIN sense s ON s.id = r.sense_id
           WHERE s.word_id = ? AND r.kind = 'alt_of' AND r.hidden = 0`),
+      // 2026-12-01：词条级例句（`sense_id IS NULL`）—— 内连接取不到，单独查。
+      looseExamples: this.db.prepare(
+        `SELECT e.sense_id AS senseId, e.text, e.ref, e.src_translation AS modern, e.tags,
+                (SELECT text FROM example_gloss WHERE example_id = e.id AND lang='zh') AS zh
+           FROM example e
+          WHERE e.word = ? AND e.sense_id IS NULL AND e.hidden = 0
+          ORDER BY e.id`),
       // ⑤ LEFT JOIN —— 中文还没买，例句照样要出来
       examples: this.db.prepare(
-        `SELECT e.sense_id, e.text, e.ref, e.src_translation AS modern, e.tags,
+        `SELECT e.sense_id AS senseId, e.text, e.ref, e.src_translation AS modern, e.tags,
                 (SELECT text FROM example_gloss WHERE example_id = e.id AND lang='zh') AS zh
            FROM example e JOIN sense s ON s.id = e.sense_id
           WHERE s.word_id = ? AND e.hidden = 0
@@ -448,11 +461,11 @@ export class EnglishDictService {
     }
     const exBy = new Map<number, EnglishExample[]>();
     for (const e of this.q.examples.all(wordId) as Array<{
-      sense_id: number; text: string; ref: string | null;
+      senseId: number; text: string; ref: string | null;
       modern: string | null; zh: string | null; tags: string | null }>) {
-      const arr = exBy.get(e.sense_id) ?? [];
-      arr.push({ text: e.text, zh: e.zh, ref: e.ref, modern: e.modern, tags: e.tags });
-      exBy.set(e.sense_id, arr);
+      const arr = exBy.get(e.senseId) ?? [];
+      arr.push({ senseId: e.senseId, text: e.text, zh: e.zh, ref: e.ref, modern: e.modern, tags: e.tags });
+      exBy.set(e.senseId, arr);
     }
     return rows.map((r) => ({
       id: r.id, rank: r.rank, pos: r.pos, en: r.en, zh: r.zh, src: r.src,
@@ -480,6 +493,7 @@ export class EnglishDictService {
         collins: row.collins, oxford: row.oxford, examTag: row.exam_tag,
         bnc: row.bnc, freqRank: row.freq_rank, freqZipf: row.freq_zipf,
       },
+      looseExamples: this.q.looseExamples.all(row.word) as EnglishExample[],
       readings: (this.q.readings.all(row.id) as Array<EnglishReading & { tags: string | null }>)
         .map((r) => {
           // 只在 `region` 为空时才看 tags —— region 已经有了就不拿标签覆盖它。

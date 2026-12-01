@@ -299,11 +299,20 @@ const CHECKS: Check[] = [
   {
     name: '🔴 E1 例句没渲染',
     hit: (e, h) => {
-      const want = e.senses.reduce((n: number, s: Entry) => n + s.examples.length, 0);
+      // 🔴 2026-12-01：**期望值从库里查**，不用服务层返回的 `e.senses[].examples`。
+      //    今天踩过一次：服务层把 `sense_id` 改名后构造处没跟，所有例句挂到 undefined 键上，
+      //    服务层返回 0 条 ⇒ `want = 0` ⇒ 这条闸直接跳过、报绿，而页面上例句和搭配全没了。
+      //    闸锚在「源头有多少条」，才能在数据丢了的时候响。
+      const want = (db.prepare(
+        'SELECT COUNT(*) AS c FROM example WHERE word = ? AND hidden = 0',
+      ).all(e.word) as Array<{ c: number }>)[0].c;
       // 🔴 2026-09-10 类名跟着组件换：`.example-chip` 原来是**首页药丸按钮**的样式，
       //    en 的书证错用了它，已改成共用的 `.sense-example` + `.ex-en`。
-      return want > 0 && !/class="ex-en"/.test(h)
-        ? `${want} 条例句，HTML 里一条 .ex-en 都没有` : null;
+      // 2026-11-30：搭配类例句（`collocation`）已拆到独立的「搭配 / 固定短语」区块，
+      //   渲染成 `.colloc-text`。全是搭配的词（如 `637`、`%`）义项里没有 `.ex-en`，
+      //   但它们确实到达了读者 ⇒ 两种类名任一存在都算渲染过。
+      return want > 0 && !/class="ex-en"/.test(h) && !/class="colloc-text(?:\s|")/.test(h)
+        ? `${want} 条例句，HTML 里一条 .ex-en / .colloc-text 都没有` : null;
     },
   },
   {
@@ -313,7 +322,12 @@ const CHECKS: Check[] = [
       for (const s of e.senses) {
         // 🔴 2026-09-10 不再折叠（用户：「不要擅自折叠信息」）⇒ 全部都该渲染
         for (const x of s.examples) {
-          if (x.zh && !t.includes(norm(x.zh).slice(0, 12))) {
+          if (!x.zh) continue;
+          // 2026-11-30：搭配类的中文可能被展示层按分号拆成多段 —— **每段都要在页面上**。
+          //   查整串会误报（拆开后中间那句分号不在同一位置）。
+          const parts = norm(x.zh).split(/[；;，、]/).map((p) => p.trim()).filter(Boolean);
+          const miss = parts.filter((p) => !t.includes(p.slice(0, 12)));
+          if (miss.length) {
             return `例句「${norm(x.text).slice(0, 24)}…」的中文没渲染`;
           }
         }
@@ -327,7 +341,10 @@ const CHECKS: Check[] = [
     //    那行出处属于上一条还是下一条。维基词典自己的体例也是出处引出引文。
     //    ⭐ 这是**只有渲染成品才发现得了**的缺陷：数据完全正确、`ref` 挂在对的那条上，
     //      任何数据层的闸都永远是绿的 —— 它错的只是**先后**。
-    name: '🔴 E3 书证出处落在引文后面（外审三次读错的那个顺序）',
+    // 🔴 2026-11-30（用户定，第二次翻面）：出处**排在引文/译文之后**，用长破折号引出。
+    //    之前退回一次，用户看过实际效果后决定采用「出处当脚注」的顺序 ⇒ 判据翻面：
+    //    **出处跑到引文前面**才算红。
+    name: '🔴 E3 出处排在引文前面（读者分不清它属于谁）',
     hit: (_e, h) => {
       // 🔴 2026-09-10：原来写死 `<li>`，而例句改用 `.sense-example` 之后是
       //    `<li class="sense-example">` ⇒ **这条闸从那一刻起再也看不见任何东西**，
@@ -337,8 +354,8 @@ const CHECKS: Check[] = [
         const s = li[1];
         const iRef = s.indexOf('<div class="ex-ref">');
         const iEx = s.indexOf('<div class="ex-en"');
-        if (iRef >= 0 && iEx >= 0 && iRef > iEx) {
-          return `出处排在引文后面：${norm(s.slice(iEx, iEx + 60).replace(/<[^>]*>/g, ' '))}…`;
+        if (iRef >= 0 && iEx >= 0 && iRef < iEx) {
+          return `出处排在引文前面：${norm(s.slice(iEx, iEx + 60).replace(/<[^>]*>/g, ' '))}…`;
         }
       }
       return null;
@@ -539,11 +556,14 @@ const MUTS: Mut[] = [
       ? h.replace('</article>', `<div class="sense-detail">${e.legacy.text}</div></article>`)
       : h)],
   ['C1 页面又印出考纲标签（B33 之前的形状）',
-    (h) => h.replace(/(<div class="entry-meta-row">)/, '$1<span class="badge tag">托福</span>')],
+    // 2026-11-30：`entry-meta-row` 已随「变形」徽标一起从词头删除（那次用户问
+    //   「cats 页为什么还有『变形』」）。变异锚点改到 `</header>` —— 否则这里是
+    //   空操作，变异恒绿而断言看起来仍「有变异守着」。
+    (h) => h.replace('</header>', '<span class="badge tag">托福</span></header>')],
   ['C2 页面又印出柯林斯星级（B33 之前的形状）',
-    (h) => h.replace(/(<div class="entry-meta-row">)/, '$1<span class="collins-stars" title="Collins 3 星">★★★☆☆</span>')],
+    (h) => h.replace('</header>', '<span class="collins-stars" title="Collins 3 星">★★★☆☆</span></header>')],
   ['C2 页面又印出 Oxford 3000 徽章',
-    (h) => h.replace(/(<div class="entry-meta-row">)/, '$1<span class="badge oxford">Oxford 3000</span>')],
+    (h) => h.replace('</header>', '<span class="badge oxford">Oxford 3000</span></header>')],
   ['D1 音标没渲染',
     (h) => h.replace(/class="phonetic-value">[^<]*</g, 'class="phonetic-value">/xx/<')],
   // 开关开时：抹掉录音按钮；开关关时：断言已翻面成「不许有」，变异反过来塞一个进去。
@@ -562,9 +582,9 @@ const MUTS: Mut[] = [
                      '<span class="phonetic-btn phonetic-alt"$1>$2</span>')],
   ['E1 例句没渲染', (h) => h.replace(/class="ex-en"/g, 'class="x"')],
   ['E2 例句中文没渲染', (h) => h.replace(/<div class="ex-zh">[^<]*<\/div>/g, '')],
-  ['E3 出处排在引文后面（改前的顺序）',
-    (h) => h.replace(/(<div class="ex-ref">[^<]*<\/div>)(<div class="ex-en" lang="en">[^<]*<\/div>)/g,
-                     '$2$1')],
+  ['E3 出处排到引文前面（旧顺序）',
+    (h) => h.replace(/(<li class="sense-example">)((?:(?!<\/li>)[\s\S])*?)(<div class="ex-ref">(?:(?!<\/div>)[\s\S])*?<\/div>)/g,
+                     '$1$3$2')],
   ['E5 例句标签胶囊没渲染（组件漏写那一行）',
     (h) => h.replace(/<span class="ex-chip">[^<]*<\/span>/g, '')],
   ['E5 每条例句前都塞一个「搭配」（标签张冠李戴）',

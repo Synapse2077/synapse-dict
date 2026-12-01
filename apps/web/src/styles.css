@@ -34,6 +34,10 @@
   --de-accent: #be123c;   /* 源语言标识：DE 绛红，五向拉开的最后一个色相 */
   --de-soft: rgba(190, 18, 60, 0.12);
   --topic: #0f7a5f;       /* 学科标签 绿 —— 必须避开阳性的 --accent 蓝 */
+  --tag-grammar: #c26b8e;  /* 语法（可数/不可数/及物）淡玫红 —— 青与绿太近；深玫红又太浓 */
+  --tag-register: #b45309; /* 语域（正式/俚语/冒犯…）琥珀 */
+  --tag-region: #2f6df6;   /* 地区（美/英/澳）蓝 */
+  --tag-usage: #7c3aed;    /* 用法（常用于…）紫 */
 }
 
 :root[data-theme='dark'] {
@@ -50,6 +54,10 @@
   --text-tertiary: #63707d;
   --accent: #4c9bff;
   --accent-soft: rgba(76, 155, 255, 0.14);
+  --tag-grammar: #e3a8c4;
+  --tag-register: #f0a04b;
+  --tag-region: #6aa8ff;
+  --tag-usage: #a78bfa;
   --accent-contrast: #0b1220;
   --star: #f5a623;
   --gender-f: #ff85b0;   /* 阴 玫红（暗色下提亮） */
@@ -622,8 +630,37 @@ button.brand:focus-visible {
 .badge.tag.topic {
   background: transparent;
   color: var(--topic);
-  border-color: color-mix(in srgb, var(--topic) 45%, transparent);
+  /* 2026-11-30（用户定）：**边框不着色**，只用默认灰边 —— 颜色只留在文字上，
+     整块面积更小、更淡，和「一排灰框里几颗彩色字」的观感一致。 */
+  border-color: var(--border);
   font-weight: 500;
+}
+/* 2026-11-30（用户定）：5 类徽标 5 种颜色。
+   学科绿（上面）、语法灰（`.badge.tag` 默认）、语域琥珀、地区蓝、用法紫。
+   语法保持灰实心：它是中性信息（可数/及物），不需要颜色去抢。 */
+.badge.tag.grammar {
+  background: transparent;
+  color: var(--tag-grammar);
+  border-color: var(--border);
+  font-weight: 500;
+}
+.badge.tag.register,
+.badge.tag.region,
+.badge.tag.usage {
+  background: transparent;
+  font-weight: 500;
+}
+.badge.tag.register {
+  color: var(--tag-register);
+  border-color: var(--border);
+}
+.badge.tag.region {
+  color: var(--tag-region);
+  border-color: var(--border);
+}
+.badge.tag.usage {
+  color: var(--tag-usage);
+  border-color: var(--border);
 }
 
 /* ---- Phonetics ---- */
@@ -639,44 +676,14 @@ button.brand:focus-visible {
   margin-bottom: 10px;
 }
 
-/* 2026-11-25：主读音一行、备选记法一行。两行之间的间距比「读音区 → 下一块」小，
-   视觉上属于同一组。 */
-.phonetic-row:has(+ .phonetic-alt-row) {
-  margin-bottom: 10px;
-}
-.phonetic-alt-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 12px;
-  margin: 0 0 22px;
-}
-.phonetic-alt-row .phonetic-value {
-  font-size: 13.5px;
-}
-/* 2026-11-30：「更多读音」展开区 —— 每组一行（标签 + 全部记法），纯文本、不可播。
-   每组第 4 种起、以及「其他地区」的全部记法都收在这里。 */
-.phonetic-alt-row:has(.phonetic-more-list) {
-  flex-direction: column;
-  align-items: flex-start;
-}
-.phonetic-more-list {
-  /* 2026-11-30（用户定）：**每个地区一个胶囊**，不是整体一个大框 ——
-     混在一个框里的「美」和「其他地区」会读成一坨。 */
-  /* 2026-11-30（用户定）：与上面的音标行一样**横向平铺、自动换行**，
-     不是每个地区独占一行。 */
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 8px;
-}
+/* 2026-11-30（用户定）：「更多」展开出来的记法**追加在音标行里**（与近义词的
+   「再显示 N 个」同一种行为），每个地区一个胶囊，与音标按钮同一套外观。
+   上下内边距 7.5px 是为了与按钮等高（实测 36 vs 37）。 */
 .phonetic-more-row {
-  /* 一个地区一个胶囊，与上方音标按钮同一套外观（同底色、同边框、同圆角）。
-     上下内边距 7.5px 是为了与按钮等高（实测 36 vs 37）。 */
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 2px 8px;
-  width: fit-content;
   padding: 7.5px 16px;
   border: 1px solid var(--border);
   border-radius: 999px;
@@ -783,9 +790,11 @@ button.brand:focus-visible {
 
 /* ---- Definition sections ---- */
 .entry-section {
-  margin-bottom: 22px;
-  padding-top: 18px;
-  border-top: 1px solid var(--border);
+  /* 2026-12-01（用户定）：**大板块之间**用深一档的线 + 更大的留白；
+     义项之间（下面）去掉线，只靠间距和编号 —— 线只出现在真正跳层级的地方。 */
+  margin-bottom: 28px;
+  padding-top: 24px;
+  border-top: 1px solid var(--border-strong);
 }
 
 /* 2026-11-25：区块标题原来是 12px 三级灰、几乎看不见。
@@ -917,12 +926,13 @@ button.brand:focus-visible {
    所以给一条上边框把两个词源在视觉上切开 —— 它们本来就是两个不同的词。
    ⚠️ 第一个词源不画上边框：那条线会紧贴在「释义」小标题下面，像是标题的下划线。 */
 .etym-label {
-  /* 2026-11-30（用户定 B）：**浅背景条** —— 词源这一层要能在页面上一眼挑出来。
-     原来的上边框在长页面上很容易被忽略；背景条把「词源 ①」做成一个可扫读的分区标签。 */
-  margin: 14px 0 6px;
-  padding: 5px 10px;
-  border-radius: 6px;
-  background: var(--surface-soft);
+  /* 2026-11-30（用户定 B）：**大间距 + 加深的细线** —— 分隔感主要来自留白，
+     线只是辅助，不抢「线 = 表格分隔」那种硬感。原来的 14px + `--border` 太淡。 */
+  margin: 28px 0 8px;
+  padding-top: 16px;
+  /* 2026-12-01（用户定）：词源之间的分隔线改成**细虚线** —— 比实线轻，
+     不会和板块那条实线抢。 */
+  border-top: 1px dashed var(--border-strong);
   font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -939,9 +949,6 @@ button.brand:focus-visible {
       那条线会变成「释义」小标题的下划线（`.etym-label` 的注释里记过同一个坑）。 */
 .etym-title {
   margin: 10px 0 4px;
-  padding: 5px 10px;
-  border-radius: 6px;
-  background: var(--surface-soft);
   font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -954,38 +961,65 @@ button.brand:focus-visible {
       这里沿用 `.sense-src` 那一档）。 */
 .etym-text,
 .ko-etym-orphan-text {
+  /* 2026-11-30（用户定）：**去掉左侧竖线**。词源正文已经用斜体 + 小字号 + 次级灰
+     表明「这是源头原文」，竖线是第四重信号。缩进也一起去掉，正文与标题左对齐。 */
   font-size: 12.5px;
   line-height: 1.65;
   color: var(--text-secondary);
   margin: 2px 0 8px;
-  padding-left: 9px;
-  border-left: 2px solid var(--border);
 }
 
-/* 词源「全文」展开（2026-11-26）。默认段由 `etymologyDisplay` 压到 ≤220 字，
-   被压掉的派生链与后面的考据/同源词表点这里看 —— 全文一直在库里。 */
-.etym-more {
-  margin-top: 4px;
-}
-.etym-more > summary {
-  cursor: pointer;
-  font-size: 12px;
+/* 2026-11-30（用户定）：词源「全文 / 收起」是纯文字链接，样式与「更多」一致 ——
+   accent 蓝、下划线，hover 变主色。全文展开后正文在上、按钮在最下面。 */
+.etym-more-btn {
+  /* 2026-11-30（用户定）：**不单独占一行**，跟在正文后面（inline）。
+     ← 原来 `display: block` 把它推到下一行。 */
+  display: inline;
+  margin-left: 6px;
+  border: 0;
+  background: none;
+  padding: 0;
   color: var(--accent);
-  list-style: none;
-  width: fit-content;
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-decoration-skip-ink: none;
 }
-.etym-more > summary::-webkit-details-marker {
-  display: none;
+.etym-more-btn:hover {
+  color: var(--text);
 }
-.etym-more > summary::after {
-  content: ' ▾';
-}
-.etym-more[open] > summary::after {
-  content: ' ▴';
+
+/* 2026-11-30：释义区把统计给读者看 —— 「释义 · 23 条」「词源 ① · 12 条」。
+   小一号、三级灰，跟标题同行，不抢标题。 */
+.section-count,
+.etym-count {
+  margin-left: 2px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-tertiary);
 }
 .etym-more-body {
-  display: block;
-  margin-top: 4px;
+  /* 2026-12-01：展开的全文承接默认段、同一文本流，不再另起一段。 */
+  display: inline;
+}
+
+/* 2026-11-30（用户定）：词源正文是**源头原文**（引文），英文词源用斜体标出来，
+   默认段与「全文」展开段都斜体。中文词源（ko/vi/ru 等，`lang='zh'`）不斜 ——
+   中文的合成斜体很难看，而且那不是引文的感觉。
+   ⚠️ `EN` 语种徽标保持正体，斜体只作用于正文。 */
+.etym-text[lang='en'],
+.etym-more-body[lang='en'] {
+  /* 2026-11-30（用户定，试做）：英文词源换成**衬线字体 + 斜体** ——
+     英文出版物排引文的标准做法，与页面的无衬线正文形成「引文 vs 正文」的对比。
+     中文词源（`lang='zh'`）不换：中文的衬线（宋体）会与页面风格冲突。 */
+  font-family: Georgia, 'Iowan Old Style', 'Times New Roman', serif;
+  font-style: italic;
+}
+.etym-text .sense-src-lang,
+.etym-more-body .sense-src-lang {
+  font-style: normal;
 }
 
 /* B4（2026-11-01）：配不上任何义项分组的词源单独成块（`OrphanEtym`）。
@@ -1030,7 +1064,9 @@ button.brand:focus-visible {
   margin: 0;
   padding-left: 22px;
   display: grid;
-  gap: 16px;
+  /* 2026-12-01：义项之间无线，间距也收一档（12 + 8 = 20px），
+     原来 32px 太空。 */
+  gap: 12px;
 }
 
 .sense-item {
@@ -1040,8 +1076,8 @@ button.brand:focus-visible {
    只靠 14px 间距，扫读时分不出「这一条到哪儿结束」。
    分隔线用最淡的边框色，深色主题自动跟着变量走。 */
 .sense-item + .sense-item {
-  border-top: 1px solid var(--border);
-  padding-top: 16px;
+  /* 无线；间距与 `.sense-list` 的 gap 合起来约 20px。 */
+  padding-top: 8px;
 }
 /* K20（ko）：关系链接带词条锚跳过来时，高亮那个词条的义项（`부인(否認)` 落到 否認 那几条） */
 .sense-item.ko-entry-hit {
@@ -1055,10 +1091,10 @@ button.brand:focus-visible {
 .sense-zh {
   font-size: 16px;
   color: var(--text);
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
+  /* 2026-12-01（用户定）：**改文本流**。原来 flex 把整段中文当成一个 item，
+     徽标只能掉到文字块下面的新一行（第三行），哪怕第二行末尾还有空间。
+     改 block 后徽标跟在最后一个字后面，放得下就同一行，放不下才换行。 */
+  line-height: 1.6;
 }
 
 /* 义项副行：同一条义项的定义式中文（标题行是最短的那条，这里是明显更长的那条）。
@@ -1126,9 +1162,12 @@ button.brand:focus-visible {
 }
 
 .sense-chips {
-  display: inline-flex;
-  gap: 5px;
-  flex-wrap: wrap;
+  display: inline;
+}
+/* 徽标在文本流里逐个排列：每个前面 6px，垂直对齐文字中线。 */
+.sense-chips .badge {
+  margin-left: 6px;
+  vertical-align: middle;
 }
 
 .sense-chip {
@@ -1185,7 +1224,9 @@ button.brand:focus-visible {
 .sense-chip.top {
   background: transparent;
   color: var(--topic);
-  border-color: color-mix(in srgb, var(--topic) 45%, transparent);
+  /* 2026-11-30（用户定）：**边框不着色**，只用默认灰边 —— 颜色只留在文字上，
+     整块面积更小、更淡，和「一排灰框里几颗彩色字」的观感一致。 */
+  border-color: var(--border);
   font-weight: 500;
 }
 
@@ -1311,6 +1352,30 @@ button.brand:focus-visible {
   text-decoration-color: var(--accent);
 }
 
+/* 2026-12-01（用户选 A）：搭配文字本身就是跳转入口 —— 默认与正文同样式，
+   悬停变蓝 + 下划线。这样不额外占位，也不破坏搭配区的外观。 */
+.colloc-jumpable {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.colloc-jumpable:hover {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  /* 浏览器默认会在 g/p/y 的下伸部断开下划线，看起来一截一截的；关掉，统一连续。 */
+  text-decoration-skip-ink: none;
+}
+/* 跳转目标短暂高亮（`jumpToSense` 加类，1.2s 后移除）。 */
+.sense-flash {
+  background: var(--accent-soft);
+  border-radius: 6px;
+  transition: background 0.3s;
+}
 .colloc-zh {
   font-size: 14px;
   color: var(--text-secondary);
@@ -1716,11 +1781,12 @@ button.brand:focus-visible {
 .rel-row,
 .sense-relations,
 .rel-targets {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 8px;
+  /* 2026-11-30（用户定）：**改成文本流，不用 flex** —— flex 容器里的「还有 N 个」
+     按钮空间不够时会自己折到下一行，读者看到的是「词一行、按钮又一行的孤行」。
+     文本流里按钮紧跟在最后一个词后面，换行由文字自然决定。 */
+  display: block;
   margin-top: 6px;
+  line-height: 1.8;
 }
 
 .sense-example .ex-es,
@@ -1740,12 +1806,16 @@ button.brand:focus-visible {
   color: var(--text-secondary);
 }
 
+.ex-ref-from {
+  /* 出处前的破折号：与出处同色，只做引导，不加文字。 */
+  margin-right: 2px;
+}
 .sense-example .ex-ref,
 .example-ref {
   font-size: 11.5px;
   color: var(--text-tertiary);
   opacity: 0.8;
-  margin-top: 1px;
+  margin-top: 0;
 }
 
 /* 2026-11-25：中文译文原来是三级灰，比外文原文还弱 —— 而读者是中文读者。
@@ -3130,19 +3200,78 @@ button.brand:focus-visible {
   text-decoration: underline; text-underline-offset: 2px;
 }
 .rel-more:hover { color: var(--text); }
+/* 2026-11-30（用户定）：关系的展开/收起用**符号**（⋯ / ⌃），不要文字、不要下划线。
+   每点一次「⋯」最多多加两行（`REL_STEP = 16`），末尾继续给「⋯」，同时给「⌃」。 */
+.rel-more-sym {
+  text-decoration: none;
+  font-size: 15px;
+  line-height: 1;
+  padding: 0 4px;
+  color: var(--accent);
+}
+.rel-more-sym:hover {
+  color: var(--text);
+}
 .sense-more-row { list-style: none; margin: 6px 0 2px; }
+/* 2026-11-30（用户定）：义项展开用**带编号范围的文字链接** ——
+   「7～17. 展开剩余 11 条义项」。字号贴近义项中文（15px），读起来像是
+   下一条义项的入口；关系词的「再显示」仍是 12.5px 的小链接，两者形状/字号都分开。
+   （块状按钮试过，用户觉得不好看，已撤。） */
+.sense-more-btn {
+  display: inline-block;
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--accent);
+  font-size: 15px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-decoration-skip-ink: none;
+}
+.sense-more-btn:hover {
+  color: var(--text);
+}
+/* 折叠处的编号 7：**纯文本**，用负 margin 退到 `<ol>` marker 那一列，
+   与上面 「6.」 对齐（`<ol>` 的 `padding-left: 22px` 就是 marker 区宽度）。 */
+.sense-more-num {
+  display: inline-block;
+  width: 22px;
+  margin-left: -22px;
+  padding-right: 6px;
+  text-align: right;
+  /* 颜色**不单独设** —— 跟着 `<ol>` marker 的继承色走，与「6.」一致。
+     原来写死三级灰，和上面的编号不是一个颜色（用户一眼看出来了）。 */
+  font-size: 16px;
+  line-height: 1.6;
+}
 
 /* 同一地区有多个记法时的「+N 种记法」（2026-11-17），能展开、能收起。 */
 /* 「更多（N）/ 收起」是文字链接，**不加框** —— 用户 2026-11-30：
    要框的是它展开后的音标数据，不是按钮本身。 */
 /* 2026-11-30（用户定）：与例句的「再显示 N 条」保持同一套样式（`.rel-more`）：
    accent 蓝、12.5px、下划线，hover 变主色。 */
-.phonetic-alt-more {
-  border: 0; background: none; padding: 0 2px;
-  color: var(--accent); font-size: 12.5px; cursor: pointer;
-  text-decoration: underline; text-underline-offset: 2px;
+/* 2026-11-30（用户定）：「更多 (N) / 收起」是纯文字链接，样式与例句的
+   「再显示 N 个」一致 —— accent 蓝、下划线，hover 变主色。
+   括号用半角：中文全角括号的字形自带左右留白，会把「多」和「（」隔开一大截。 */
+.phonetic-more-btn {
+  display: inline-block;
+  align-self: center;
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--accent);
+  font-family: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  /* 浏览器默认 `skip-ink: auto` 会在数字/括号的下伸部断开下划线，
+     看起来像断成几截 —— 关掉它，下划线就连续了。 */
+  text-decoration-skip-ink: none;
 }
-.phonetic-alt-more:hover { color: var(--text); }
+.phonetic-more-btn:hover {
+  color: var(--text);
+}
 
 /* 标签页隐藏期间禁掉过渡/动画 —— 见 main.tsx 的 visibilitychange 处理。
    浏览器切回标签页时会把 :focus/:hover 的过渡整组重播（探针实测 8/8 次），
@@ -3159,20 +3288,21 @@ html.anim-off *::after {
    例句仍在 DOM 里（复制整页文字仍会带上），见组件上的注释。
    ⚠️ 隐藏名单必须覆盖十门的每一种例句容器 —— 漏一个就会出现「点了还有例句」。 */
 .examples-toggle {
+  /* 2026-11-30（用户定）：**要醒目一点** —— 有读者就是怕一大串例句，
+     得一眼能看见这个开关。改成淡蓝底 + 蓝字，与幽灵按钮（关于/主题）区分开。 */
   margin-left: 10px;
   padding: 2px 10px;
-  border: 1px solid var(--border);
+  border: 1px solid transparent;
   border-radius: 999px;
-  background: transparent;
-  color: var(--text-secondary);
+  background: var(--accent-soft);
+  color: var(--accent);
   font-family: inherit;
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
   vertical-align: middle;
 }
 .examples-toggle:hover {
-  color: var(--accent);
   border-color: var(--accent);
 }
 /* vi/ru 没有「释义」标题，开关单独一行、靠右。 */

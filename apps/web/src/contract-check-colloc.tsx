@@ -180,8 +180,9 @@ const MUTS: Array<[string, (html: string, e: Entry) => string]> = [
   //    页面上现在一个标识都没有，"把 A 换成 B"一个字符都改不动，变异会被跳过，
   //    那条断言就成了没人守的摆设。这个坑今天上午刚踩过一次（旧 M3）。
   ['M1 把「机器生成」注入到小标题旁（标识偷偷回来了）',
-    (h) => h.replace('<h3>搭配 / 固定短语',
-      `<h3><span class="src-note">${SRC_LABELS['llm:doubao'].short}</span>搭配 / 固定短语`)],
+    // 2026-12-01：标题已简化为「搭配」——锚点跟着改，否则这条变异是空操作。
+    (h) => h.replace('<h3>搭配',
+      `<h3><span class="src-note">${SRC_LABELS['llm:doubao'].short}</span>搭配`)],
   ['M2 逐条注入「词典收录」',
     (h) => h.split('</li>').join(
       `<span class="src-note">${SRC_LABELS['kaikki:subentry'].short}</span></li>`)],
