@@ -224,8 +224,15 @@ pt 收尾单 C1–C59（67 行）、fr 收尾单 A1–A7 ＋ C1–C35（46 行�
 | G14 | 12-02 | en / 中文释义 | 旧词典层中文提级：13.5px 次级灰 → 15px（补充块 **1,956** 条）/ 16px（主释义 **390** 条；此前误把 `published=0` 的行也算进去，写成 2,523 / 208,526）；行首词性缩写转中文标签（`EN_LEGACY_POS_LABELS`，认不出的 `na.` 等原样保留）；`gate:en-display` 的 B1/B2/F1 适配新类名 | `gate:en-display`（小样本 28 词已跑绿，最终全量）`gate:css-audit` `gate:layout` | 已验，最终重跑 |
 | G15 | 12-02 | en / 中文释义并入义项 | ~~单义项 + 单行旧词典层并入该义项~~ **同日被 G16 取代（作废）**：用户定「有 kaikki 就不用 ECDICT」 | — | 作废 |
 | G16 | 12-02 | en / ECDICT 规则翻面 | **有 kaikki 英文定义即不再显示 ECDICT**（页面 + 侧栏 brief）；重跑 1,016 条非指针义项（旧答案文件 9/10 全是空串，删空答后重跑）写 760 条；指针义项批次再写 3,358 条；390 条纯 ECDICT 词保留。B1/B2 断言与取样臂适配。残留：1,956 个 ECDICT+kaikki 词条里仅 27 个仍无任何义项中文（258 条模型拒翻义项）。A11 逮到 1 条繁体 `語`，已修该行并给落库 `normalize()` 加跨门安全 t2s | `gate:en-display`（小样本 28 词 + 变异 31/31 已绿）`gate:service-api` `gate:rare-han`（dbtool 提示需单独跑）`gate:css-audit` `gate:layout` | 已验，最终重跑 |
-| G17 | — | 其余九门 | 尚未开始 | 各自 `gate:<lang>-display` + 共用闸 | ⏳ 未开始 |
+| G17 | 12-02 | en / 词源分支符 | 按词源把相邻词性组包成 `.etym-group`；标题左侧画紧凑分支符：多词源前面 `├`、最后一个 `└`，单一词源只用 `└`，没有词源不画；横臂 8px、竖线 `├` 上下各 14px（28）/ `└` 上 16px，不延伸到义项；颜色 `--text-secondary`；正文与义项右移 14px。原横虚线取消。新增契约闸 G2 + 取样臂 + 变异 | `gate:en-display`（小样本 28 词 + 变异 32/32 已绿）`gate:css-audit` `gate:layout` | 已验，最终重跑 |
+| G18 | 12-02 | es / 关系标签 | 页面印出 `acuario ~relational` 等英文原串；实测 es 关系标签 153 个唯一值、60 个无中文。补 `ES_RELATION_TAG_LABELS`（语法 27／语言与希腊语方言 23／地区与整句注记 10）＋ `esRelTagLabel()` 三层查表（common → 地区表 → es 专属）；契约闸加「全库值域查漏」＋「渲染出的 `.rel-tag` 必须是映射结果」两层，变异 2 条 | `gate:es-display`（全量 + `--mutate` 19/19 已绿）`gate:css-audit` | 已验，最终重跑 |
+| G19 | 12-02 | es / 读音层 | 服务层原先只取 `is_primary=1`，全库 **26,918 条非主读音 / 33,517 个词条**到不了页面（`YouTube` 15 种读法只印 1 种）。改为整表 phonemic 带上，视图默认主音 + 「更多 (N)」展开；契约闸加「非主读音必须全部渲染（展开态）」＋ 1,200 个多读音词的必覆盖面，变异红 | `gate:es-display`（全量 + `--mutate` 19/19 已绿）`gate:overflow`（69 页全绿） | 已验，最终重跑 |
+| G20 | 12-02 | es / 数据修复：关系挂错词条 | `split_case_homographs` 只改 `sense.word_id`，关系按 `word_id` 取但 `sense_id` 指向已划走的义项 ⇒ **1,008 行 / 196 词条**的关系丢失（`San` 669 条、页面 0）。按 `src_ref` 的源 gloss 重指回同词条义项：**1,002 行已修**，San 的 669 条回到页面。残留 6 条：`Iluminismo`/`Ébola` 各 2 个候选，`cuaresma`/`mesolítico`×3 找不到对应 gloss —— **结清条件**：回源看这几条 kaikki 原文义项，人工定 sense_id | `es/tests/test_no_regression.py`（绿）`gate:es-display`（全绿） | 主体完成，残留 6 条待回源 |
+| G21 | 12-02 | es / 数据修复：证据行与重复义项 | ① `sense_src.word_id` 未跟着拆分同步 **873 行** → 已同步（0）；② 同一义项被 `sense_add`/`sense_es` 与英文版各建一条：**772 组**（同 pos + 同英文 gloss，中文 114 组完全相同、658 组详略不同）+ **57 组**（同西语定义或同中文标题且无英文冲突）→ 合并：保留有 `entry_id` 的义项，把补充条的中文/标签/关系/例句/证据并过去，删补充条。⚠️ **不能「把义项移回小写词条」**：回归闸 C5/C10 证明 764 条归属是 `sense_owner 裁决 > entry.spelling` 的正确结果，第一版这么做过、当场回滚 | `es/tests/test_no_regression.py`（两次写库后均绿）`gate:es-display`（全绿）`gate:rare-han`（待跑） | 已验，最终重跑 |
+| G22 | — | 其余八门 | 尚未开始 | 各自 `gate:<lang>-display` + 共用闸 | ⏳ 未开始 |
 
-**十门美化全部完成后的统一跑清单**（一次跑完，不再逐段）：
-`npm run gate:display`（53 道汇总）＋ 各门 `gate:<lang>-display` ＋ `gate:css-audit` `gate:layout` `gate:overflow` `gate:etym-display` `gate:audio-labels` `gate:service-api` `gate:rare-han` `gate:literal-counts` `gate:backlog` ＋ 每门数据回归 `en/tests/test_no_regression.py` 等 ＋ 变异（`--mutate` / `gate:mutation-debt`）。
+**十门美化全部完成后的统一跑清单**（一次跑完，不再逐段；2026-12-02 按实际入口改写）：
+1. `npm run gate:display` —— 跑 `scripts/run_display_gates.py`，**44 道汇总**，已包含十门 `gate:<lang>-display`、`gate:layout`、`gate:css-audit`、`gate:overflow`、`gate:rare-han`、`gate:service-api`、`gate:backlog`、`gate:mutation-debt` 等；单独列那些入口会重复跑。
+2. 各语言数据回归：`python3 <lang>/tests/test_no_regression.py`（不在汇总闸里）。
+3. 各语言字面量闸：`python3 <lang>/tests/test_no_literal_counts.py`（旧稿写的 `gate:literal-counts` **没有这个 npm 入口**）。
 

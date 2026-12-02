@@ -180,6 +180,13 @@ export type SpanishBase = {
   senses: SpanishSense[];
 };
 
+/** 读音表里的一条音位记录（2026-12-02 起整表带到展示层）。 */
+export type SpanishReading = {
+  ipa: string;
+  region: string | null;   // es-ES / es-419 / null（源头没标地区）
+  primary: boolean;        // 源头的主读音标记（不代表它是「唯一正确」的）
+};
+
 export type SpanishEntry = {
   /**
    * 我们**抽过哪些维基版**的词源正文（2026-09-14）。
@@ -209,6 +216,10 @@ export type SpanishEntry = {
   blank: boolean;
   phonetic: string | null;       // España 半岛标准音（distinción，含 θ）
   phoneticLatam: string | null;  // América 拉美音（seseo，θ→s 规则派生；与半岛同则为 null）
+  /** 读音表里**其余**的音位（`notation='phonemic'`，已排除上面两条主音、按音标去重）。
+   *  2026-12-02：这一层原来只取 `is_primary=1`，全库 26,918 条非主读音到不了页面
+   *  （`YouTube` 15 种读法只显示 1 种）。展示层用「更多读音」展开，不默认铺开。 */
+  readings: SpanishReading[];
   pos: string | null;
   isLemma: boolean;
   reflexive: boolean;          // 代动词（-arse/-erse/-irse / pronominal）
@@ -396,6 +407,7 @@ function mapEntry(row: EsRow): SpanishEntry {
     blank: false,   // getEntry 拿到 db 后覆盖
     phonetic,
     phoneticLatam: seseoLatam(phonetic),               // América seseo（θ→s 派生）
+    readings: [],                                     // 另表，由 getEntry 填
     pos: row.pos,
     isLemma: row.is_lemma === 1,
     reflexive: row.reflexive === 1,
@@ -662,8 +674,9 @@ export class SpanishDictService {
     //     用户看到的是整串当西语、中文为空，而且**切分发生在每次渲染时，不留痕迹**
     //   · 🔴 越南语用拉丁字母，找不到「第一个汉字」⇒ 这一列不改就做不了多语言
     this.pronQuery = this.db.prepare(`
-      SELECT ipa, region FROM pronunciation
-      WHERE word_id = ? AND notation = 'phonemic' AND is_primary = 1
+      SELECT ipa, region, is_primary FROM pronunciation
+      WHERE word_id = ? AND notation = 'phonemic'
+      ORDER BY is_primary DESC, id
     `);
 
     // 🔴 2026-08-21 加 hidden 过滤，与 sense_relation 同批：
@@ -1035,7 +1048,11 @@ export class SpanishDictService {
       kind: r.kind,
     }));
     // 读音：源头给了半岛/拉美两条就各用各的；只有一条通用形就两边都显示它。
-    const pr = this.pronQuery.all(row.id) as Array<{ ipa: string; region: string | null }>;
+    // 🔴 2026-12-02：查询取消 `is_primary=1` —— 主音仍按同一判据挑（半岛/拉美/通用），
+    //    但**其余音位也带上来**（`entry.readings`），否则 `YouTube` 的 15 种读法
+    //    只有第一条能到读者眼前。展示层默认仍只铺主音，其余放「更多读音」。
+    const pr = this.pronQuery.all(row.id) as Array<{
+      ipa: string; region: string | null; is_primary: number }>;
     if (pr.length) {
       const es = pr.find((p) => p.region === 'es-ES');
       const la = pr.find((p) => p.region === 'es-419');
@@ -1044,6 +1061,16 @@ export class SpanishDictService {
       // 拉美音与半岛音相同时不另示（沿用既有约定，避免重复显示同一串）
       const l = la ? normalizeSpanishIpa(la.ipa) : null;
       entry.phoneticLatam = l && l !== entry.phonetic ? l : null;
+      // 其余音位：排除主音、按规范化后的音标去重（同一读音多行不重复印）。
+      const used = new Set([entry.phonetic, entry.phoneticLatam].filter(Boolean) as string[]);
+      const seen = new Set<string>();
+      entry.readings = [];
+      for (const p of pr) {
+        const ipa = normalizeSpanishIpa(p.ipa);
+        if (!ipa || used.has(ipa) || seen.has(ipa)) continue;
+        seen.add(ipa);
+        entry.readings.push({ ipa, region: p.region, primary: p.is_primary === 1 });
+      }
     }
 
     entry.unifiedSenses = this.buildUnified(row.id);

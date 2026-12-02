@@ -441,6 +441,26 @@ const CHECKS: Check[] = [
     },
   },
   {
+    // 2026-12-02（用户定 B）：多词源词条按词源把相邻词性组包成 `.etym-group`，
+    //   左侧一根淡竖线。单源词条不许进 `en-multi-etym`（否则全站被缩进）。
+    name: '🔴 G2 词源分支符丢失（├/└ 不再出现，词源与义项失去关联）',
+    hit: (e, h) => {
+      const keys = new Set(e.senses.map((s: Entry) => s.etymKey).filter(Boolean));
+      const labeled = count(h, /class="etym-group etym-group-labeled[^"]*"/g);
+      const multi = keys.size >= 2;
+      // 单源且源头没正文时 `EtymologyNote` 返回 null，那时不该画分支符。
+      const want = multi ? keys.size
+        : [...keys].filter((k) => !!e.etymologyTexts?.[k as string]).length;
+      if (labeled < want) {
+        return `${keys.size} 支词源（应画 ${want} 个分支符），页面只有 ${labeled} 个`;
+      }
+      if (!multi && /class="entry-section en-senses en-multi-etym"/.test(h)) {
+        return '单源词条也进了多词源模式（会被无谓缩进）';
+      }
+      return null;
+    },
+  },
+  {
     // 2026-12-01（用户定）：ECDICT 的「暂无…释义」不是释义。`paternate` 只有这一句，
     //   以前被印成「释义（共 1 条）」+ 占位符。页面任何地方都不许出现它。
     name: '🔴 H1 占位符「暂无…释义」被当成释义渲染',
@@ -578,6 +598,9 @@ const arms: Array<[string, string]> = [
       GROUP BY d.id HAVING COUNT(DISTINCT s.pos)>2 LIMIT ${PER}`],
   ['多义项词', `SELECT d.word FROM dict d JOIN sense s ON s.word_id=d.id
       GROUP BY d.id ORDER BY COUNT(*) DESC LIMIT ${PER}`],
+  // 2026-12-02（用户定 B）：多词源词条 —— 不取到它们，G2（词源分组左竖线）恒真。
+  ['多词源词（G2 的活）', `SELECT d.word FROM dict d JOIN etymology e ON e.word_id=d.id
+      GROUP BY d.id HAVING COUNT(DISTINCT e.etym_no) > 1 LIMIT ${PER}`],
   ['只有老词典层义项（242 万那批）',
     `SELECT d.word FROM dict d JOIN sense_src ss ON ss.word_id=d.id
       WHERE ss.src='ecdict' GROUP BY d.id LIMIT ${PER}`],
@@ -731,6 +754,9 @@ const MUTS: Mut[] = [
     }],
   ['F1 词条级关系没渲染（12.1% 到不了读者）',
     (h) => h.replace(/class="rel-row[^"]*"/g, 'class="x"')],
+  // 把「带左竖线的词源分组」降级成普通分组 —— 模拟 G2 的分组丢失
+  ['G2 词源分支符丢失（├/└ 不再出现）',
+    (h) => h.replace(/class="etym-group etym-group-labeled[^"]*"/g, 'class="etym-group"')],
   // 把词条级关系的前两个组名对调 —— 模拟回到源头顺序（近义词可能排到最后）
   ['G1 关系组顺序被打乱',
     (h) => h.replace(

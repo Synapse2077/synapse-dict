@@ -35,7 +35,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 (globalThis as { __EXPAND_ALL__?: boolean }).__EXPAND_ALL__ = true;   // 折叠默认展开：闸验证完整内容（见 App.tsx expandAll）
 import { getService } from '@synapse-dict/dict-core';
 import { SpanishEntryView, capAudios, HUMAN_AUDIO_ENABLED } from './App';
-import { ES_REGION_LABELS, ES_EXAMPLE_TAG_LABELS } from '@synapse-dict/dict-labels';
+import { ES_REGION_LABELS, ES_EXAMPLE_TAG_LABELS, esRelTagLabel } from '@synapse-dict/dict-labels';
 
 const svc = getService('es') as unknown as {
   getEntry(w: string): unknown;
@@ -45,6 +45,8 @@ const db = svc.db;
 
 type EsEntry = {
   word: string; pos: string | null; phonetic: string | null; isLemma: boolean;
+  /** 2026-12-02：主音之外的其余音位（展示层默认折叠、闸展开态验证全可见）。 */
+  readings: Array<{ ipa: string; region: string | null; primary: boolean }>;
   unifiedSenses: Array<{ id: number; pos: string | null; title: string; detail: string | null }>;
   baseForms: string[]; inflNotes: string[];
   forms: Array<{ word: string; label: string }>;
@@ -127,6 +129,21 @@ const CHECKS: Check[] = [
     },
   },
   {
+    // 🔴 2026-12-02：`agua` 页的关系词后面印着 `acuario ~relational`。
+    //    与 B31 例句标签同一个形状：**映射表没覆盖值域，组件又回退原串**。
+    //    判据分两层：这里查**渲染出来的每个标签都是映射结果**；run() 开头查
+    //    库里全值域有没有漏（不靠抽到哪页）。
+    // ⚠️ 期望集合 `REL_TAG_VALUES` 由**全库值域 × 同一个 esRelTagLabel()** 算出，
+    //    不在闸里另写一份翻译 —— 否则映射表和闸会各说各话。
+    name: '🔴 关系标签必须渲染成中文（不许回退英文原串）',
+    hit: (_e, html) => {
+      const shown = [...html.matchAll(/<span class="rel-tag">([^<]*)<\/span>/g)]
+        .flatMap((m) => m[1].split('·'));
+      const bad = shown.filter((x) => x && !REL_TAG_VALUES.has(x));
+      return bad.length ? `页面上有未映射的关系标签：${[...new Set(bad)].join('、')}` : null;
+    },
+  },
+  {
     name: '🔴 变位说明必须逐条渲染出来（今天改成读 inflection 表）',
     hit: (e, html) => {
       const t = visibleText(html);
@@ -174,6 +191,17 @@ const CHECKS: Check[] = [
     name: '🔴 音标有值就必须渲染出来',
     hit: (e, html) => (e.phonetic && !html.includes('phonetic-value')
       ? '有音标却没渲染音标行' : null),
+  },
+  {
+    // 2026-12-02：全库 26,918 条非主读音、33,517 个词条原来只有主音能到页面
+    // （`YouTube` 15 种读法只印 1 种）。组件把其余读音放进「更多读音」，可展开。
+    // 闸是 expandAll 模式 ⇒ 期望**全部铺开**，与读者点开后的内容一致。
+    name: '🔴 非主读音必须全部渲染出来（展开态）',
+    hit: (e, html) => {
+      const t = visibleText(html);
+      const miss = (e.readings ?? []).filter((r) => !t.includes(r.ipa));
+      return miss.length ? `${miss.length} 条读音没渲染，如「${miss[0].ipa}」` : null;
+    },
   },
   {
     name: '🔴 组件自己挑中的例句必须渲染出来',
@@ -260,6 +288,18 @@ const BAD_BASES: string[] = (db.prepare(
    WHERE (base_fixed IS NOT NULL OR COALESCE(hidden,0)=1) AND base <> ''`)
   .all() as Array<{ base: string }>).map((r) => r.base);
 
+/**
+ * 关系标签的**全库值域** → 映射后的中文集合（2026-12-02）。
+ * 渲染断言用的期望值从这里来，不另写一份名单 ——
+ * 映射表改一处，数据层查漏与渲染层断言同时跟着变。
+ */
+const REL_TAG_KEYS = new Set(
+  (db.prepare(`SELECT tags FROM sense_relation WHERE tags IS NOT NULL AND tags <> ''`)
+    .all() as Array<{ tags: string }>)
+    .flatMap((r) => { try { return JSON.parse(r.tags) as string[]; } catch { return []; } }),
+);
+const REL_TAG_VALUES = new Set([...REL_TAG_KEYS].map(esRelTagLabel).filter(Boolean));
+
 /** 高风险面：今天动过的三处各自的全集 + 一批常用词。 */
 function targets(limit: number): string[] {
   const q = (sql: string) => (db.prepare(sql).all() as Array<{ word: string }>).map((r) => r.word);
@@ -283,17 +323,22 @@ function targets(limit: number): string[] {
   // B31：带标签的例句（632 条），按标签值轮转取
   const famE = q(`SELECT word FROM (SELECT word, tags, ROW_NUMBER() OVER (PARTITION BY tags ORDER BY id) rn
      FROM example WHERE tags IS NOT NULL) GROUP BY word ORDER BY MIN(rn), word LIMIT 600`);
+  // ⑤ 有非主读音的词（2026-12-02 新增必覆盖面）：全库 33,517 个，
+  //    原来这批的其余读法一条都到不了页面。
+  const famF = q(`SELECT d.word FROM dict d JOIN pronunciation p ON p.word_id=d.id
+     WHERE p.notation='phonemic' AND p.is_primary=0 GROUP BY d.id LIMIT 1200`);
   // 🔴 **三族轮转交错，不是首尾相接。** 第一版按 ①②③ 顺序拼，而 ①② 就有 4,399 个 ——
   //    `--limit 3000` 和变异验证的 `slice(0,4000)` 都取不到 ③，
   //    「补收词头的变形形区块」那条变异报「可试对象 0」。
   //    交错之后任何一个 `--limit` 都会同时覆盖三族。
   const must: string[] = [];
-  for (let i = 0; i < Math.max(famA.length, famB.length, famC.length, famD.length, famE.length); i += 1) {
+  for (let i = 0; i < Math.max(famA.length, famB.length, famC.length, famD.length, famE.length, famF.length); i += 1) {
     if (i < famA.length) must.push(famA[i]);
     if (i < famB.length) must.push(famB[i]);
     if (i < famC.length) must.push(famC[i]);
     if (i < famD.length) must.push(famD[i]);
     if (i < famE.length) must.push(famE[i]);
+    if (i < famF.length) must.push(famF[i]);
   }
 
   const set = new Set<string>();
@@ -320,6 +365,10 @@ function run(words: string[], quiet = false): number {
     .flatMap((r) => r.tags.split('|')));
   const nolab = [...keys].filter((k) => !ES_EXAMPLE_TAG_LABELS[k]);
   if (nolab.length) fails.set('🔴 例句标签值域里有键没有中文名（全库）', nolab);
+  // 2026-12-02：关系标签同款全值域查漏。`esRelTagLabel()` 查不到会回退原串
+  //   （为了不吞数据），所以「返回值 === 原值」就是未映射。
+  const norellab = [...REL_TAG_KEYS].filter((t) => esRelTagLabel(t) === t);
+  if (norellab.length) fails.set('🔴 关系标签值域里有键没有中文名（全库）', norellab);
   for (const w of words) {
     if (!quiet && n > 0 && n % 2000 === 0) {
       console.log(`   [${n.toLocaleString()}/${words.length.toLocaleString()}] 已发现不符 ` +
@@ -382,6 +431,10 @@ function mutate(words: string[]): void {
     ['B31：给例句塞一个没有中文名的标签键',
      (e) => { e.examples.find((y) => y.tags)!.tags = 'collocation|zzz-nokey'; },
      (e) => e.examples.some((y) => !!y.tags)],
+    // 2026-12-02：关系标签的未映射值 —— 组件会原样印出来，渲染检查与全值域检查都该红。
+    ['🔴 给关系塞一个没有中文名的标签键',
+     (e) => { const r = (e as never as { relations?: Array<{ tags: string[] }> }).relations?.[0]; if (r) r.tags = ['zzz-nokey']; },
+     (e) => ((e as never as { relations?: Array<{ tags: string[] }> }).relations?.length ?? 0) > 0],
     // ⚠️ 「录音地区映射不出来」这条**挪到 htmlCases**（2026-11-26）：真人录音总开关
     //    关着时页面不渲染录音行，改数据是空操作（可试对象 0）。开关开/关两种状态下
     //    用不同形状的变异，见下面 `htmlCases` 末尾那组。
@@ -402,12 +455,19 @@ function mutate(words: string[]): void {
      (e) => e.forms.length > 0 && e.unifiedSenses.length === 0],
     ['组件漏渲染音标', (h) => h.replace(/phonetic-value/g, 'x-value'),
      (e) => !!e.phonetic],
+    // 2026-12-02：主音之外读音的展开块被整块漏掉 —— 闸必须红。
+    ['🔴 其余读音没渲染（只印主音）',
+     (h) => h.replace(/<span class="phonetic-more-row">[\s\S]*?<\/div>/g, ''),
+     (e) => (e.readings?.length ?? 0) > 0],
     ['组件漏渲染例句', (h) => h.replace(/<div class="ex-es"[^>]*>[\s\S]*?<\/div>/g, ''),
      (e) => e.examples.length > 0],
     ['B31：组件漏渲染例句标签胶囊', (h) => h.replace(EX_CHIP, ''),
      (e) => e.examples.some((y) => !!y.tags)],
     ['B31：每条例句前都塞一个「搭配」', (h) => h.replace(/<div class="ex-es" lang="es">/g, '$&<span class="ex-chip">搭配</span>'),
      (e) => e.examples.length > 0],
+    ['🔴 关系标签被印成英文原串',
+     (h) => h.replace(/<span class="rel-tag">[^<]*<\/span>/, '<span class="rel-tag">relational</span>'),
+     (e) => ((e as never as { relations?: unknown[] }).relations?.length ?? 0) > 0],
     // 🔴 2026-11-26：真人录音两条变异**随总开关翻面** ——
     //    开关开：抹按钮 / 印出映射表里没有的原名；开关关：断言已翻面成「不许有」，
     //    变异就反过来塞一个进去。两种状态下都必须能打红。

@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import {
   GENDER_LABELS, POS_LABELS, REGISTER_LABELS, NUMBER_LABELS, TOPIC_LABELS,
   REL_LABELS, EXCHANGE_LABELS, TRANS_LABELS,
-  ES_REGION_LABELS, ES_ARTICLE, ES_CONJ_LABELS, ES_EXAMPLE_TAG_LABELS,
+  ES_REGION_LABELS, ES_ARTICLE, ES_CONJ_LABELS, ES_EXAMPLE_TAG_LABELS, esRelTagLabel,
   IT_REGION_LABELS, IT_GRAMMAR_LABELS, IT_ARTICLE, IT_AUX_LABELS, IT_CONJ_LABELS, IT_NUMBER_NOTE_LABELS, IT_EXAMPLE_TAG_LABELS,
   itAudioRegion,
   FR_AUX_LABELS, FR_VGROUP_LABELS, FR_ADJPOS_LABELS, FR_REGION_LABELS,
@@ -152,6 +152,8 @@ type SpanishEntry = {
   word: string;
   phonetic: string | null;       // España 半岛（含 θ）
   phoneticLatam: string | null;  // América seseo（θ→s 派生）
+  /** 其余音位（2026-12-02）：已排除上面两条主音、按音标去重。默认折叠为「更多读音」。 */
+  readings: { ipa: string; region: string | null; primary: boolean }[];
   pos: string | null;
   isLemma: boolean;
   reflexive: boolean;
@@ -1260,7 +1262,10 @@ function RelationRow({ rels, onWord }: {
                        onClick={(ev) => { ev.preventDefault(); onWord(r.target); }}>{r.target}</a>
                   : <span className="rel-plain">{r.target}</span>}
                 {(() => {
-                  const zh = r.tags.map(relTagLabel).filter(Boolean);
+                  // 2026-12-02：es 有 153 个关系标签值、60 个原先没有中文，页面印出
+                  // `acuario ~relational` 这种英文原串。改用 es 的三层查表（common →
+                  // 地区 → es 专属），未映射值由契约闸按全值域兜住。
+                  const zh = r.tags.map(esRelTagLabel).filter(Boolean);
                   return zh.length > 0 && <span className="rel-tag">{zh.join('·')}</span>;
                 })()}
               </span>
@@ -2635,6 +2640,24 @@ export function EnglishEntryView({ entry, speakLocale, onWord, speak }: {
     + unlabeledReadings.length;
   // 分组结果要在两处用到（组标题、以及"是不是唯一一组"），先算一次。
   const senseGroups = groupEnSenses(readableSenses);
+  // 2026-12-02（用户定 B）：多词源词条（全库 11,085 个）按**词源**把相邻的词性组
+  //   包成一块，左侧一根 1px 淡竖线 —— 让「词源 ①」和它下面的名词/动词义项在视觉上
+  //   连起来。单源词条不进这个类，页面一个像素都不变。
+  const etymRuns: {
+    start: number; key: string | null;
+    groups: { grp: (typeof senseGroups)[number]; gi: number }[];
+  }[] = [];
+  senseGroups.forEach((grp, gi) => {
+    const last = etymRuns[etymRuns.length - 1];
+    if (!last || last.key !== grp.etym) etymRuns.push({ start: gi, key: grp.etym, groups: [] });
+    etymRuns[etymRuns.length - 1].groups.push({ grp, gi });
+  });
+  // 2026-12-02（用户定）：画分支符的 run —— 有词源，且**真的会渲染出词源块**
+  //   （单源且源头没正文时 `EtymologyNote` 返回 null，那时不能凭空画一个 `└`）。
+  const connectorStarts = new Set(etymRuns
+    .filter((r) => r.key && (etymRuns.length > 1 || !!entry.etymologyTexts?.[r.key]))
+    .map((r) => r.start));
+  const lastConnectorStart = connectorStarts.size ? Math.max(...connectorStarts) : -1;
   // 2026-12-01（用户定）：搭配的「↗」跳到它所属的那条义项。义项 `<li>` 上有
   //   `id="sense-<id>"`，只加属性、不加任何视觉元素；滚到中间并短暂高亮。
   const jumpToSense = (id: number) => {
@@ -2907,7 +2930,7 @@ export function EnglishEntryView({ entry, speakLocale, onWord, speak }: {
       />
 
       {readableSenses.length > 0 && (
-        <section className="entry-section en-senses">
+        <section className={`entry-section en-senses${etymRuns.length > 1 ? ' en-multi-etym' : ''}`}>
           <h3>释义<span className="section-count">（{etymologySummary}）</span>
             <button className="examples-toggle en-minimal-toggle" type="button"
                     aria-pressed={minimal} onClick={() => setMinimal((v) => !v)}>
@@ -2932,17 +2955,23 @@ export function EnglishEntryView({ entry, speakLocale, onWord, speak }: {
                                 我核过：en 的 27 种 pos 里除 null 外全部命中。
               `[[dict-labels-package]]`／`[[refactor-mindset-code-quality]]`：
               **共用件已经有的，别另起炉灶，也别不抄。** */}
-          {senseGroups.map((grp, gi) => (
-          <div className="pos-group" key={gi}>
+          {etymRuns.map((run) => (
+          <div className={`etym-group${connectorStarts.has(run.start)
+            ? ` etym-group-labeled${run.start === lastConnectorStart ? ' etym-group-end' : ' etym-group-mid'}`
+            : ''}`} key={run.start}>
             {/* 🔴 词源分隔（2026-09-12）。用户看 `gore` 问「为什么有两轮名词/动词」——
                 数据没错，`gore` 是**三个不同词源的同形词**（血/污物、用角刺戳、三角形
                 地块），kaikki 按词源分块。**缺的是页面从来没说过这件事**：
                 读者看到「名词…动词…名词…动词」只会以为是 bug。
                 2026-09-14 接上正文（`en/pipeline/ingest_etymology.py` 493,490 条）；
-                2026-10-27 B18：单词源的词以前一个字都不印，见 `EtymBlock`。 */}
-            <EtymBlock groups={senseGroups} i={gi} order={enEtymOrder}
+                2026-10-27 B18：单词源的词以前一个字都不印，见 `EtymBlock`。
+                2026-12-02（用户定 B）：多词源时按词源把相邻词性组包成 `.etym-group`，
+                左侧一根 1px 淡竖线（见 `.en-multi-etym`）；单源词条不加类、不变化。 */}
+            <EtymBlock groups={senseGroups} i={run.start} order={enEtymOrder}
                 texts={entry.etymologyTexts} editions={entry.etymologyEditions}
                 countByEtym={senseCountByEtym} />
+            {run.groups.map(({ grp, gi }) => (
+          <div className="pos-group" key={gi}>
             {/* 🔴 **无词性的组，只要它不是唯一的一组，就必须自己说出来。**
                 en 有 **223 万条**义项 `pos` 为空（老词典层只有 14.95% 带词性），
                 其中 **34,762 个词**是「有的有、有的没有」（0.91%）。这些词里，
@@ -3134,6 +3163,8 @@ export function EnglishEntryView({ entry, speakLocale, onWord, speak }: {
           </ol>
           </div>
           ))}
+          </div>
+          ))}
         </section>
       )}
       <OrphanEtym used={senseGroups.map((g) => g.etym)} texts={entry.etymologyTexts}
@@ -3317,7 +3348,46 @@ export function SpanishEntryView({ entry, speakLocale, onWord, speak, onColloc }
   const esGroups = groupUnifiedByPos(entry.unifiedSenses);
   // 2026-11-17：长义项组默认 6 条，其余可展开。
   const [openEsGroups, setOpenEsGroups] = useState<Record<number, boolean>>({});
+  // 2026-12-02：主音行之外还有读音（全库 33,517 个词条）—— 默认折叠，可展开到全部。
+  const [openMorePron, setOpenMorePron] = useState(false);
   const esEtymOrder = etymOrder(esGroups);
+  // 其余音位按地区分组：半岛 → 拉美 → 未标注。主行已经印过的两条不在这里。
+  const ES_PRON_REGION_LABELS: Record<string, string> = {
+    'es-ES': '西班牙', 'es-419': '拉美', '': '未标注',
+  };
+  const pronGroups = (() => {
+    const m = new Map<string, SpanishEntry['readings']>();
+    for (const r of entry.readings) {
+      const k = r.region ?? '';
+      const a = m.get(k);
+      if (a) a.push(r); else m.set(k, [r]);
+    }
+    const rank = (k: string) => (k === 'es-ES' ? 0 : k === 'es-419' ? 1 : k === '' ? 2 : 3);
+    return [...m.entries()]
+      .sort((a, b) => rank(a[0]) - rank(b[0]))
+      .map(([key, items]) => ({ key, label: ES_PRON_REGION_LABELS[key] ?? key, items }));
+  })();
+  // 主音行之外读音的展开块（上面两个音标分支共用）。
+  // 与 en 的「更多 (N)」同一套交互与类名：展开是**原位追加**，不是另起一块。
+  const morePronShown = openMorePron || expandAll();
+  const morePronBlock = entry.readings.length > 0 && (
+    <>
+      {morePronShown && pronGroups.map((g) => (
+        <span className="phonetic-more-row" key={g.key || '_'}>
+          <span className="phonetic-more-label">{g.label}</span>
+          {g.items.map((r) => (
+            <span className="phonetic-value" key={r.ipa}>/{r.ipa}/</span>
+          ))}
+        </span>
+      ))}
+      {!expandAll() && (
+        <button className="phonetic-more-btn" type="button"
+                onClick={() => setOpenMorePron((v) => !v)}>
+          {morePronShown ? '收起' : `更多 (${entry.readings.length})`}
+        </button>
+      )}
+    </>
+  );
 
   // 方针④三级兜底在音标行上的落法：有成品合成音就播文件，没有才降到浏览器 TTS。
   // 🔴 **不能拿拉美那份去顶半岛按钮**：用户看着 /θeɾˈbeθa/ 却听到 serˈbesa，
@@ -3446,6 +3516,7 @@ export function SpanishEntryView({ entry, speakLocale, onWord, speak, onColloc }
             <span className="phonetic-value">/{entry.phoneticLatam}/</span>
             <SpeakerIcon />
           </button>
+          {morePronBlock}
         </div>
       ) : entry.phonetic ? (
         /* 单按钮 = 音标无 θ = 两地读法本来就相同 ⇒ 拉美那份音色通用，直接拿来播。 */
@@ -3459,6 +3530,7 @@ export function SpanishEntryView({ entry, speakLocale, onWord, speak, onColloc }
             <span className="phonetic-value">/{entry.phonetic}/</span>
             <SpeakerIcon />
           </button>
+          {morePronBlock}
         </div>
       ) : null}
 

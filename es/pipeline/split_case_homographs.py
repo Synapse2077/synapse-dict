@@ -32,8 +32,22 @@ v2 之前要拆那三列的行号对齐数组，那是最危险的操作（`novi
    同一个「Concepción 地名」概念会被劈成两半，比不拆更乱。
 
 ═══ 可逆 ═══
-改的是 `sense.word_id`。判错了改回来即可，`sense_src` / `sense_gloss` /
-`example` / `sense_relation` 全部通过 `sense_id` 挂靠，不受影响。
+改的是 `sense.word_id`。判错了改回来即可，`sense_gloss` / `example` 通过 `sense_id`
+挂靠，不受影响。
+
+🔴 **2026-12-02 更正（原注释说「`sense_src` / `sense_relation` 全部通过 sense_id
+挂靠，不受影响」——那句话是错的）：**
+  · `sense_relation` 虽然按 `sense_id` 挂义项，服务层却是**按 `word_id` 取关系**
+    ⇒ 义项划到另一个词条后，关系留在原词条、`sense_id` 指向已不属于它的义项。
+    实测 **1,008 行 / 196 个词条**，`San` 的 669 条派生词页面一条都显示不出来。
+  · `sense_src` 自己也有 `word_id` 列，拆分时没同步（**873 行 / 690 个词条**）。
+  · 大写词条下还会出现「`sense_add` 补充条 + 从英文版拆来的同义项」重复
+    （**772 组**，另有 57 组西语版重复）。
+  ⇒ 重跑本脚本后**必须**跟着跑：
+    `es/fixes/repair_cross_word_senses.py`（关系重指 + `sense_src` 同步）
+    `es/fixes/merge_duplicate_senses.py`（合并重复义项，**不要**把归属移回小写）
+  ⚠️ **不能**用「把义项移回小写词条」来消重复：回归闸 C5/C10 证明这些归属是
+    `sense_owner 裁决 > entry.spelling` 的正确结果。
 
 用法（在仓库根）：
     python3 -m es.pipeline.split_case_homographs                 # 只统计

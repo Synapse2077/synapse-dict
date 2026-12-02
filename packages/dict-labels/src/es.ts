@@ -1,4 +1,5 @@
 // 西班牙语专属展示映射。
+import { REL_TAG_LABELS } from './common.js';
 
 // 地区标签 → 中文（对应 build.py REGIONS）。映射不到回退原文。
 //
@@ -63,6 +64,13 @@ export const ES_REGION_LABELS: Record<string, string> = {
   'La-Rioja-Argentina': '阿根廷拉里奥哈', Chubut: '丘布特',
   Antioquia: '安蒂奥基亚', Zulia: '苏利亚',
   Brazil: '巴西', Portugal: '葡萄牙', Europe: '欧洲',
+  // 🔴 2026-12-02：关系条目上的地区标签走同一个 `esRelTagLabel()`，值域是
+  //    `sense_relation.tags` 里出现、但义项地区表原先没有的九种（关系标签
+  //    `Río-de-la-Plata` 159 条排第一）。它们和义项地区是同一个概念，故并进这张表。
+  'Río-de-la-Plata': '拉普拉塔河地区', 'Northwestern-Argentina': '阿根廷西北部',
+  Yorkshire: '约克郡', North: '北部', South: '南部', West: '西部',
+  'East-Midlands': '东米德兰兹', 'New-Zealand': '新西兰', Belgium: '比利时',
+  'Aragón': '阿拉贡',
 };
 
 // 西语定冠词（按性别；共性 mf 两冠词）
@@ -80,3 +88,53 @@ export const ES_EXAMPLE_TAG_LABELS: Record<string, string> = {
   colloquial: '口语', informal: '非正式', formal: '正式', vulgar: '粗俗',
   figurative: '转义',
 };
+
+/**
+ * 关系条目上的标签 → 中文（2026-12-02）。
+ *
+ * 🔴 起因：`agua` 页的「相关」把原始英文标签印了出来（`acuario ~relational`）。
+ *    实测 es 库 `sense_relation.tags` 有 **153 个唯一值，其中 60 个没有中文**；
+ *    `relTagLabel()` 查不到就回退原串（那是为了不吞掉没见过的标签，不是让它当英文词典）。
+ *
+ * 值域分三层查（`esRelTagLabel()`）：common 的 `REL_TAG_LABELS` →
+ * 义项地区表 `ES_REGION_LABELS` → 这张表。放 es 专属而不是 common：
+ * 这些是**西语版源头**的构词/语言/地区注记，别的门值域不同；只有
+ * `relational` 一门以上共用（en/ru 已有同名中文），这里保持同一措辞。
+ *
+ * ⚠️ 键没映射就不该出现在页面上 —— 契约闸「关系标签键必须有中文名」按库里全值域查漏。
+ */
+export const ES_RELATION_TAG_LABELS: Record<string, string> = {
+  // 语法 / 用法 / 构词
+  relational: '关系形容词', 'by-personal-gender': '随人性别', general: '一般',
+  capitalized: '首字母大写', usually: '通常', variant: '变体', name: '专名',
+  attributive: '定语用法', interjection: '感叹词', superlative: '最高级',
+  phrase: '短语', clipping: '截短词', irregular: '不规则', abbreviation: '缩写',
+  place: '地名', neuter: '中性', extinct: '已灭绝', reflexive: '反身',
+  initialism: '首字母缩写', comparative: '比较级', countable: '可数',
+  suffix: '后缀', person: '人', possibly: '可能', intensifier: '强调词', strong: '强',
+  demonym: '居民称谓',
+  // 文字 / 语言 / 希腊语分期与方言（源头按词源把「某语言的词」标在关系目标上）
+  character: '字符', 'letter-name': '字母名', Latin: '拉丁语',
+  Greek: '希腊语', English: '英语', French: '法语', Romanian: '罗马尼亚语',
+  Babylonian: '巴比伦语', 'Old-Persian': '古波斯语', 'Ancient-Roman': '古罗马',
+  Aeolic: '伊奥利亚方言', Attic: '阿提卡方言', Doric: '多立克方言',
+  Ionic: '爱奥尼亚方言', Koine: '通用希腊语', Modern: '现代',
+  Mycenaean: '迈锡尼希腊语', 'Medieval-Greek': '中世纪希腊语',
+  Arcadocypriot: '阿卡迪亚-塞浦路斯方言',
+  // 地区用法注记（源头给的是整句，这里压成短语）
+  'not Mexico': '墨西哥以外', 'used in El Salvador': '萨尔瓦多用',
+  'used more in Venezuela than in Spain': '委内瑞拉比西班牙常用',
+  'used throughout most Mexican regions': '墨西哥大部分地区用',
+};
+
+/**
+ * 关系标签 → 中文。**查不到仍回退原串**（不静默丢数据），但调用点
+ * `RelationRow` 印出来的是 `esRelTagLabel()` 的结果；未映射的值由契约闸兜住。
+ */
+export function esRelTagLabel(tag: string): string {
+  const common = REL_TAG_LABELS[tag];
+  if (common !== undefined) return common;
+  const region = ES_REGION_LABELS[tag];
+  if (region !== undefined) return region;
+  return ES_RELATION_TAG_LABELS[tag] ?? tag;
+}
