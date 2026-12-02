@@ -414,6 +414,14 @@ button.brand:focus-visible {
   padding: 40px 0;
 }
 
+/* 2026-12-01（用户定）：没有可发布释义的词条 —— 明说，不留空白。
+   （2026-11-17 的决定一直只做了 `blank` 标志，页面上没有这句话。） */
+.detail-blank {
+  margin: 18px 0 0;
+  font-size: 14px;
+  color: var(--text-tertiary);
+}
+
 /* ---- Friendly empty / welcome state ---- */
 .empty-state {
   max-width: 560px;
@@ -469,7 +477,7 @@ button.brand:focus-visible {
   border-radius: 6px;
   background: var(--surface-soft);
   color: var(--text-secondary);
-  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-family: ui-monospace, 'SF Mono', Menlo, 'SD Rare Han', monospace;
   font-size: 9.5px;
   font-weight: 700;
   letter-spacing: 0.03em;
@@ -584,6 +592,12 @@ button.brand:focus-visible {
   background-attachment: fixed;
   padding: 8px 0;
   margin: -8px 0 18px;
+}
+
+/* 2026-12-02（用户定）：实测高度 ≥140px 的词头不吸顶（长词条 / 音标行太多）。
+   判据与类都在 en 视图里加（见 `EnglishEntryView`），其他九门行为不变。 */
+.entry-header-tall {
+  position: static;
 }
 
 .entry-word {
@@ -835,6 +849,13 @@ button.brand:focus-visible {
   gap: 8px;
 }
 
+/* 2026-12-01（用户定「只去重，保持内联」）：按词形聚合后，一个单元会变长
+   （`be` 的 `was` 带 5 个标签、62 个字）。flex 默认会把超长单元**压缩**，
+   压缩时在词中间断行 —— 实测 `was` 断成 `wa` / `s`。
+   ⇒ 单元不参与压缩，排不下就整体换到下一行。
+   最长单元实测 ≈800px，内容列 ~1280px，不会溢出。 */
+.exchange-item { flex: 0 0 auto; }
+
 /* 角色：词形旁的语法标签（复数/属格/指小词…）。 */
 .exchange-label,
 .de-form-label,
@@ -1014,7 +1035,7 @@ button.brand:focus-visible {
   /* 2026-11-30（用户定，试做）：英文词源换成**衬线字体 + 斜体** ——
      英文出版物排引文的标准做法，与页面的无衬线正文形成「引文 vs 正文」的对比。
      中文词源（`lang='zh'`）不换：中文的衬线（宋体）会与页面风格冲突。 */
-  font-family: Georgia, 'Iowan Old Style', 'Times New Roman', serif;
+  font-family: Georgia, 'Iowan Old Style', 'Times New Roman', 'SD Rare Han', serif;
   font-style: italic;
 }
 .etym-text .sense-src-lang,
@@ -1104,6 +1125,32 @@ button.brand:focus-visible {
   line-height: 1.55;
   color: var(--text-secondary);
   margin-top: 3px;
+}
+
+/* 2026-12-02（用户定，只动 en）：旧词典层（ECDICT `legacy_gloss`）的中文。
+   读者是中文读者，这块是页面上唯一的中国话，不能继续当 13.5px 次级灰的附注。
+   `-main`：没有结构化义项、它就是主释义（208,526 条），按主文本 16px；
+   作为英文义项的补充（2,523 条）时 15px。 */
+.en-legacy-gloss {
+  font-size: 15px;
+  line-height: 1.7;
+  color: var(--text);
+  margin-top: 6px;
+}
+.en-legacy-gloss-main { font-size: 16px; }
+/* 行首词性标签（`n.` → 名词）。中性底色，不跟学科/语域徽标抢色。 */
+.en-legacy-pos {
+  display: inline-block;
+  margin-right: 7px;
+  padding: 0 5px;
+  border-radius: 3px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+  background: var(--surface-soft);
+  vertical-align: 1px;
 }
 
 /* 源语言锚点（es）：英文 gloss 或西语单语定义，前缀一个语种小标签。
@@ -1380,6 +1427,18 @@ button.brand:focus-visible {
   font-size: 14px;
   color: var(--text-secondary);
 }
+
+/* 2026-12-01（用户定）：**en 的搭配改文本流**。
+   原来 `.colloc-item` 是 `flex-wrap: wrap`：中文是一个 flex item，放不下就**整块**
+   换到下一行。实测 `country` 的谚语：英文 618px + 间距 12 + 中文 336px = 966px，
+   内容列 920px，差 46px ⇒ 中文被整个甩到下一行。
+   改成 block 后中文紧跟在英文行尾，排不下就自然折行（前半句留在这行、后半句接下一行）。
+   ⚠️ 只作用于 en（`.colloc-flow` 由组件按 `lang === 'en'` 加）；
+      其余五门保持整块换行，不跟着改。
+   ⚠️ flex 的 `gap: 12px` 没有了，用 `margin-left` 补中文前的间距；
+      中文折行后的续行是左对齐，不会再缩进 12px。 */
+.colloc-flow .colloc-item { display: block; }
+.colloc-flow .colloc-zh { margin-left: 12px; }
 
 /* ⚠️ 这里原来有一条 `.src-note`（搭配行上的「机器生成 / 词典收录」小标）。
    2026-09-12 下午用户推翻了「在页面上标出来」：
@@ -1789,6 +1848,41 @@ button.brand:focus-visible {
   line-height: 1.8;
 }
 
+/* 2026-12-02（用户定，只动 en）：义项里「英文释义 → 上位词/部分词/同位词」
+   这几行之间的空隙太大。原来每行 `margin-top: 6px` + `line-height: 1.8`
+   （16px 正文 ⇒ 行高 28.8px），一行一个词也占近 35px。
+   ⇒ 只把 en 的义项列表（`.en-sense-list`）里的关系行收到 2px + 1.5。
+   ⚠️ `.rel-row` 是六门共用的角色（es/it/fr/pt/de 也用它），**不在这里改公共值** ——
+      用户本轮只定了英语，别的门要动得各自拍板。 */
+.en-sense-list .rel-row {
+  margin-top: 2px;
+  line-height: 1.5;
+}
+
+/* 2026-12-02（用户定，只动 en，义项级与词条级共用）：
+   关系词换行后要**对齐第一个关系词**（标签列宽由内容决定，标签 `派生与词组` 比
+   `近义词` 宽，写死 padding 会对不齐）⇒ 两列 grid：标签 / 目标。
+   分隔点从「下一个词前面的 `::before`」改成「词后面的 `::after`」——
+   `::after` 在 `inline-block` 的词盒内部，换行时不会单独跑到下一行行首。 */
+.en-rel-row {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+}
+.en-rel-row > .en-rel-targets { display: block; }
+.en-rel-targets .rel-item + .rel-item::before { content: none; }
+.en-rel-targets .rel-item::after {
+  content: '·';
+  margin-left: 4px;
+  color: var(--text-tertiary);
+}
+/* 最后一词后面不加点；按钮不是 `span`，`:last-of-type` 只挑最后一个 `.rel-item`。 */
+.en-rel-targets .rel-item:last-of-type::after { content: none; }
+
+/* 2026-12-02（用户定）：**词条级**（词汇关系）标签到内容的距离与「词形」板块对齐 ——
+   义项里 6px 用户判定刚好，词条级单独放到 10px。 */
+.en-entry-relations .rel-kind { margin-right: 10px; }
+
 .sense-example .ex-es,
 .sense-example .ex-it,
 /* 🔴 2026-08-31：`.ex-fr` / `.ex-pt` 一直不在这张表里 —— fr 的义项内例句
@@ -2024,8 +2118,11 @@ button.brand:focus-visible {
    标签列固定宽度，两个方向对齐；内容列沿用 exchange-list 的词形样式。 */
 .form-row {
   display: grid;
-  grid-template-columns: 64px minmax(0, 1fr);
-  gap: 12px;
+  /* 2026-12-02（用户定）：原来标签列写死 64px + gap 12px，`变化形式` 只占 48px，
+     于是文字到内容实际空了 28px。改成按内容定宽 + 10px —— 与词条级「词汇关系」
+     的标签间距统一（见 `.en-entry-relations .rel-kind`）。 */
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 10px;
   align-items: baseline;
   margin-top: 8px;
 }
@@ -3212,6 +3309,9 @@ button.brand:focus-visible {
 .rel-more-sym:hover {
   color: var(--text);
 }
+/* 2026-12-01（用户定）：词条级长列表的「全部 N」—— 与 `⋯` 拉开 6px，
+   字仍是 `.rel-more` 的 12.5px 小链接，不抢关系词。 */
+.rel-all { margin-left: 6px; }
 .sense-more-row { list-style: none; margin: 6px 0 2px; }
 /* 2026-11-30（用户定）：义项展开用**带编号范围的文字链接** ——
    「7～17. 展开剩余 11 条义项」。字号贴近义项中文（15px），读起来像是
@@ -3305,6 +3405,13 @@ html.anim-off *::after {
 .examples-toggle:hover {
   border-color: var(--accent);
 }
+/* 2026-12-02（用户定）：「仅显示释义」开启时，例句开关降为子开关并置灰
+   （状态保留，切回「全部信息」时恢复）。 */
+.examples-toggle:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.examples-toggle:disabled:hover { border-color: transparent; }
 /* vi/ru 没有「释义」标题，开关单独一行、靠右。 */
 .examples-toggle-row {
   display: flex;
@@ -3316,6 +3423,19 @@ html.anim-off *::after {
    去控制它，语义错位（用户原话：「看上去是一个层级的，但释义右侧的按钮却可以控制它」）。
    ⇒ 词条级区块（`.examples-section` / `.vi-examples-entry` / `.ru-examples-entry`）
      里的东西用 `revert` 原样显示（这些元素在作者样式里都没设 `display`，等价于没隐藏过）。 */
+/* 2026-12-02（用户定）：en「仅显示释义」模式（body 类由 `EnglishEntryView` 挂）。
+   **只作用于「释义」板块**（`.en-senses`）—— 按钮挂在这个板块的标题上，
+   就不该去管词形/搭配/其他例句/词条级关系这些并列板块（用户原话）。
+   释义板块内隐藏：英文释义、义项关系、异体、义项例句；
+   保留：词头、音标、词性分组、中文释义、徽标、义项序号/条数，**以及词源**
+   （用户 2026-12-02 追加：词源不是义项内容，标题里的「共 N 条 · 词源 ① 19 …」也留着）。 */
+.en-minimal .en-senses .sense-src,
+.en-minimal .en-senses .sense-altof,
+.en-minimal .en-senses .en-rel-row,
+.en-minimal .en-senses .sense-example-list {
+  display: none;
+}
+
 .hide-examples .sense-example,
 .hide-examples .sense-example-list,
 .hide-examples .example-item,

@@ -41,8 +41,11 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 (globalThis as { __EXPAND_ALL__?: boolean }).__EXPAND_ALL__ = true;   // 折叠默认展开：闸验证完整内容（见 App.tsx expandAll）
 import { getService } from '@synapse-dict/dict-core';
-import { enSenseTopics, EN_EXAMPLE_TAG_LABELS } from '@synapse-dict/dict-labels';
-import { EnglishEntryView, capAudios, HUMAN_AUDIO_ENABLED, EN_REGION_LOCALE } from './App';
+import {
+  enSenseTopics, EN_EXAMPLE_TAG_LABELS, EN_RELATION_LABELS, enRelationRank,
+  enIsPlaceholderGloss, enSenseIsReadable, splitEnLegacyPos,
+} from '@synapse-dict/dict-labels';
+import { EnglishEntryView, splitColloc, capAudios, HUMAN_AUDIO_ENABLED, EN_REGION_LOCALE } from './App';
 
 const svc = getService('en') as unknown as {
   getEntry(w: string): unknown;
@@ -80,7 +83,9 @@ const CHECKS: Check[] = [
     // ⚠️ 条件问的是「**有没有中文**」不是「有没有义项」—— en 有 3,360 条指针义项
     //    本来就没有中文（`oneself` 那批），拿「有义项」当前提会造出一批假红。
     name: '🔴 A1 有中文的义项，整块释义却不渲染（is_lemma 挡住 12 万词形那个形状）',
-    hit: (e, h) => (e.senses.some((s: Entry) => s.zh) && !/class="sense-zh"/.test(h))
+    // 2026-12-01：占位符不算中文（`paternate` 那 10 个词条）。
+    hit: (e, h) => (e.senses.some((s: Entry) => s.zh && !enIsPlaceholderGloss(s.zh))
+      && !/class="sense-zh"/.test(h))
       ? `${e.senses.length} 条义项里有中文，HTML 里一条 .sense-zh 都没有` : null,
   },
   {
@@ -90,7 +95,7 @@ const CHECKS: Check[] = [
     //    所以 got 只能 **≥** want，不能相等断言。
     name: '🔴 A2 有中文的义项条数与渲染出来的对不上',
     hit: (e, h) => {
-      const want = e.senses.filter((s: Entry) => s.zh).length;
+      const want = e.senses.filter((s: Entry) => s.zh && !enIsPlaceholderGloss(s.zh)).length;
       const got = count(h, /class="sense-zh"/g);
       return want > 0 && got < want ? `有中文的义项 ${want}，渲染 ${got}` : null;
     },
@@ -124,7 +129,9 @@ const CHECKS: Check[] = [
     // 🔴 缺陷①：整块不分组。`butterfly` 曾连印 8 个 `n`。
     name: '🔴 A5 有词性的义项，页面却一个词性分组标题都没有',
     hit: (e, h) => {
-      const posed = new Set(e.senses.map((s: Entry) => s.pos).filter(Boolean));
+      // 2026-12-01：只剩占位符的义项不算可读义项，不要求它有词性分组标题。
+      const posed = new Set(e.senses.filter(enSenseIsReadable)
+        .map((s: Entry) => s.pos).filter(Boolean));
       return posed.size > 0 && !/class="pos-group-label/.test(h)
         ? `${posed.size} 种词性，HTML 里一个 .pos-group-label 都没有` : null;
     },
@@ -175,21 +182,29 @@ const CHECKS: Check[] = [
     //    **库里查得到、页面上一个中文都没有。**
     name: '🔴 B1 一个中文都没有的词，老词典层的中文没到达读者（oneself 那个形状）',
     hit: (e, h) => {
-      if (e.senses.some((s: Entry) => s.zh)) return null;
-      if (!e.legacy) return null;
-      const first = norm(e.legacy.text.split('\n')[0]).slice(0, 20);
+      // 2026-12-02（用户定）：**有 kaikki 数据就不许用 ECDICT** ——
+      //   这批页面上的中文由 model:def / 指针模板负责，兜底只在「完全没有 kaikki」时生效。
+      if (e.senses.some((s: Entry) => s.en)) return null;
+      if (e.senses.some((s: Entry) => s.zh && !enIsPlaceholderGloss(s.zh))) return null;
+      if (!e.legacy || enIsPlaceholderGloss(e.legacy.text)) return null;
+      // 行首词性缩写会渲染成中文标签（`n.` → 名词），断言用**标签后面的正文**。
+      const first = norm(splitEnLegacyPos(e.legacy.text.split('\n')[0]).rest).slice(0, 20);
       return first && !text(h).includes(first)
         ? `义项无中文、legacy 有「${first}…」，页面上找不到` : null;
     },
   },
   {
-    // ⭐ 反方向：义项已经有中文了就不该再整块印一遍老词典层原文，
-    //    否则同一个词两块中文并排，读者读成重复（es 2026-08-07 就是这么并起来的）。
-    name: '🔴 B2 义项已有中文，却又整块印了一遍老词典层原文',
+    // ⭐ 反方向：义项已经有中文、或已经有 kaikki 英文定义，就不该再整块印一遍老词典层。
+    //    · 已有中文：同一个词两块中文并排（es 2026-08-07 就这么并起来的）；
+    //    · 已有 kaikki（2026-12-02 用户定）：中文应由 model:def / 指针模板负责，
+    //      ECDICT 只在「完全没有 kaikki 数据」时兜底。
+    name: '🔴 B2 已有中文或已有 kaikki 定义，却又整块印了一遍老词典层原文',
     hit: (e, h) => {
-      if (!e.senses.some((s: Entry) => s.zh)) return null;
-      return /<h3>中文释义<\/h3>|class="sense-detail"/.test(h)
-        ? '义项已带中文，页面上还印了老词典层兜底区' : null;
+      const hasZh = e.senses.some((s: Entry) => s.zh && !enIsPlaceholderGloss(s.zh));
+      const hasKaikki = e.senses.some((s: Entry) => !!s.en);
+      if (!hasZh && !hasKaikki) return null;
+      return /<h3>中文释义<\/h3>|class="sense-detail[^"]*"/.test(h)
+        ? '义项已有中文/kaikki，页面上还印了老词典层兜底区' : null;
     },
   },
 
@@ -400,8 +415,54 @@ const CHECKS: Check[] = [
     // 🔴 **12.1% 的可见关系挂在词条级**（`sense_id IS NULL`，109,195 条）。
     //    只渲染义项级会让它们一条都到不了读者。
     name: '🔴 F1 词条级关系没渲染（12.1% 的可见关系在这里）',
-    hit: (e, h) => (e.relations.length > 0 && !/class="rel-row"/.test(h))
+    hit: (e, h) => (e.relations.length > 0 && !/class="rel-row[^"]*"/.test(h))
       ? `${e.relations.length} 组词条级关系，HTML 里没有 .rel-row` : null,
+  },
+  {
+    // 2026-12-01（用户定）：词条级关系组固定顺序（近义/反义在前）。
+    //   服务层按源头顺序返回，`prostitute` 原来近义词排在最后。
+    //   ⚠️ 只查词条级那一段（`<h3>词汇关系</h3>` 到 `</section>`），
+    //      义项级的关系行也用 `.rel-kind`，混在一起查会被别的段干扰。
+    name: '🔴 G1 词条级关系组的顺序不是近义/反义优先',
+    hit: (e, h) => {
+      if (e.relations.length < 2) return null;
+      const m = h.match(/<h3>词汇关系<\/h3>([\s\S]*?)<\/section>/);
+      if (!m) return null;
+      const zh = [...m[1].matchAll(/class="rel-kind">([^<]*)</g)].map((x) => norm(x[1]));
+      const rankOf = (label: string) => {
+        const kind = Object.keys(EN_RELATION_LABELS).find((k) => EN_RELATION_LABELS[k] === label);
+        return kind ? enRelationRank(kind) : 99;
+      };
+      const rs = zh.map(rankOf);
+      for (let i = 1; i < rs.length; i++) {
+        if (rs[i] < rs[i - 1]) return `顺序：${zh.join(' → ')}`;
+      }
+      return null;
+    },
+  },
+  {
+    // 2026-12-01（用户定）：ECDICT 的「暂无…释义」不是释义。`paternate` 只有这一句，
+    //   以前被印成「释义（共 1 条）」+ 占位符。页面任何地方都不许出现它。
+    name: '🔴 H1 占位符「暂无…释义」被当成释义渲染',
+    hit: (_e, h) => {
+      // ⚠️ 先剔掉**我们自己的诚实提示**「暂无可发布的释义」—— 它本来就该出现，
+      //    不剔会把 10 个修好的空白页全报成「占位符又回来了」。
+      const body = h.replace(/<p class="detail-blank">[^<]*<\/p>/g, '');
+      return /暂无[^<]{0,30}(?:释义|收录)/.test(norm(body))
+        ? '页面出现了 ECDICT 占位符' : null;
+    },
+  },
+  {
+    // 标题的「共 N 条」必须等于渲染出来的义项数 —— 过滤占位符时两边要一起过滤。
+    //   只问「有没有渲染」看不见这类错位（`[[expectation-must-be-declared]]`）。
+    name: '🔴 H2 释义标题的条数与渲染出来的义项数对不上',
+    hit: (_e, h) => {
+      const m = h.match(/释义<span class="section-count">（共 (\d+) 条/);
+      if (!m) return null;
+      const n = Number(m[1]);
+      const items = (h.match(/<li class="sense-item"/g) ?? []).length;
+      return n === items ? null : `标题 ${n} 条，页面 ${items} 条`;
+    },
   },
   {
     // de C37 那个形状：把英文 kind（`synonym`）直接印给中文读者。
@@ -416,6 +477,50 @@ const CHECKS: Check[] = [
     name: '🔴 F3 有变形却没有「词形变化」区',
     hit: (e, h) => (e.forms.length > 0 && !/class="exchange-item"/.test(h))
       ? `${e.forms.length} 个变形，HTML 里没有 .exchange-item` : null,
+  },
+  {
+    // 2026-12-01（用户定「只去重，保持内联」）：`inflection` 按「词形 × 语法标签」存行，
+    //   同一个词形会重复 —— `be` 38 条只有 20 个词形（`are`/`was` 各 5 条）、
+    //   `measle` 3 条全是 `measles`。组件按词形聚合后每个词形只该出现一次；
+    //   这条断言守的就是那次聚合（F3 只问「有没有渲染」，看不见重复）。
+    name: '🔴 F5 同一个词形在「变化形式」里印了不止一次',
+    hit: (_e, h) => {
+      const rendered = [...h.matchAll(/class="exchange-item"><a class="rel-link"[^>]*>([^<]*)<\/a>/g)]
+        .map((m) => norm(m[1]));
+      const seen = new Set<string>();
+      const dup: string[] = [];
+      for (const f of rendered) {
+        if (seen.has(f)) { if (!dup.includes(f)) dup.push(f); } else seen.add(f);
+      }
+      return dup.length ? `${rendered.length} 条里有重复词形：${dup.slice(0, 3).join('、')}` : null;
+    },
+  },
+  {
+    // 2026-12-01（用户定）：搭配拆分规则的正确性。
+    //   组件用 `splitColloc()` 把一条 collocation 记录拆成多条；2026-11-30 的逗号规则
+    //   会把 `as you sow, so shall you reap`（谚语）、`abdication of the throne,
+    //   government, power, authority`（介词宾语列表）撕成残片 —— 实测纯逗号行 215 条
+    //   里 25 条确定被拆坏。F6 拿**同一个** `splitColloc()` 算「页面应该出现哪几条」：
+    //     多出来的 = 拆出了不该拆的碎片；少了的 = 该拆的没拆、或整条没渲染。
+    name: '🔴 F6 搭配拆分与规则对不上（句子被撕成碎片 / 该拆的没拆）',
+    hit: (e, h) => {
+      const expected = new Set<string>();
+      const add = (xs: Entry[]) => {
+        for (const x of xs) {
+          if (!(x.tags ?? '').split('|').includes('collocation')) continue;
+          for (const c of splitColloc(x.text, x.zh)) expected.add(norm(c.text));
+        }
+      };
+      for (const s of e.senses) add(s.examples);
+      add(e.looseExamples);
+      const shown = [...h.matchAll(/class="colloc-text[^"]*"[^>]*>([^<]*)</g)].map((m) => norm(m[1]));
+      const shownSet = new Set(shown);
+      const missing = [...expected].filter((t) => !shownSet.has(t));
+      const extra = shown.filter((t) => !expected.has(t));
+      if (!missing.length && !extra.length) return null;
+      return `缺 ${missing.length} 条${missing[0] ? `（${missing[0].slice(0, 30)}）` : ''}、`
+        + `多 ${extra.length} 条${extra[0] ? `（${extra[0].slice(0, 30)}）` : ''}`;
+    },
   },
   {
     // 🔴🔴 **两个方向都要守**，这是 en 独有的一条：
@@ -477,10 +582,14 @@ const arms: Array<[string, string]> = [
     `SELECT d.word FROM dict d JOIN sense_src ss ON ss.word_id=d.id
       WHERE ss.src='ecdict' GROUP BY d.id LIMIT ${PER}`],
   // 🔴 B1 那批：有 legacy、但一条义项中文都没有（`oneself` 的形状）
-  ['无义项中文但有 legacy（oneself 那批）',
+  ['无 kaikki、无义项中文但有 legacy（纯 ECDICT 那 390 条）',
+    // 2026-12-02（用户定）：有 kaikki 的词条不再用 ECDICT 兜底 ⇒ 这一臂必须排除它们，
+    //   否则 B1 永远在「已被规则豁免」的词上取样，闸变成恒真。
     `SELECT d.word FROM dict d JOIN legacy_gloss lg ON lg.word_id=d.id AND lg.published=1
       WHERE NOT EXISTS(SELECT 1 FROM sense s JOIN sense_gloss g
                         ON g.sense_id=s.id AND g.lang='zh' WHERE s.word_id=d.id)
+        AND NOT EXISTS(SELECT 1 FROM sense s JOIN sense_gloss g
+                        ON g.sense_id=s.id AND g.lang='en' WHERE s.word_id=d.id)
       LIMIT ${PER}`],
   ['有英文定义', `SELECT d.word FROM dict d JOIN sense s ON s.word_id=d.id
       JOIN sense_gloss g ON g.sense_id=s.id AND g.lang='en' GROUP BY d.id LIMIT ${PER}`],
@@ -504,6 +613,29 @@ const arms: Array<[string, string]> = [
       JOIN example e ON e.sense_id=s.id WHERE e.hidden=1 GROUP BY d.id LIMIT ${PER}`],
   ['词条级关系', `SELECT d.word FROM dict d JOIN sense_relation r ON r.word_id=d.id
       WHERE r.sense_id IS NULL AND r.hidden=0 AND r.kind<>'alt_of' GROUP BY d.id LIMIT ${PER}`],
+  // G1 那批：词条级**多种关系** —— 不取到它们，G1 在单类关系的词上恒真。
+  ['词条级多类关系', `SELECT d.word FROM dict d JOIN sense_relation r ON r.word_id=d.id
+      WHERE r.sense_id IS NULL AND r.hidden=0 AND r.kind<>'alt_of'
+      GROUP BY d.id HAVING COUNT(DISTINCT r.kind)>=2 LIMIT ${PER}`],
+  // H1/H2 那批：只有 ECDICT「暂无…释义」占位符的词条（`paternate` 等 10 个）。
+  ['释义占位符词条', `SELECT d.word FROM dict d WHERE
+      EXISTS(SELECT 1 FROM sense s JOIN sense_gloss g ON g.sense_id=s.id
+             WHERE s.word_id=d.id AND g.lang='zh' AND g.text LIKE '暂无%')
+      OR EXISTS(SELECT 1 FROM legacy_gloss l
+                WHERE l.word_id=d.id AND l.text LIKE '暂无%')
+      LIMIT ${PER}`],
+  // F5 那批：同一词形挂多条语法标签 —— 不取到这种词，F5 即使去重被拿掉也不会响
+  //   （期望值必须独立声明，不能等现状喂给它）。取 2 条以上的，`be`/`measle` 属于这类。
+  ['词形同形多条', `SELECT d2.word FROM inflection i JOIN dict d2 ON d2.id=i.base_id
+      WHERE i.base_id IS NOT NULL AND i.word_id IS NOT NULL
+      GROUP BY i.base_id, i.word_id HAVING COUNT(*) > 1 LIMIT ${PER}`],
+  // F6 那批：纯逗号（没有分号）的搭配，按最长文本取 —— 句子与长列表都在这批里，
+  //   不取到它们，逗号拆错即使发生也照不到。
+  ['搭配纯逗号列表', `SELECT word FROM (
+      SELECT e.word, MAX(LENGTH(e.text)) len FROM example e
+      WHERE e.hidden=0 AND (','||e.tags||',') LIKE '%,collocation,%'
+        AND e.text LIKE '%,%' AND e.text NOT LIKE '%;%'
+      GROUP BY e.word) ORDER BY len DESC LIMIT ${PER}`],
   // F4 两个方向各一支
   ['老词典层学科标签', `SELECT d.word FROM dict d JOIN sense s ON s.word_id=d.id
       JOIN sense_tag t ON t.sense_id=s.id JOIN sense_src ss ON ss.sense_id=s.id
@@ -549,8 +681,8 @@ const MUTS: Mut[] = [
                      '<div class="pos-group-label">n</div>')],
   ['A7 无词性的组不说话（giffen 那个形状）',
     (h) => h.replace(/<div class="pos-group-label pos-group-unset">[^<]*<\/div>/g, '')],
-  ['B1 老词典层兜底整块不渲染（oneself 那个形状）',
-    (h) => h.replace(/<div class="sense-detail">[\s\S]*?<\/div><\/section>/g, '</section>')],
+  ['B1 老词典层兜底整块不渲染（纯 ECDICT 那个形状）',
+    (h) => h.replace(/<div class="sense-detail[^"]*">[\s\S]*?<\/div><\/section>/g, '</section>')],
   ['B2 义项已有中文还再印一遍老词典层（两块中文并排）',
     (h, e) => (e.legacy
       ? h.replace('</article>', `<div class="sense-detail">${e.legacy.text}</div></article>`)
@@ -598,10 +730,35 @@ const MUTS: Mut[] = [
       return r.length ? h.replace('</article>', `<div>${r[0].text}</div></article>`) : h;
     }],
   ['F1 词条级关系没渲染（12.1% 到不了读者）',
-    (h) => h.replace(/class="rel-row"/g, 'class="x"')],
+    (h) => h.replace(/class="rel-row[^"]*"/g, 'class="x"')],
+  // 把词条级关系的前两个组名对调 —— 模拟回到源头顺序（近义词可能排到最后）
+  ['G1 关系组顺序被打乱',
+    (h) => h.replace(
+      /(<h3>词汇关系<\/h3>[\s\S]*?class="rel-kind">)([^<]*)(<\/span>[\s\S]*?class="rel-kind">)([^<]*)(<\/span>)/,
+      '$1$4$3$2$5')],
+  // 把 ECDICT 占位符塞回页面 —— 模拟「占位符被当成释义」
+  ['H1 占位符又被当成释义',
+    (h) => h.replace('</header>', '<span class="sense-zh">暂无对应参考释义</span></header>')],
+  // 标题条数 +1，页面义项不增 —— 模拟「过滤了义项却没过滤计数」
+  ['H2 标题条数与义项数错位',
+    (h) => h.replace(/(释义<span class="section-count">（共 )(\d+)( 条)/,
+      (_m, a: string, n: string, b: string) => a + (Number(n) + 1) + b)],
   ['F2 关系分组名印英文 kind（de C37 那个形状）',
     (h) => h.replace(/class="rel-kind">[^<]*</, 'class="rel-kind">synonym<')],
   ['F3 词形变化区没渲染', (h) => h.replace(/class="exchange-item"/g, 'class="x"')],
+  // 把第一个词形再印一遍 —— 模拟「按词形聚合」被拿掉、回到逐行渲染
+  ['F5 同一词形印两遍（去重被拿掉）',
+    (h) => h.replace(
+      /(class="exchange-item"><a class="rel-link"[^>]*>([^<]*)<\/a>)/,
+      '$1<span class="exchange-item"><a class="rel-link" href="#dup">$2</a></span>')],
+  // 把页面上第一条含逗号的搭配再按逗号拆一次 —— 模拟 2026-11-30 的无条件逗号拆分
+  ['F6 逗号搭配又被无条件拆开（句子撕成碎片）',
+    (h) => h.replace(
+      /<(\w+) class="colloc-text[^"]*"[^>]*>([^<]*,[^<]*)<\/\1>/,
+      (_m, _tag, txt: string) => {
+        const [a, b] = txt.split(',').map((s) => s.trim());
+        return `<span class="colloc-text">${a}</span><span class="colloc-text">${b}</span>`;
+      })],
   ['F4a 老词典层的中文学科标签被藏起来',
     (h, e) => {
       const vs = new Set<string>();

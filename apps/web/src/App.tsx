@@ -11,6 +11,8 @@ import {
   PT_VCONJ_LABELS, PT_REGION_LABELS, PT_ARTICLE, ptInflHeading, PT_EXAMPLE_TAG_LABELS,
   DE_ARTICLE, DE_AUX_LABELS, DE_VCLASS_BASE, DE_REGION_LABELS, relTagLabel, DE_EXAMPLE_TAG_LABELS,
   EN_REGION_LABELS, EN_PRON_TAG_REGION_LABELS, EN_RELATION_LABELS, enLabel, enSenseTopics, EN_EXAMPLE_TAG_LABELS,
+  enFormLabelMarked, enCollocIsParallelList, enRelationRank, enIsPlaceholderGloss,
+  enSenseIsReadable, splitEnLegacyPos,
   etymologyDisplay, etymologyFull, audioChipLabels,
   JA_POS_LABELS, JA_KANJI_GRADE_LABELS, JA_RELATION_LABELS, JA_RELATION_SECTION, jaPitchType, JA_EXAMPLE_TAG_LABELS,
   JA_KANJI_READING_KIND, JA_KANJI_READING_SUBKIND, JA_KANJI_READING_ORDER,
@@ -961,17 +963,19 @@ export function capAudios<T extends { url: string | null; region?: string | null
 //    ⚠️ 用 `<a href>` 而不是 `<button>`：与关系词/异体/变形形那些跳转保持同一种可点物，
 //       读者能中键新开、能看见地址。`.rel-link` 那条 CSS 是给 `<a>` 写的，
 //       套到 `<button>` 上会露出浏览器默认按钮外壳（2026-09-10 en 栽过，5 处）。
-function CollocationSection({ items, lang, onColloc, onJumpSense }: {
+function CollocationSection({ items, lang, onColloc, onJumpSense, className = '' }: {
   items: { text: string; zh: string | null; src: string | null; srcText?: string | null; senseId?: number | null }[];
   lang: string;
   onColloc?: (text: string) => void;
   /** 2026-12-01：搭配挂在具体义项上时，给一个「↗」跳回那条义项。
    *  只有 en 传（其余门没有 sense_id 归属）。 */
   onJumpSense?: (id: number) => void;
+  /** 2026-12-02：en 的「仅释义」模式要整块藏起来，挂在 section 上才好选。 */
+  className?: string;
 }) {
   if (items.length === 0) return null;
   return (
-    <section className="entry-section">
+    <section className={`entry-section${className ? ` ${className}` : ''}`}>
       {/* ⚠️ 标题后面原来跟着一个条数（`.section-count`）。用户 2026-09-12：
           「搭配 / 固定短语1，后面的数字去掉不显示」——「1」对读者没有信息量，
           下面一行就是那一条，数它做什么。⇒ 去掉。
@@ -980,7 +984,9 @@ function CollocationSection({ items, lang, onColloc, onJumpSense }: {
           用户点的是搭配这一处，**不擅自推广到那两处**。 */}
       {/* 2026-12-01（用户定）：标题只写「搭配」，不再带「/ 固定短语」。 */}
       <h3>搭配</h3>
-      <ul className="colloc-list">
+      {/* 2026-12-01（用户定）：**en 的搭配走文本流** —— 中文紧跟英文，放不下自然折行。
+          其余五门保持「中文整块换行」（它们没有用户这轮的要求，不跟着改）。 */}
+      <ul className={`colloc-list${lang === 'en' ? ' colloc-flow' : ''}`}>
         {items.map((c, i) => (
             <li className="colloc-item" key={`${c.text}-${i}`}>
               {/* 2026-12-01（用户选 A）：搭配文字**本身**就是跳转入口 —— 悬停变蓝下划线，
@@ -1137,7 +1143,7 @@ function useAudioPlayback(fallback: () => void) {
  * ⚠️ 开关必须在 `<article>` 里、释义区顶部 —— 挂在每屏只有一个实例，
  *    所以直接改 `document.body` 的类即可，不需要 context。
  */
-function ExamplesToggle() {
+function ExamplesToggle({ disabled = false }: { disabled?: boolean } = {}) {
   const [hidden, setHidden] = useState(() => {
     try { return localStorage.getItem('dict-hide-examples') === '1'; } catch { return false; }
   });
@@ -1148,6 +1154,8 @@ function ExamplesToggle() {
   }, [hidden]);
   return (
     <button className="examples-toggle" type="button" aria-pressed={hidden}
+            disabled={disabled}
+            title={disabled ? '「仅显示释义」模式下不显示例句' : undefined}
             onClick={() => setHidden((v) => !v)}>
       {hidden ? '显示例句' : '隐藏例句'}
     </button>
@@ -2025,6 +2033,17 @@ export default function App() {
 
       <div className="detail-column">
         {/* SWR：有词条就一直显示（含切换/加载中），避免闪空或回弹欢迎页 */}
+        {/* 2026-12-01（用户定）：空壳词条以前只把语言视图藏掉，**后面什么都没有** ——
+            2026-11-17 定的「页面上明说『暂无可发布的释义』」一直没落地。这里补上。 */}
+        {entry && blankEntry && !colloc && (
+          <article className="entry-detail">
+            <header className="entry-header">
+              <h2 className="entry-word">{(entry as { word?: string }).word}</h2>
+            </header>
+            <p className="detail-blank">暂无可发布的释义</p>
+          </article>
+        )}
+
         {entry && !blankEntry && entry.lang === 'en' && (
           <EnglishEntryView entry={entry as EnEntry} speakLocale={speakLocale} onWord={goToWord} speak={speakWord} />
         )}
@@ -2458,11 +2477,86 @@ function WordFormsSection({ base, baseLabel = '所属词条', forms, formsLabel 
   );
 }
 
+/**
+ * 一条 collocation 记录 → 页面上的一条或多条搭配（2026-11-30 用户定，2026-12-01 修）。
+ *
+ * 源头一条记录可能列了多个短语，用 `;` 或 `,` 分隔。
+ *   `;` 是**强分隔符**：`leaf flutter; feather flutter`（256 行里 249 行拆开，5 条
+ *   「可疑」其实全是合法多项）⇒ 见到就拆。
+ *   `,` 同时用来分隔**句子分句**和**介词宾语列表**：
+ *       `as you sow, so shall you reap`（谚语）
+ *       `abdication of the throne, government, power, authority`（拆开就丢了「abdication of」）
+ *   2026-12-01 实测纯逗号行 215 条里有 25 条会被拆成残片 ⇒ 只有
+ *   `enCollocIsParallelList()` 认定的**平行列表**才拆，句末是 `. ! ?` 的一律不拆。
+ *
+ * 中文按 `；，、` 拆，**段数对得上才配对**；对不上就整条保留原样，不硬配（免得张冠李戴）。
+ * ⚠️ 导出是给展示闸 F6 用的：闸拿同一个函数算「页面应该出现哪几条」，对不上就红。
+ */
+export function splitColloc(text: string, zh: string | null): { text: string; zh: string | null }[] {
+  let ts = text.split(/\s*[;；]\s*/).map((t) => t.trim()).filter(Boolean);
+  if (ts.length <= 1) {
+    const cs = text.split(/\s*[,，]\s*/).map((t) => t.trim()).filter(Boolean);
+    ts = cs.length > 1 && !/[.!?]\s*$/.test(text) && enCollocIsParallelList(cs) ? cs : [];
+  }
+  if (ts.length <= 1) return [{ text, zh }];
+  const zs = (zh ?? '').split(/\s*[；;，、]\s*/).map((t) => t.trim()).filter(Boolean);
+  if (zs.length !== ts.length) return [{ text, zh }];
+  return ts.map((t, i) => ({ text: t, zh: zs[i] ?? null }));
+}
+
 export function EnglishEntryView({ entry, speakLocale, onWord, speak }: {
   entry: EnEntry; speakLocale: string; onWord: (w: string) => void;
   speak: (word: string, locale: string) => void;
 }) {
   const r = entry.rulers;
+  // 2026-12-01（用户定）：ECDICT 的「暂无…释义」不是释义。`paternate` 只有这一句，
+  //   却被印成「释义（共 1 条）」+ 那句占位符，读起来像它有一条意思是「暂无释义」。
+  //   ⇒ 占位符不当中文；只剩占位符（没有英文定义/例句/关系/异体）的义项不算可读义项，
+  //     计数、分组、渲染一律用 `readableSenses`（全库 10 个词条）。
+  //   ⚠️ 判据在 `dict-labels` 的 `enSenseIsReadable()`，契约闸 A1/A2/A5 共用同一份。
+  const readableSenses = entry.senses.filter(enSenseIsReadable);
+  // 2026-12-02（用户定）：**「仅显示释义 / 全部信息」** 主开关（只做 en）。
+  //   仅释义时藏：英文释义、义项关系、异体、例句、搭配、词形、词源、词条级关系；
+  //   保留：词头、音标、词性分组、中文释义、徽标、义项序号/条数。
+  //   「隐藏例句」降为它的子开关：仅释义时置灰，切回全部信息恢复原来的例句状态。
+  //   ⚠️ 与例句开关同一套机制：body 类 + localStorage，视觉开关不重渲染。
+  const [minimal, setMinimal] = useState(() => {
+    try { return localStorage.getItem('dict-en-minimal') === '1'; } catch { return false; }
+  });
+  // ⚠️ 没有可读义项时**不挂类**：那时「释义」区不渲染，开关也不存在，
+  //    挂了类会把这个页面的词形/关系藏掉却没有恢复入口（208,181 个空页面）。
+  const applyMinimal = minimal && readableSenses.length > 0;
+  useEffect(() => {
+    document.body.classList.toggle('en-minimal', applyMinimal);
+    try { localStorage.setItem('dict-en-minimal', minimal ? '1' : '0'); } catch { /* 隐私模式 */ }
+    return () => document.body.classList.remove('en-minimal');
+  }, [applyMinimal, minimal]);
+  // 2026-12-02（用户定）：**有 kaikki 数据就不用 ECDICT**。
+  //   用户原话：「只有当这个单词没有任何来自 kaikki 的数据时，我才会采用 ECDICT 的数据」。
+  //   ⇒ 判据：只要有任何一条义项带英文定义（`en-edition` 是英文 gloss 的唯一来源），
+  //     旧词典层整块不显示 —— 中文由 `model:def`（翻译批次）或指针模板提供。
+  //   实测：en 有 1,956 个词条既有 kaikki 义项又有已发布的 ECDICT；
+  //         只有 390 个词条完全没有 kaikki（连词源/音标都没有），那批继续用 ECDICT。
+  const legacyText = entry.legacy?.text ?? '';
+  const legacyHasZh = readableSenses.some((s) => s.zh && !enIsPlaceholderGloss(s.zh));
+  const hasKaikki = entry.senses.some((s) => !!s.en);
+  const showLegacyBoard = !!entry.legacy && !enIsPlaceholderGloss(legacyText)
+    && !legacyHasZh && !hasKaikki;
+  // 2026-12-02（用户定）：词头吸顶但**实测高度 ≥140px 就不吸顶**。
+  //   长词头（126 字符手机 292px）与音标行太多都会触发；桌面 46 字符只有 73px，
+  //   照常吸顶。判据用**渲染出来的高度**，不用词长代理 —— 同样的词长在不同
+  //   视口下占的屏不一样（46 字符：桌面 73px / 手机 140px）。
+  const headerRef = useRef<HTMLElement | null>(null);
+  const [tallHeader, setTallHeader] = useState(false);
+  useEffect(() => {
+    const el = headerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const check = () => setTallHeader(el.getBoundingClientRect().height >= 140);
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   // 🔴 B33（2026-11-17 用户定）：考纲标签（中考/高考/四级/六级/考研/托福/雅思/GRE）
   //    **整类不上页面** —— 与柯林斯星级／Oxford 3000 同一个理由：经 ECDICT 转手，
   //    且只有英语有。数据留在库里与接口上当内部尺子，这里只是不渲染。
@@ -2540,7 +2634,7 @@ export function EnglishEntryView({ entry, speakLocale, onWord, speak }: {
     + speakableRegions.reduce((n, k) => n + Math.max(0, distinctReadings(k).length - 3), 0)
     + unlabeledReadings.length;
   // 分组结果要在两处用到（组标题、以及"是不是唯一一组"），先算一次。
-  const senseGroups = groupEnSenses(entry.senses);
+  const senseGroups = groupEnSenses(readableSenses);
   // 2026-12-01（用户定）：搭配的「↗」跳到它所属的那条义项。义项 `<li>` 上有
   //   `id="sense-<id>"`，只加属性、不加任何视觉元素；滚到中间并短暂高亮。
   const jumpToSense = (id: number) => {
@@ -2552,19 +2646,7 @@ export function EnglishEntryView({ entry, speakLocale, onWord, speak }: {
   };
   // 2026-11-30（用户定）：把带 `collocation` 标签的例句（短语级用法，7,331 条）
   //   从义项例句里拆出来，单独成「搭配 / 固定短语」区块 —— 它们不是整句。
-  // 2026-11-30（用户定）：源头一条记录里可能用分号列了几个搭配
-  //   （`leaf flutter; feather flutter`，256 条 / 3.5%）。按分号拆成各自一条；
-  //   中文也按分号拆，段数对得上才配对，对不上就保留原样（不硬配，免得张冠李戴）。
-  const splitColloc = (text: string, zh: string | null): { text: string; zh: string | null }[] => {
-    // 2026-11-30（用户定）：源头列搭配既可能用分号也可能用逗号
-    //   （`leaf flutter; feather flutter`、`wind turbine flutter, propellor flutter, …`）。
-    //   collocation 的 text 是**短语列表**，不是句子，所以逗号也可以安全当分隔符。
-    const ts = text.split(/\s*[;,，]\s*/).map((t) => t.trim()).filter(Boolean);
-    if (ts.length <= 1) return [{ text, zh }];
-    const zs = (zh ?? '').split(/\s*[；;，、]\s*/).map((t) => t.trim()).filter(Boolean);
-    if (zs.length !== ts.length) return [{ text, zh }];
-    return ts.map((t, i) => ({ text: t, zh: zs[i] ?? null }));
-  };
+  // 拆分规则在模块级 `splitColloc()`（导出给展示闸 F6 共用同一份判据）。
   //   ⚠️ 也收词条级里带 `collocation` 标签的（`synplanar conformation` 那一类）——
   //   它们性质就是搭配，只是没挂义项、不能跳转；原来按「有没有义项」分流，会被
   //   错放进「其他例句」。
@@ -2588,7 +2670,7 @@ export function EnglishEntryView({ entry, speakLocale, onWord, speak }: {
   // 2026-11-30（用户定）：释义标题的汇总 —— 总数 + 各词源分支的条数。
   //   ≤3 支逐个列（`a` 这种 11 支的词会列出十一段，比正文还长 ⇒ 只报支数）。
   const etymologySummary = (() => {
-    const n = entry.senses.length;
+    const n = readableSenses.length;
     const parts = [...senseCountByEtym.entries()]
       .sort((a, b) => (enEtymOrder.get(a[0]) ?? 99) - (enEtymOrder.get(b[0]) ?? 99));
     if (parts.length <= 1) return `共 ${n} 条`;
@@ -2602,10 +2684,40 @@ export function EnglishEntryView({ entry, speakLocale, onWord, speak }: {
   //   已经是义项；`cats` 的「cat 的复数 / 第三人称单数」也已经是两条义项。
   //   ⇒ 顶层不再重复「的{label}」，只保留**跳转用**的「所属词条」链接；
   //     只有变形层有、义项层没有这条说明时，才补上 label（否则信息丢失）。
-  const hasFormOfSense = entry.senses.some((s) => s.src === 'template:form_of');
+  const hasFormOfSense = readableSenses.some((s) => s.src === 'template:form_of');
   const formBases = !entry.isLemma
     ? [...new Map(entry.formOf.map((f) => [f.base, f])).values()]
     : [];
+  // 2026-12-01（用户定）：**同一词形只印一次**，多个语法标签并成一条。
+  //   `inflection` 是按「词形 × 语法标签」存行的，同一个词形会重复：
+  //     `be`    38 条 → 20 个不同词形（`are` 5 条、`was` 5 条、`were` 3 条）
+  //     `measle` 3 条 → 全是 `measles`
+  //   原来逐行渲染，读者看到的是「is 第三人称单数现在时 is 方言现在时」，
+  //   看不出它们是同一个词形的两种说法（2.7% 的词条有同形重复，且集中在前 1000 高频词）。
+  //   排序两处，都只排不藏：
+  //     ① 词形内：不带「古体/废弃/罕用/非标准/方言…」限定词的标签在前；
+  //     ② 词形间：只要有一个标准标签就算标准词形，排在只有非标准标签的词形前面 ——
+  //        否则 `am/is/are/was/were/been/being` 会被一串方言形式挤到后面。
+  const formRows = (() => {
+    const byForm = new Map<string, { label: string; marked: boolean; i: number }[]>();
+    entry.forms.forEach((f, i) => {
+      const arr = byForm.get(f.form) ?? [];
+      if (f.label && !arr.some((x) => x.label === f.label)) {
+        arr.push({ label: f.label, marked: enFormLabelMarked(f.label), i });
+      }
+      byForm.set(f.form, arr);
+    });
+    return [...byForm.entries()]
+      .map(([form, labels], row) => ({
+        form,
+        row,
+        marked: labels.length > 0 && labels.every((x) => x.marked),
+        labels: labels
+          .sort((a, b) => Number(a.marked) - Number(b.marked) || a.i - b.i)
+          .map((x) => x.label),
+      }))
+      .sort((a, b) => Number(a.marked) - Number(b.marked) || a.row - b.row);
+  })();
   // 2026-11-17：长义项组默认只露前 SENSE_PREVIEW 条，其余可展开（不是死胡同）。
   const [openSenseGroups, setOpenSenseGroups] = useState<Record<number, boolean>>({});
   const [openMorePron, setOpenMorePron] = useState(false);
@@ -2614,7 +2726,7 @@ export function EnglishEntryView({ entry, speakLocale, onWord, speak }: {
 
   return (
     <article className="entry-detail">
-      <header className="entry-header">
+      <header ref={headerRef} className={`entry-header${tallHeader ? ' entry-header-tall' : ''}`}>
         <h2 className="entry-word">{entry.word}</h2>
         {/* 🔴 B33（2026-11-13 用户定）：柯林斯星级／Oxford 3000 **不上页面**。两样都经 ECDICT
             转手、源自柯林斯与牛津的专有词表，名字本身是商标；ECDICT 的 MIT 管不到上游。
@@ -2628,6 +2740,13 @@ export function EnglishEntryView({ entry, speakLocale, onWord, speak }: {
             错信息：`'re`、`-ceive`、`"R" slurs` 这类被 ECDICT 标成 `is_lemma=0` 的条目
             也会挂一个「变形」。**错比缺更伤权威**（`dict-framework-doc`）。 */}
       </header>
+
+      {/* 2026-12-01（用户定）：只剩 ECDICT 占位符的词条（`paternate` 等 10 个）——
+          以前会印「释义（共 1 条）」+「暂无对应参考释义」。现在占位符不算义项，
+          这一行把 2026-11-17 定的「页面上明说」真正落下来，而不是留一片空白。 */}
+      {readableSenses.length === 0 && (!entry.legacy || enIsPlaceholderGloss(entry.legacy.text)) && (
+        <p className="detail-blank">暂无可发布的释义</p>
+      )}
 
       {/* 🔴🔴 **2026-09-10：不折叠，一个地区有几种读法就印几种。**
           原来每个地区只印第一条，其余压成一个 `+N` 徽标 —— 用户看 `curious` 页问
@@ -2787,9 +2906,15 @@ export function EnglishEntryView({ entry, speakLocale, onWord, speak }: {
         regionLabel={(r) => EN_REGION_LABELS[r] ?? r}
       />
 
-      {entry.senses.length > 0 && (
-        <section className="entry-section">
-          <h3>释义<span className="section-count">（{etymologySummary}）</span><ExamplesToggle /></h3>
+      {readableSenses.length > 0 && (
+        <section className="entry-section en-senses">
+          <h3>释义<span className="section-count">（{etymologySummary}）</span>
+            <button className="examples-toggle en-minimal-toggle" type="button"
+                    aria-pressed={minimal} onClick={() => setMinimal((v) => !v)}>
+              {minimal ? '全部信息' : '仅显示释义'}
+            </button>
+            <ExamplesToggle disabled={minimal} />
+          </h3>
           {/* 🔴🔴 **2026-09-09 改：按词性分组，与另外五门统一。**
               用户点出「es 的释义先按名词/动词分类，英语不是这样，德语好像也不一样」。
               en 原来把词性当成**逐条的行内徽标**，`butterfly` 于是连印 8 个 `n`：
@@ -2833,7 +2958,7 @@ export function EnglishEntryView({ entry, speakLocale, onWord, speak }: {
               ? <div className="pos-group-label">{posLabel(grp.pos)}</div>
               : senseGroups.length > 1
                 && <div className="pos-group-label pos-group-unset">未标注词性</div>}
-          <ol className="sense-list">
+          <ol className="sense-list en-sense-list">
             {(openSenseGroups[gi] || expandAll() ? grp.senses : grp.senses.slice(0, SENSE_PREVIEW)).map((s) => {
               /* ⚠️ topic 桶**按来源分**（2026-09-09 改）：
                    · kaikki 的 topic 是上千种英文 slug（`natural-sciences`），
@@ -2880,9 +3005,9 @@ export function EnglishEntryView({ entry, speakLocale, onWord, speak }: {
                     ⚠️ 词性徽标已上移到分组标题，这里只剩逐条不同的语域/地区/学科标记。
                     ⚠️ `zh` 为空时（指针义项，3,360 条）也要把徽标印出来 ——
                        条件问的是「这一行有没有东西可印」，不是「有没有中文」。 */}
-                {(s.zh || chips.length > 0) && (
+                {((s.zh && !enIsPlaceholderGloss(s.zh)) || chips.length > 0) && (
                   <div className="sense-zh">
-                    {s.zh}
+                    {s.zh && !enIsPlaceholderGloss(s.zh) ? s.zh : null}
                     {chips.length > 0 && (
                       <span className="sense-chips">
                         {chips.map((c, i) => (
@@ -2921,10 +3046,16 @@ export function EnglishEntryView({ entry, speakLocale, onWord, speak }: {
                     比 `+N` 更坏：`+N` 至少说了"还有"，这里读者根本不知道自己没看全。
                     用户 2026-09-10：「不要擅自折叠信息，只有展示了全部信息，
                     我才能从全貌判断思考如何优化」。 */}
-                {s.relations.map((g) => (
-                  <div className="rel-row" key={g.kind}>
+                {/* 2026-12-01（用户定）：关系组固定顺序 —— 近义/反义在前，
+                    不再按源头出现顺序（`prostitute` 原来近义词排在最后）。 */}
+                {[...s.relations].sort((a, b) => enRelationRank(a.kind) - enRelationRank(b.kind)).map((g) => (
+                  <div className="rel-row en-rel-row" key={g.kind}>
                     <span className="rel-kind">{EN_RELATION_LABELS[g.kind] ?? g.kind}</span>
-                    <RelationTargets targets={g.targets} onWord={onWord} />
+                    {/* 2026-12-02（用户定）：换行后的关系词**对齐第一个词**，不是对齐标签；
+                        分隔点跟在词后（行末），不再出现在行首。见 `styles.css` `.en-rel-row`。 */}
+                    <span className="en-rel-targets">
+                      <RelationTargets targets={g.targets} onWord={onWord} />
+                    </span>
                   </div>
                 ))}
                 {s.examples.length > 0 && (
@@ -3019,14 +3150,26 @@ export function EnglishEntryView({ entry, speakLocale, onWord, speak }: {
           ⚠️ **数据修好不等于到达读者** —— 库里 `published=1` 查得到、闸 F1 报 0，
           真渲染出来才看见（`[[it-display-layer-stage8]]`、PITFALLS §I）。
           ⇒ 判据换成「**没有任何一条义项带中文**」。 */}
-      {entry.legacy && !entry.senses.some((s) => s.zh) && (
+      {showLegacyBoard && entry.legacy && (
         <section className="entry-section">
           {/* 🔴 标题要分得清：`senses` 空时它**就是**释义区（六成的词是这样）；
               而当上面已经印了一块英文义项时，再来一个同名「释义」会被读成重复。
               ⇒ 有义项时叫「中文释义」，说清这一块补的是什么。 */}
-          <h3>{entry.senses.length === 0 ? '释义' : '中文释义'}</h3>
-          <div className="sense-detail">
-            {entry.legacy.text.split('\n').map((line, i) => <div key={i}>{line}</div>)}
+          <h3>{readableSenses.length === 0 ? '释义' : '中文释义'}</h3>
+          {/* 2026-12-02（用户定 B）：旧词典层中文不再是一坨 13.5px 次级灰裸文本。
+              · 行首确定的词性缩写（`n.`/`pref.`/`suf.`…）转中文小标签；
+                认不出的（`na.` 等）原样保留 —— 标签表在 `dict-labels` 里，宁窄勿宽。
+              · 它没有结构化义项时**就是主释义**，字号按主文本（16px）；
+                作为补充块时 15px。 */}
+          <div className={`sense-detail en-legacy-gloss${readableSenses.length === 0 ? ' en-legacy-gloss-main' : ''}`}>
+            {entry.legacy.text.split('\n').map((line, i) => {
+              const { pos, rest } = splitEnLegacyPos(line);
+              return (
+                <div key={i}>
+                  {pos && <span className="en-legacy-pos">{pos}</span>}{rest}
+                </div>
+              );
+            })}
           </div>
         </section>
       )}
@@ -3044,13 +3187,15 @@ export function EnglishEntryView({ entry, speakLocale, onWord, speak }: {
             {!hasFormOfSense && <span className="exchange-label"> 的{f.label}</span>}
           </span>
         )) : undefined}
-        forms={entry.forms.length > 0 ? (
+        forms={formRows.length > 0 ? (
           <div className="exchange-list">
-            {entry.forms.map((f, i) => (
-              <span className="exchange-item" key={i}>
+            {formRows.map((f) => (
+              <span className="exchange-item" key={f.form}>
                 <a className="rel-link" href={`#${hashFor(f.form)}`}
                    onClick={(ev) => { ev.preventDefault(); onWord(f.form); }}>{f.form}</a>
-                {f.label && <span className="exchange-label">{f.label}</span>}
+                {f.labels.length > 0 && (
+                  <span className="exchange-label">（{f.labels.join('、')}）</span>
+                )}
               </span>
             ))}
           </div>
@@ -3058,12 +3203,13 @@ export function EnglishEntryView({ entry, speakLocale, onWord, speak }: {
       />
 
       {/* 2026-11-30（用户定）：搭配独立成区块（源头标 `collocation` 的短语用法）。 */}
-      <CollocationSection items={collocationItems} lang="en" onJumpSense={jumpToSense} />
+      <CollocationSection items={collocationItems} lang="en" onJumpSense={jumpToSense}
+          className="en-collocations" />
 
       {/* 2026-12-01：词条级例句（没挂到任何义项的那些，131 条 / 82 词）。
           原来服务层的 `JOIN sense` 把它们全滤掉了，一条到不了读者。 */}
       {entry.looseExamples.some((x) => !isColloc(x)) && (
-        <section className="entry-section">
+        <section className="entry-section examples-section">
           <h3>其他例句</h3>
           <ul className="sense-example-list">
             <CollapsibleExamples inList items={entry.looseExamples.filter((x) => !isColloc(x))} limit={2} render={(x, i) => (
@@ -3079,14 +3225,19 @@ export function EnglishEntryView({ entry, speakLocale, onWord, speak }: {
 
       {/* 🔴 词条级关系：12.1% 的可见关系挂在这里，不渲染就一条到不了读者 */}
       {entry.relations.length > 0 && (
-        <section className="entry-section">
+        <section className="entry-section en-entry-relations">
           <h3>词汇关系</h3>
-          {entry.relations.map((g) => (
-            <div className="rel-row" key={g.kind}>
+          {/* 2026-12-01（用户定）：固定顺序（近义/反义在前）；
+              长列表除「⋯ 每次 +16」外再给一个「全部 N」—— `time` 的下位词 647 条，
+              靠 +16 要看全得点 40 次。`allowAll` 只给词条级。 */}
+          {[...entry.relations].sort((a, b) => enRelationRank(a.kind) - enRelationRank(b.kind)).map((g) => (
+            <div className="rel-row en-rel-row" key={g.kind}>
               <span className="rel-kind">{EN_RELATION_LABELS[g.kind] ?? g.kind}</span>
               {/* 🔴 不折叠（同义项级那条）。原来 `slice(0, 20)` + `+N`：
                   848 组超限、24,525 个目标。`+N` 比静默丢好，但仍是**看不到内容的死胡同**。 */}
-              <RelationTargets targets={g.targets} onWord={onWord} />
+              <span className="en-rel-targets">
+                <RelationTargets targets={g.targets} onWord={onWord} allowAll />
+              </span>
             </div>
           ))}
         </section>
@@ -3715,6 +3866,8 @@ function usePaged(total: number, initial: number, step = REL_PAGE) {
     rest: total - limit,
     more: () => setShown((n) => Math.min(n + step, total)),
     less: () => setShown(initial),
+    /** 2026-12-01：一次全展开（`time` 647 条靠 +16 要点 40 次）。 */
+    all: () => setShown(total),
   };
 }
 
@@ -3771,12 +3924,15 @@ function CollapsibleSenses({ senses, render, limit = SENSE_PREVIEW, itemTag = 'l
   );
 }
 
-function RelationTargets({ targets, onWord }: {
+function RelationTargets({ targets, onWord, allowAll = false }: {
   targets: Array<{ word: string; clickable?: boolean; linkable?: boolean }>;
   onWord: (w: string) => void;
+  /** 2026-12-01（用户定）：词条级长列表给一个「全部 N」的逃生口。
+   *  义项级/别的语种不传，保持原来的「⋯ 每次 +16」。 */
+  allowAll?: boolean;
 }) {
   // 2026-11-23：一次全展开改成**每次 +100**（2,000 项一次进 DOM 没有意义）。
-  const { limit, rest, more, less } = usePaged(targets.length, REL_PREVIEW, REL_STEP);
+  const { limit, rest, more, less, all } = usePaged(targets.length, REL_PREVIEW, REL_STEP);
   const shown = targets.slice(0, limit);
   return (
     <>
@@ -3789,8 +3945,15 @@ function RelationTargets({ targets, onWord }: {
         </span>
       ))}
       {rest > 0 && (
-        <button className="rel-more rel-more-sym" type="button" onClick={more}
-                title={`展开（还有 ${rest} 个）`}>⋯</button>
+        <>
+          <button className="rel-more rel-more-sym" type="button" onClick={more}
+                  title={`展开（还有 ${rest} 个）`}>⋯</button>
+          {/* 剩余超过两次点击的量才给「全部」—— 少的时候「⋯」就够了。 */}
+          {allowAll && rest > REL_STEP * 2 && (
+            <button className="rel-more rel-all" type="button" onClick={all}
+                    title={`一次显示剩余 ${rest} 个`}>全部 {rest}</button>
+          )}
+        </>
       )}
       {!expandAll() && limit > REL_PREVIEW && (
         <button className="rel-more rel-more-sym" type="button" onClick={less} title="收起">⌃</button>

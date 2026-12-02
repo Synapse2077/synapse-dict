@@ -42,6 +42,8 @@ import paths
 # 🔴 判据一律从生成侧取，不在这里重写
 from build_ex_rel import KEEP, HIDDEN, DROP                     # noqa: E402
 from hide_non_examples import WHERE as NOT_EXAMPLE              # noqa: E402
+# 2026-12-01：B6 判据 import 清洗脚本那一份（别在闸里重抄一遍族名）
+from clean_relation_targets import is_clean_relation_target      # noqa: E402
 from split_quote_ref import YEAR, ref_leaked                    # noqa: E402
 from translate_examples import SRC as EX_SRC                    # noqa: E402
 import example_tags as _xt                                      # noqa: E402  B31
@@ -114,11 +116,15 @@ ACCEPT = {
         "1 个：`airstream`（freq_rank 31,007）。阶段 -1 量过：核心 59,137 词里两侧全空只有 3 条，"
         "六个外版一版不收（净增益 ≈ 0）。这 1 条是尾巴，不值得为它开一轮取数。"),
     "D1 可见例句没有中文": (
-        2_087,
-        "2,087 ＝ **构词式 1,177**（`magnesium + -a → magnesia`，有意排出翻译池 —— "
+        2_063,
+        "2,071 ＝ **构词式 1,177**（`magnesium + -a → magnesia`，有意排出翻译池 —— "
         "留着展示、但没有可翻的东西）＋ **模型明确返回空串 886**（规则 7「看不懂就留空」，"
-        "全是重方言书证：`Aw teuk me seat be day an' neet.`）＋ **3 条从没送出去或被配对核对挡下**。"
-        "🔴 逐条查过：**「有答案却没落库」＝ 0**。"),
+        "全是重方言书证：`Aw teuk me seat be day an' neet.`）＋ **3 条从没送出去或被配对核对挡下**"
+        "🔴 逐条查过：**「有答案却没落库」＝ 0**。"
+        "（2026-12-01 从 2,087 收紧到 2,071：12 条非搭配 hidden=1、3 条真搭配补中文 ⇒ 2,086−15=2,071。"
+        "随后又藏了 4 条带译文的 a- 词表并删掉译文，但它们本来就不在 D1 里，计数不变。"
+        "同日其他例句：藏 1 条碎片 `paternate females`、补 7 条（`ol`×4、`performator`×3）"
+        "⇒ 2,071−8=2,063。）"),
     "D6 出处漏进了译文": (
         0,   # 🔴 2026-09-09 从 2 收紧到 0：**是闸自己报「⬇ 该收紧」我才来改的**，
              #    不是我记得。低了不改 ＝ 下次涨回去它一声不吭（pt 那条死基线的教训）。
@@ -127,11 +133,13 @@ ACCEPT = {
         "第二轮降到 21，逐条读**全是误报**：正文写 `1991-99`／`Jan 76`／`(4/21/99)`，"
         "模型展开成四位年份是对的，判据看不见两位形式。收窄后剩 2 条。"),
     "D7 中文里没有一个汉字": (
-        441,
-        "439 条。**多数是模型守规则的结果，不是失败**：`edge on, side on, end on, face on`"
+        438,
+        "**多数是模型守规则的结果，不是失败**：`edge on, side on, end on, face on`"
         "（并列词组）／`eff you see kay why oh you.`（字母拼读）／`Tickhill, Tickham, …`"
         "（地名表，规则 4「没有通行译名保留原文」）／整段古吉拉特语歌词（规则 6「外语引文原样保留」）。"
-        "其中 10 条是构词式，来自加过滤器之前跑的切片。"),
+        "其中 10 条是构词式，来自加过滤器之前跑的切片。"
+        "2026-12-01 从 441 收紧到 438：`a-` 的 4 条词表藏掉时删了 4 条译文，"
+        "其中 3 条是英文原文回显（无汉字）、1 条 `起来，等待` 有汉字不计入本项。"),
     "D8 例句译文错开一位（下限）": (
         10,
         "248 → 43 → 14 → **10**，三轮修下来降了 96%。剩下的 10 条**逐条读过，全是判据的假阳性**："
@@ -321,11 +329,14 @@ def build(con, only=None):
     #    藏一条**干净**的出版族关系才是缺陷。⇒ 判据加「target 方括号配对」。
     #    ⚠️ 收窄之后这条仍然守得住它该守的：`clean_wiki_artifacts` 若哪天误伤
     #      一条干净的关系，方括号是配对的 ⇒ 立刻红。
+    # 判据 import `clean_relation_targets.is_clean_relation_target` —— 2026-12-01
+    # 清洗脚本藏了 156 条标注残渣/拼接行/区域词表，B6 原来只认「方括号不配对」，
+    # 当场把它们全报成「误藏」。这一份把「有意藏掉的坏数据」定义在一处。
     add("B", "B6 出版关系族被误藏（target 干净的）",
         sum(1 for (x,) in con.execute(
             "SELECT target FROM sense_relation WHERE hidden=1 AND kind IN %s"
             % _in(sorted(KEEP.values())))
-            if (x or "").count("[") == (x or "").count("]")))
+            if is_clean_relation_target(x)))
     add("B", "B7 隐藏关系族没藏住",
         q("SELECT COUNT(*) FROM sense_relation WHERE hidden=0 AND kind IN %s"
           % _in(sorted(HIDDEN.values()))))

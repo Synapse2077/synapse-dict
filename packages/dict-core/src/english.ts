@@ -62,7 +62,7 @@
 // ============================================================================
 
 import { DatabaseSync } from 'node:sqlite';
-import { EN_PRON_TAG_REGION_LABELS } from '@synapse-dict/dict-labels';
+import { EN_PRON_TAG_REGION_LABELS, enIsPlaceholderGloss } from '@synapse-dict/dict-labels';
 // 词源号解析：与 de 共用一份（两门的 `sense` 都没有 `entry_id`，只能看 `src_ref` 的形状）。
 import { etymKeyOfSrcRef } from './etym.js';
 import { sourcesForWord, type SourceLink } from './sources.js';
@@ -266,6 +266,12 @@ export class EnglishDictService {
           WHERE s.word_id = ? ORDER BY s.rank LIMIT 1`),
       briefLegacy: this.db.prepare(
         `SELECT text FROM legacy_gloss WHERE word_id = ? AND published = 1`),
+      // 2026-12-02（用户定）：有 kaikki 定义就不用 ECDICT —— 摘要也要遵守，
+      //   否则页面已经隐藏、侧栏还印着 ECDICT 的中文（`oneself` 当场不一致）。
+      hasKaikki: this.db.prepare(
+        `SELECT 1 FROM sense s JOIN sense_gloss g
+           ON g.sense_id = s.id AND g.lang = 'en'
+         WHERE s.word_id = ? LIMIT 1`),
       senses: this.db.prepare(
         // 🔴 `src` 必须带出去：`topic` 桶的取值**两个来源形状完全不同** ——
         //    kaikki 是上千种英文 slug（`natural-sciences`），有意不显示；
@@ -424,10 +430,16 @@ export class EnglishDictService {
 
   /** 摘要：v3 中文 → ECDICT 中文。**没有 v3 义项不等于没有内容**（约束①） */
   private briefOf(wordId: number): string | null {
+    // 2026-12-01（用户定）：`暂无…释义` 是 ECDICT 的占位符，不是摘要 ——
+    //   侧栏以前会显示「paternate / 暂无对应参考释义」，像它有一条释义似的。
     const a = this.q.briefZh.get(wordId) as { text: string } | undefined;
-    if (a?.text) return a.text;
+    if (a?.text && !enIsPlaceholderGloss(a.text)) return a.text;
+    // 2026-12-02（用户定）：**有 kaikki 数据就不用 ECDICT**。
+    //   摘要是读者最先看到的中文，不能页面按规则隐藏了、侧栏还留着 ECDICT。
+    if (this.q.hasKaikki.get(wordId)) return null;
     const b = this.q.briefLegacy.get(wordId) as { text: string } | undefined;
-    return b?.text ? b.text.split('\n')[0] : null;
+    if (b?.text && !enIsPlaceholderGloss(b.text)) return b.text.split('\n')[0];
+    return null;
   }
 
   private sensesOf(wordId: number): EnglishSense[] {

@@ -14,8 +14,10 @@
  *
  * 跑：npx tsx scripts/contract/service_api.ts
  */
-import { readFileSync } from 'node:fs';
-import { LANGUAGES, getService } from '../../packages/dict-core/src/index.js';
+import { existsSync, readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { LANGUAGES, dbPathFor, getService } from '../../packages/dict-core/src/index.js';
+import { MAX_WORD_LEN } from '../../apps/api/src/validate.js';
 
 const API = new URL('../../apps/api/src/index.ts', import.meta.url).pathname;
 const src = readFileSync(API, 'utf8');
@@ -59,5 +61,33 @@ for (const { code } of LANGUAGES) {
     + (miss.length ? `缺 ${miss.join(', ')}` : '齐')
     + (opt.length ? `  （可选未实现：${opt.join(', ')}）` : ''));
 }
-console.log(red ? `\n🔴 ${red} 门服务接不上 API` : '\n✅ 每门服务都接得上 API');
+// ══ 词长上限 vs 每个库里的实际最长词头 ═══════════════════════════════
+// 🔴 2026-12-02：`MAX_WORD_LEN=128` 时，en 有 7 条、it 1 条、fr 1 条词条
+//    **搜索得到、点开 400 `word_too_long`**（页面显示「词条加载失败」）。
+//    闸问的是「上限还够不够用」，所以拿每个库的 `MAX(length(word))` 比 ——
+//    不手抄一个数字，否则数据长大之后闸还是绿的。
+console.log(`\n■ 词长上限 MAX_WORD_LEN = ${MAX_WORD_LEN}`);
+let over = 0;
+for (const { code } of LANGUAGES) {
+  const p = dbPathFor(code);
+  if (!existsSync(p)) {
+    console.log(`   ⚪ ${code.padEnd(3)} 没有这个语言的 DB，跳过`);
+    continue;
+  }
+  const db = new DatabaseSync(p, { readOnly: true });
+  let n = 0;
+  try {
+    const row = db.prepare('SELECT MAX(length(word)) AS n FROM dict').get() as
+      { n: number | null } | undefined;
+    n = Number(row?.n ?? 0);
+  } finally {
+    db.close();
+  }
+  const bad = n > MAX_WORD_LEN;
+  if (bad) over += 1;
+  console.log(`   ${bad ? '🔴' : '✅'} ${code.padEnd(3)} 最长 ${String(n).padStart(3)} 字符`
+    + (bad ? `  ← 超过上限 ${MAX_WORD_LEN}，这些词条打不开` : ''));
+}
+red += over;
+console.log(red ? `\n🔴 ${red} 项不通过` : '\n✅ 服务层接得上 API，词长上限覆盖所有库');
 process.exit(red ? 1 : 0);

@@ -56,6 +56,10 @@ import sqlite3
 import dbtool
 import paths
 import slot_translate as st
+# 2026-12-02：模型偶尔吐繁体（`該民族的語言`）—— 落库前过跨门共用的**安全** t2s
+#   （`scripts/zh_t2s.py`，A11 回归闸用的同一份）；整段 OpenCC 会改坏简体，不能直接用。
+_sys.path.insert(0, str(_pl.Path(__file__).resolve().parents[2] / "scripts"))
+from zh_t2s import t2s  # noqa: E402
 from translate_slice import ANCHOR_RULE, RULES
 
 OUT = paths.WORK / "defs"
@@ -89,6 +93,10 @@ POS_RE = re.compile(r"\b(n|v|vt|vi|a|adj|ad|adv|prep|conj|pron|int|num|art|aux)\
 NET = re.compile(r"https?://|www\.")
 
 SRC_PAID = "model:def"
+
+
+_PTR_SQL = ("s.id IN (SELECT sense_id FROM sense_src WHERE "
+            "raw_tags LIKE '%\"form-of\"%' OR raw_tags LIKE '%\"alt-of\"%')")
 
 
 def _ptr(q):
@@ -190,6 +198,33 @@ def pool(con):
             it["ref"] = ref
         paid.append(it)
     return free, paid
+
+
+POINTER_RULE = """
+9. 这些是**指针义项**（`form-of` / `alt-of` / 同义型），译文用「<原词> 的<关系>」的词典体，
+   原词保留英文。例：`plural of cat` → `cat 的复数`；`Obsolete form of yourselves` →
+   `yourselves 的过时形式`；`Synonym of homity pie` → `homity pie 的同义词`。
+   方向按英文原文，不许改写成释义。"""
+
+
+def ptr_pool(con):
+    """指针义项池（2026-12-02 用户定：模型补中文，约 1 元）。
+
+    只取 `form-of`/`alt-of` 且**没有中文**的义项。确定性模板层（`fill_pointer_gloss.py`）
+    已经把 70.6 万条里的 99.5% 补完；剩下 3,360 条模板对不上，改走模型。
+    """
+    q = con.execute
+    have = {s for (s,) in q("SELECT sense_id FROM sense_gloss WHERE lang='zh'")}
+    out = []
+    for sid, pos, w, en in q(
+            "SELECT s.id, s.pos, d.word, g.text FROM sense s "
+            "JOIN dict d ON d.id=s.word_id "
+            "JOIN sense_gloss g ON g.sense_id=s.id AND g.lang='en' "
+            "WHERE " + _PTR_SQL):
+        if sid in have:
+            continue
+        out.append({"id": sid, "word": w, "pos": pos or "", "en": en})
+    return [], out
 
 
 def gates(con, free, paid):
@@ -351,7 +386,9 @@ def normalize(z):
        删掉它们就是把词义删了。⇒ 判据按含义写：**句号是格式，叹号问号是内容。**
     ⭐ 在**数据里**规整，不在展示层打补丁（`[[aim-for-perfect-not-cheap]]`）。
     """
-    z = z.strip()
+    # B29（2026-12-02 复发一次）：模型写出 `該民族的語言`。落库前过安全 t2s ——
+    #   不用它整段转的不变量（安全版不动本来就是简体的字）。
+    z = t2s(z.strip())
     while z.endswith("。"):
         z = z[:-1].rstrip()
     return z
@@ -384,7 +421,10 @@ def apply_(con, paid, free):
     #    **那道防线在 `rows` 的 `s in sent` 上，本条只是探测器** ——
     #    所以判据换成「既不在本轮池子、也没在库里落过 ＝ 无法解释」。
     #    ⚠️ 这是 `[[external-anchor-gates]]` 的形状：**锚自己上一版产物的闸必然过期。**
-    alien = sorted(set(ans) - sent - have)
+    # 2026-12-02：**空答案不算外来 id** —— 它按规则 6 不写库，不可能是「模型编的翻译」。
+    #   指针批次落库时，之前非指针批次留下的 256 条空答案不在 `sent` 里，
+    #   旧判据把它们判成编的（`[[criteria-narrower-than-you-think]]` 的反面：判据太宽）。
+    alien = sorted({s for s, z in ans.items() if normalize(z)} - sent - have)
     empty = [s for s, z in ans.items() if not z]
     rows = [(s, normalize(z), SRC_PAID) for s, z in ans.items()
             if normalize(z) and s in sent and s not in have]
@@ -432,11 +472,14 @@ def main():
     ap = argparse.ArgumentParser()
     for f in ("plan", "run", "apply", "mutate"):
         ap.add_argument("--" + f, action="store_true")
+    # 2026-12-02（用户定）：指针义项（form-of/alt-of）模型补翻，单独一个池子。
+    ap.add_argument("--pointers", action="store_true")
     a = ap.parse_args()
     con = sqlite3.connect("file:%s?mode=ro" % paths.DB, uri=True)
-    free, paid = pool(con)
+    free, paid = ptr_pool(con) if a.pointers else pool(con)
     print("═══ 阶段 1.5 池子 ═══")
-    print("   1.5c 付费翻 %s 条（1.5b 免费直接贴已废除，见 pool()）" % format(len(paid), ","))
+    print("   %s付费翻 %s 条（1.5b 免费直接贴已废除，见 pool()）"
+          % ("指针义项 " if a.pointers else "1.5c ", format(len(paid), ",")))
     print("\n═══ 闸①：花钱之前 ═══")
     if gates(con, free, paid):
         print("\n🔴 闸红，不跑。")
@@ -454,7 +497,7 @@ def main():
         st.translate(b, RULES + ANCHOR_RULE, ANS,
                      fields=("id", "en", "word", "pos", "ref"), keep=("id", "word"))
         print("\n══ 无锚 %s 条 ══" % format(len(n), ","))
-        st.translate(n, RULES, ANS,
+        st.translate(n, RULES + (POINTER_RULE if a.pointers else ""), ANS,
                      fields=("id", "en", "word", "pos"), keep=("id", "word"))
         return 0
 

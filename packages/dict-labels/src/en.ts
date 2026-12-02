@@ -97,6 +97,108 @@ export const EN_PRON_TAG_REGION_LABELS: Record<string, string> = {
 };
 
 /** 语义关系。`derived`/`related`/`abbreviation` 在库里是 hidden=1，此处仍给名字备用 */
+/**
+ * ECDICT 的「暂无…释义」占位符 —— **它不是释义**。2026-12-01（用户定）。
+ *
+ * 源头对查不到的词会写 `暂无对应参考释义` / `暂无明确公开释义` / `暂无权威收录释义`…
+ * 我们入库后把它当成义项中文，页面于是显示「释义（共 1 条）」+ 一句「暂无对应参考释义」，
+ * 读起来像这个词有一条意思是「暂无释义」。实测 10 个词条（`paternate` 等）只有这一句，
+ * 没有英文定义、没有例句、没有关系。
+ * ⇒ 展示层与服务层摘要一律当作「没有中文」；只剩占位符的义项不算可读义项。
+ */
+export function enIsPlaceholderGloss(text: string | null | undefined): boolean {
+  // 源头给占位符加了词性/语域/「未知」前缀：`[俚] 暂无…`、`n. 暂无…`、`未知. 暂无…`
+  //   ⇒ 先剥前缀再判。**必须从「暂无」开头**：`n. 专有名词，暂无详细释义` 这种带一点
+  //   真信息的兜底不在此列（`Keangsoo`）。
+  const t = (text ?? '').trim()
+    .replace(/^(?:\[[^\]]{1,6}\]\s*|[a-z]{1,5}\.\s*|未知\.\s*|\.\s*)+/i, '')
+    .trim();
+  return /^暂无.{0,40}(?:释义|收录)/.test(t);
+}
+
+/**
+ * 这条义项是否「可读」—— 展示层的计数、分组、渲染与契约闸共用这一份。
+ * 只有 ECDICT 占位符（或什么都空）的义项不算：`paternate` 那 10 个词条只有占位符。
+ */
+export function enSenseIsReadable(s: {
+  en?: string | null; zh?: string | null;
+  examples?: unknown[]; relations?: unknown[]; altOf?: unknown[];
+}): boolean {
+  return !!s.en || (!!s.zh && !enIsPlaceholderGloss(s.zh))
+    || (s.examples?.length ?? 0) > 0
+    || (s.relations?.length ?? 0) > 0
+    || (s.altOf?.length ?? 0) > 0;
+}
+
+/**
+ * 旧词典层（ECDICT `legacy_gloss`）行首的词性缩写 → 中文。2026-12-02（用户定 B）。
+ *
+ * 那 2,523 个「中文释义」词条里 49% 的行以 `n.` 开头，另外还有 `pref.`/`suf.`/
+ * `comb.`/`abbr.` 等；读者不该在页面上读英文缩写。
+ * 🔴 **只收含义确定的缩写**：`na.`（33 条）/`un.`（5 条）/`pf.`/`sf.`/`prop.` 这类
+ *    不是通用词性、或一个缩写可能有多种含义，**一律不收** —— 调用方遇到未知前缀原样保留。
+ *    `[[criteria-narrower-than-you-think]]`：标签表宁可窄，错标比不标更伤权威。
+ */
+export const EN_LEGACY_POS_LABELS: Record<string, string> = {
+  'n.': '名词',
+  'v.': '动词',
+  'vt.': '及物动词',
+  'vi.': '不及物动词',
+  'adj.': '形容词',
+  'a.': '形容词',
+  'adv.': '副词',
+  'ad.': '副词',
+  'prep.': '介词',
+  'conj.': '连词',
+  'pron.': '代词',
+  'num.': '数词',
+  'art.': '冠词',
+  'int.': '感叹词',
+  'interj.': '感叹词',
+  'aux.': '助动词',
+  'abbr.': '缩写',
+  'abbrev.': '缩写',
+  'pref.': '前缀',
+  'prefix.': '前缀',
+  'suf.': '后缀',
+  'suff.': '后缀',
+  'suffix.': '后缀',
+  'comb.': '构词成分',
+  'phr.': '短语',
+  'phrase.': '短语',
+  'idiom.': '习语',
+  'pl.': '复数',
+  'poss.': '所有格',
+};
+
+/**
+ * 拆出旧词典层一行开头的词性缩写。
+ * 只认上表；认不出的（`na.` 等）**原样返回整行**，不做任何猜测。
+ */
+export function splitEnLegacyPos(line: string): { pos: string | null; rest: string } {
+  const m = /^([A-Za-z]{1,8}\.)\s*/.exec(line);
+  if (!m) return { pos: null, rest: line };
+  const label = EN_LEGACY_POS_LABELS[m[1].toLowerCase()];
+  if (!label) return { pos: null, rest: line };
+  return { pos: label, rest: line.slice(m[0].length) };
+}
+
+/**
+ * 关系组的展示顺序（2026-12-01 用户定）。
+ *
+ * 服务层按源头顺序返回，`prostitute` 页会是「反义词 → 同位词 → 整体词 → 上位词 →
+ * 下位词 → 近义词」—— 读者最常找的近义词排在最后。⇒ 展示层固定成：
+ * 近义 → 反义 → 上位 → 下位 → 整体 → 部分 → 同位 → 方式。
+ * ⚠️ 只作用于 en；别的语种服务层有自己的顺序，不跟着改。
+ */
+export const EN_RELATION_ORDER: Record<string, number> = {
+  synonym: 0, antonym: 1, hypernym: 2, hyponym: 3,
+  holonym: 4, meronym: 5, coordinate: 6, troponym: 7,
+};
+export function enRelationRank(kind: string): number {
+  return EN_RELATION_ORDER[kind] ?? 99;
+}
+
 export const EN_RELATION_LABELS: Record<string, string> = {
   synonym: '近义词', antonym: '反义词',
   hypernym: '上位词', hyponym: '下位词',
@@ -331,6 +433,68 @@ export function enSenseTopics(values: string[]): string[] {
 export function enExamLabels(tag: string | null): string[] {
   if (!tag) return [];
   return tag.split(/\s+/).filter(Boolean).map((t) => EN_EXAM_LABELS[t] ?? t);
+}
+
+/**
+ * 搭配拆分用：英语功能词（虚词）集合 —— 判「平行列表」时**不能**拿它当共同项。
+ *
+ * 为什么需要：`inflection` 之外，搭配的 `text` 也有「一条记录列多个短语」的形态，
+ * 用 `;` 或 `,` 分隔。`;` 是强分隔符；`,` 却同时用来分隔句子分句和介词宾语列表：
+ *     `as you sow, so shall you reap`            → 谚语，不是两个搭配
+ *     `abdication of the throne, government, …`  → 介词宾语列表，拆开就丢了「abdication of」
+ * 2026-12-01 实测：纯逗号行 215 条里 **25 条**会被拆成残片。
+ * ⚠️ `it's not cheap, it's good value` 这类两个分句共用 `it's` —— 只共享虚词不算平行列表。
+ */
+const EN_COLLOC_FUNCTION_WORDS: ReadonlySet<string> = new Set(
+  ('a an the of to in on at by for with from and or but as that this these those ' +
+   'i you he she it we they me him her us them my your his its our their ' +
+   'is are was were be been being am do does did have has had ' +
+   'will would can could shall should may might must not no so yet than then ' +
+   'there here who whom whose which what when where why how').split(' '),
+);
+
+const collocWordNorm = (w: string) => w.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/**
+ * 一段用逗号分隔的英语文本，是不是**平行短语列表**（可以安全拆成多条搭配）。
+ *
+ * 判据：所有段在**同一位置**上共用一个实词，或所有段都是单词。
+ *   `dead wrong, dead set, dead drunk`          → 位置 0 共用 `dead`
+ *   `wind turbine flutter, propellor flutter`   → 位置 2 共用 `flutter`
+ *   `godparent, godmother, godfather`           → 全是单词
+ * 反例（不拆）：
+ *   `as you sow, so shall you reap`             → 只有虚词/无共同实词
+ *   `it's not cheap, it's good value`           → 共用的是 `it's`（虚词）
+ *   `abdication of the throne, government, …`   → 无共同位置词
+ * 句末 `. ! ?` 的整句一律不拆（由调用方判）。
+ */
+export function enCollocIsParallelList(segs: string[]): boolean {
+  if (segs.length < 2) return false;
+  const words = segs.map((s) => s.split(/\s+/).filter(Boolean));
+  if (words.every((w) => w.length === 1)) return true;
+  const maxLen = Math.max(...words.map((w) => w.length));
+  for (let pos = 0; pos < maxLen; pos++) {
+    const tok = words[0][pos];
+    if (!tok || EN_COLLOC_FUNCTION_WORDS.has(collocWordNorm(tok))) continue;
+    if (words.every((w) => w[pos] && collocWordNorm(w[pos]) === collocWordNorm(tok))) return true;
+  }
+  return false;
+}
+
+/**
+ * 词形标签里表示「降格/历史/方言」的限定词（2026-12-01 用户定）。
+ *
+ * `inflection.label_zh` 是**组合标签**（`古体非标准罕用方言过去分词` 整个是一个值），
+ * 同一个词形还常挂多条：`be` 的 `is` 同时是「第三人称单数现在时」和「方言现在时」。
+ * 展示层把它们合并成一个词形时，带这些限定词的标签排在后面、整行也排到后面 ——
+ * 否则读者第一眼看到的是 `is 方言现在时`，`am/is/are/was/were/been/being` 被埋住。
+ *
+ * ⚠️ **只用于排序，不用于隐藏** —— 带标记的照样印出来（用户定的「不擅自折叠信息」）。
+ * ⚠️ `英式/美式/澳式/加式` **不算**：它们是标准变体（`learnt 英式过去分词`），不是降格。
+ */
+const EN_FORM_LABEL_MARKED_RE = /古体|废弃|罕用|非标准|方言|旧时|少见|非正式|受非议/;
+export function enFormLabelMarked(label: string): boolean {
+  return EN_FORM_LABEL_MARKED_RE.test(label);
 }
 
 /** 例句标签（B31，2026-11-07）：`example.tags` 的受控值域（`en/pipeline/example_tags.EXAMPLE_TAG_ORDER`）。
