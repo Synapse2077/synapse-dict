@@ -8,7 +8,7 @@
  *
  *   ① `inflNotes` 从劈 `dict.infl` 字符串改成读 `inflection` 表
  *   ② 「变位形式 / 参见」两个标题按 `inflNotes` 是否为空分（3,881 个拼写变体词形受影响）
- *   ③ 新增「变形形」区块（8,075 个补收词头的反查）
+ *   ③ 新增「词形变化」区块（8,075 个补收词头的反查）
  *
  * 三处都只有**数据侧**的闸盯着（回归闸 C1–C12）。数据对不等于页面对 ——
  * 这正是 [[fix-regression-and-gate]] 记的第二种机制（被绕过）。
@@ -35,7 +35,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 (globalThis as { __EXPAND_ALL__?: boolean }).__EXPAND_ALL__ = true;   // 折叠默认展开：闸验证完整内容（见 App.tsx expandAll）
 import { getService } from '@synapse-dict/dict-core';
 import { SpanishEntryView, capAudios, HUMAN_AUDIO_ENABLED } from './App';
-import { ES_REGION_LABELS, ES_EXAMPLE_TAG_LABELS, esRelTagLabel } from '@synapse-dict/dict-labels';
+import { ES_REGION_LABELS, ES_EXAMPLE_TAG_LABELS, ES_RELATION_LABELS, REL_LABELS, esRelTagLabel,
+         EN_GRAMMAR_LABELS } from '@synapse-dict/dict-labels';
 
 const svc = getService('es') as unknown as {
   getEntry(w: string): unknown;
@@ -46,11 +47,17 @@ const db = svc.db;
 type EsEntry = {
   word: string; pos: string | null; phonetic: string | null; isLemma: boolean;
   /** 2026-12-02：主音之外的其余音位（展示层默认折叠、闸展开态验证全可见）。 */
-  readings: Array<{ ipa: string; region: string | null; primary: boolean }>;
-  unifiedSenses: Array<{ id: number; pos: string | null; title: string; detail: string | null }>;
+  readings: Array<{ phon: string | null; narrow: string | null; region: string | null }>;
+  phoneticNarrow?: string | null;
+  phoneticLatamNarrow?: string | null;
+  unifiedSenses: Array<{ id: number; pos: string | null; title: string; detail: string | null;
+    grammar: string[] }>;
   baseForms: string[]; inflNotes: string[];
+  /** 2026-12-03：短变化从词头徽标移到「变化形式」槽。 */
+  plural: string | null; feminine: string | null;
+  comparative: string | null; pp: string | null;
   forms: Array<{ word: string; label: string }>;
-  examples: Array<{ text: string; senseId: number | null; tags: string | null }>;
+  examples: Array<{ text: string; senseId: number | null; tags: string | null; ref?: string | null }>;
   homographs: Array<{ word: string }>;
   audios: Array<{ file: string; url: string | null; region: string | null;
     speaker: string | null }>;
@@ -106,6 +113,19 @@ const CHECKS: Check[] = [
       ? `${e.unifiedSenses.length} 条义项一条都没渲染` : null),
   },
   {
+    name: '🔴 义项级及物性必须渲染成中文（逐义项，与 en 同轴）',
+    // 2026-12-04：源头逐义项的 `transitive` / `intransitive` 补进了 sense_tag，
+    //   不渲染就是信息丢失。
+    hit: (e, html) => {
+      const want = e.unifiedSenses
+        .flatMap((s) => (s.grammar ?? []).map((g) => EN_GRAMMAR_LABELS[g] ?? g));
+      if (want.length === 0) return null;
+      const t = visibleText(html);
+      const miss = want.filter((zh) => !t.includes(zh));
+      return miss.length ? `${miss.length} 个义项及物性没渲染，如「${miss[0]}」` : null;
+    },
+  },
+  {
     name: '🔴 未折叠的义项中文都必须出现在页面文字里',
     // ⚠️ **2026-09-12 起断言全部义项**：折叠已按用户要求去掉（观察态）。
     //    原来这里只断言首屏那 8 条 —— 折叠规则改回来时，这一处要跟着改回去。
@@ -144,10 +164,29 @@ const CHECKS: Check[] = [
     },
   },
   {
+    // 2026-12-02：关系**分组名**（近义词/反义词/上位词…）也要求全中文。
+    // 组件是 `ES_RELATION_LABELS ?? REL_LABELS ?? kind`，未映射就会把英文 kind
+    // 直接印给读者（en 的 F2 是同一条）。期望值来自全库 kind 值域 × 同一映射。
+    name: '🔴 关系分组名必须是中文（不许印英文 kind）',
+    hit: (_e, html) => {
+      const shown = [...html.matchAll(/<span class="rel-kind">([^<]*)<\/span>/g)].map((m) => m[1]);
+      const bad = shown.filter((x) => x && !REL_KIND_VALUES.has(x));
+      return bad.length ? `页面上有未映射的关系分组名：${[...new Set(bad)].join('、')}` : null;
+    },
+  },
+  {
     name: '🔴 变位说明必须逐条渲染出来（今天改成读 inflection 表）',
     hit: (e, html) => {
       const t = visibleText(html);
-      const miss = e.inflNotes.filter((n) => !t.includes(n));
+      // 2026-12-03：原形行置顶后，说明行只印语法标签（原形已在原形行）。
+      // ⇒ 判据从「完整那句出现」放宽成「原形与标签两段都出现」；
+      //   没有原形行的词形仍要求完整说明原样出现。
+      const miss = e.inflNotes.filter((n) => {
+        if (t.includes(n)) return false;
+        // 拆分后说明行印的是纯标签（没有外层括号），所以判据只查两段文本都在。
+        const m = n.match(/^(.+?)（([\s\S]+)）$/);
+        return !(m && t.includes(m[1]) && t.includes(m[2]));
+      });
       return miss.length ? `${miss.length} 条变位说明没渲染，如「${miss[0]}」` : null;
     },
   },
@@ -165,17 +204,32 @@ const CHECKS: Check[] = [
       ? '有语法说明却写着「参见」' : null),
   },
   {
-    name: '🔴 补收的无释义词头必须渲染出「变形形」区块',
+    name: '🔴 补收的无释义词头必须渲染出「词形变化」区块',
     // 8,075 个补收词头（源头只有变形页、没有词头页）。不显示这块的话页面是全空的。
     hit: (e, html) => (e.forms.length > 0 && e.unifiedSenses.length === 0
-      && !html.includes('>变形形<')
-      ? `${e.forms.length} 个变形形一个都没渲染，页面是空的` : null),
+      && !html.includes('>词形变化<')
+      ? `${e.forms.length} 个词形变化一个都没渲染，页面是空的` : null),
   },
   {
-    name: '🔴 有义项的词条不许挂「变形形」区块（会挤掉释义）',
+    name: '🔴 有义项的词条不许挂完整「词形变化」列表（会挤掉释义）',
     // `acoparse` 有 58 个变位形，挂在正常词条页上会撑爆版面 —— 组件里有这个前置条件。
-    hit: (e, html) => (e.unifiedSenses.length > 0 && html.includes('>变形形<')
-      ? '有释义却还铺了变形形' : null),
+    // 2026-12-03：正常词条现在只挂**短变化**（标签是「变化形式」），完整列表仍只给
+    // 无义项词条（标签「词形变化」）⇒ 判据不变，但它现在守的是「完整列表」。
+    hit: (e, html) => (e.unifiedSenses.length > 0 && html.includes('>词形变化<')
+      ? '有释义却还铺了完整的词形变化列表' : null),
+  },
+  {
+    name: '🔴 短变化（复数/阴性形/比较级/过去分词）必须渲染到「变化形式」',
+    // 2026-12-03：这四类从词头徽标移走 —— 徽标删了、区块没渲染就是信息丢失。
+    hit: (e, html) => {
+      if (e.unifiedSenses.length === 0) return null;
+      const vals = [e.plural, e.feminine, e.comparative, e.pp].filter(Boolean) as string[];
+      if (vals.length === 0) return null;
+      if (!html.includes('>变化形式<')) return '有短变化却没有「变化形式」槽';
+      const t = visibleText(html);
+      const miss = vals.filter((v) => !t.includes(v));
+      return miss.length ? `${miss.length} 个短变化没渲染，如「${miss[0]}」` : null;
+    },
   },
   {
     name: '🔴 被修掉的伪原形不许出现在页面上',
@@ -199,8 +253,10 @@ const CHECKS: Check[] = [
     name: '🔴 非主读音必须全部渲染出来（展开态）',
     hit: (e, html) => {
       const t = visibleText(html);
-      const miss = (e.readings ?? []).filter((r) => !t.includes(r.ipa));
-      return miss.length ? `${miss.length} 条读音没渲染，如「${miss[0].ipa}」` : null;
+      const want = (e.readings ?? []).flatMap((g) => [g.phon, g.narrow])
+        .filter((x): x is string => !!x);
+      const miss = want.filter((ipa) => !t.includes(ipa));
+      return miss.length ? `${miss.length} 条读音没渲染，如「${miss[0]}」` : null;
     },
   },
   {
@@ -217,6 +273,16 @@ const CHECKS: Check[] = [
       for (const x of e.examples.filter((y) => !y.senseId).slice(0, 6)) want.push(x.text);
       const miss = want.filter((x) => x && !t.includes(x.slice(0, 24)));
       return miss.length ? `${miss.length} 条组件挑中的例句没渲染` : null;
+    },
+  },
+  {
+    // 2026-12-02（照 en）：es 库 `example.ref` 非空 31,589 条（62%），
+    // 视图原来一条都不印。闸是 expandAll 模式 ⇒ 每条例句的出处都该在页面上。
+    name: '🔴 例句有出处就必须渲染出来',
+    hit: (e, html) => {
+      const t = visibleText(html);
+      const miss = (e.examples ?? []).filter((x) => x.ref && !t.includes(x.ref.slice(0, 24)));
+      return miss.length ? `${miss.length} 条例句的出处没渲染，如「${miss[0].ref?.slice(0, 30)}」` : null;
     },
   },
   {
@@ -266,7 +332,7 @@ const CHECKS: Check[] = [
     //    第一版直接在全文里搜 `undefined` ⇒ 假红。**判据要排除我们没写的那部分文本**。
     hit: (_e, html) => {
       const stripped = html
-        .replace(/<div class="sense-src"[\s\S]*?<\/div>/g, '')   // EN/ES 原文锚点
+        .replace(/<div class="sense-src[^"]*"[\s\S]*?<\/div>/g, '')   // EN/ES 原文锚点（可能带 is-clamped）
         .replace(/<div class="ex-es"[\s\S]*?<\/div>/g, '')       // 例句原文
         .replace(/<div class="colloc-text"[\s\S]*?<\/div>/g, '');
       const t = visibleText(stripped);
@@ -300,6 +366,14 @@ const REL_TAG_KEYS = new Set(
 );
 const REL_TAG_VALUES = new Set([...REL_TAG_KEYS].map(esRelTagLabel).filter(Boolean));
 
+/** 关系**分组名**（近义词/反义词…）的全库 kind 值域。2026-12-02。 */
+const REL_KIND_KEYS = new Set(
+  (db.prepare('SELECT DISTINCT kind FROM sense_relation').all() as Array<{ kind: string }>)
+    .map((r) => r.kind),
+);
+const relKindZh = (k: string) => ES_RELATION_LABELS[k] ?? REL_LABELS[k];
+const REL_KIND_VALUES = new Set([...REL_KIND_KEYS].map(relKindZh).filter(Boolean));
+
 /** 高风险面：今天动过的三处各自的全集 + 一批常用词。 */
 function targets(limit: number): string[] {
   const q = (sql: string) => (db.prepare(sql).all() as Array<{ word: string }>).map((r) => r.word);
@@ -327,18 +401,23 @@ function targets(limit: number): string[] {
   //    原来这批的其余读法一条都到不了页面。
   const famF = q(`SELECT d.word FROM dict d JOIN pronunciation p ON p.word_id=d.id
      WHERE p.notation='phonemic' AND p.is_primary=0 GROUP BY d.id LIMIT 1200`);
+  // ⑦ 有逐义项及物性标签的词条（2026-12-04 新增必覆盖面，约 290 个词条）
+  const famG = q(`SELECT DISTINCT d.word FROM sense_tag t
+     JOIN sense s ON s.id=t.sense_id JOIN dict d ON d.id=s.word_id
+     WHERE t.kind='grammar' LIMIT 400`);
   // 🔴 **三族轮转交错，不是首尾相接。** 第一版按 ①②③ 顺序拼，而 ①② 就有 4,399 个 ——
   //    `--limit 3000` 和变异验证的 `slice(0,4000)` 都取不到 ③，
-  //    「补收词头的变形形区块」那条变异报「可试对象 0」。
+  //    「补收词头的词形变化区块」那条变异报「可试对象 0」。
   //    交错之后任何一个 `--limit` 都会同时覆盖三族。
   const must: string[] = [];
-  for (let i = 0; i < Math.max(famA.length, famB.length, famC.length, famD.length, famE.length, famF.length); i += 1) {
+  for (let i = 0; i < Math.max(famA.length, famB.length, famC.length, famD.length, famE.length, famF.length, famG.length); i += 1) {
     if (i < famA.length) must.push(famA[i]);
     if (i < famB.length) must.push(famB[i]);
     if (i < famC.length) must.push(famC[i]);
     if (i < famD.length) must.push(famD[i]);
     if (i < famE.length) must.push(famE[i]);
     if (i < famF.length) must.push(famF[i]);
+    if (i < famG.length) must.push(famG[i]);
   }
 
   const set = new Set<string>();
@@ -369,6 +448,9 @@ function run(words: string[], quiet = false): number {
   //   （为了不吞数据），所以「返回值 === 原值」就是未映射。
   const norellab = [...REL_TAG_KEYS].filter((t) => esRelTagLabel(t) === t);
   if (norellab.length) fails.set('🔴 关系标签值域里有键没有中文名（全库）', norellab);
+  // 2026-12-02：关系分组名（kind）同款全值域查漏。
+  const nokind = [...REL_KIND_KEYS].filter((k) => !relKindZh(k));
+  if (nokind.length) fails.set('🔴 关系分组名值域里有 kind 没有中文（全库）', nokind);
   for (const w of words) {
     if (!quiet && n > 0 && n % 2000 === 0) {
       console.log(`   [${n.toLocaleString()}/${words.length.toLocaleString()}] 已发现不符 ` +
@@ -435,6 +517,9 @@ function mutate(words: string[]): void {
     ['🔴 给关系塞一个没有中文名的标签键',
      (e) => { const r = (e as never as { relations?: Array<{ tags: string[] }> }).relations?.[0]; if (r) r.tags = ['zzz-nokey']; },
      (e) => ((e as never as { relations?: Array<{ tags: string[] }> }).relations?.length ?? 0) > 0],
+    ['🔴 给关系塞一个没有中文的分组名',
+     (e) => { const r = (e as never as { relations?: Array<{ kind: string }> }).relations?.[0]; if (r) r.kind = 'zzz-unknown'; },
+     (e) => ((e as never as { relations?: unknown[] }).relations?.length ?? 0) > 0],
     // ⚠️ 「录音地区映射不出来」这条**挪到 htmlCases**（2026-11-26）：真人录音总开关
     //    关着时页面不渲染录音行，改数据是空操作（可试对象 0）。开关开/关两种状态下
     //    用不同形状的变异，见下面 `htmlCases` 末尾那组。
@@ -445,14 +530,24 @@ function mutate(words: string[]): void {
      (e) => e.unifiedSenses.some((s) => !!s.title)],
     ['组件漏渲染整个释义区块', (h) => h.replace(/>释义</g, '>x<'),
      (e) => e.unifiedSenses.length > 0],
-    ['组件漏渲染变位说明', (h) => h.replace(/<ul class="infl-notes">[\s\S]*?<\/ul>/g, ''),
+    // 2026-12-03：说明块从 `<ul>` 改成 `<div class="infl-notes es-infl-notes">`。
+    ['组件漏渲染变位说明',
+     (h) => h.replace(/<div class="infl-notes es-infl-notes">[\s\S]*<\/div>/g, ''),
      (e) => e.inflNotes.length > 0],
     ['🔴 拼写变体被写成「变位形式」', (h) => h.replace(/>参见</g, '>变位形式<'),
      (e) => e.baseForms.length > 0 && e.inflNotes.length === 0],
     ['🔴 变位形式被写成「参见」', (h) => h.replace(/>变位形式</g, '>参见<'),
      (e) => e.inflNotes.length > 0],
-    ['🔴 补收词头的「变形形」区块没渲染', (h) => h.replace(/>变形形</g, '>x<'),
+    ['🔴 补收词头的「词形变化」区块没渲染', (h) => h.replace(/>词形变化</g, '>x<'),
      (e) => e.forms.length > 0 && e.unifiedSenses.length === 0],
+    ['🔴 义项级及物性徽标没渲染',
+     (h) => h.replace(/<span class="sense-chip gram">[^<]*<\/span>/g, ''),
+     (e) => e.unifiedSenses.some((s) => (s.grammar ?? []).length > 0)],
+    // 2026-12-03：短变化从词头徽标移走 —— 词形区块没渲染就是信息丢失。
+    ['🔴 短变化（复数等）的「变化形式」槽没渲染',
+     (h) => h.replace(/>变化形式</g, '>x<'),
+     (e) => e.unifiedSenses.length > 0
+       && [e.plural, e.feminine, e.comparative, e.pp].some(Boolean)],
     ['组件漏渲染音标', (h) => h.replace(/phonetic-value/g, 'x-value'),
      (e) => !!e.phonetic],
     // 2026-12-02：主音之外读音的展开块被整块漏掉 —— 闸必须红。
@@ -461,6 +556,8 @@ function mutate(words: string[]): void {
      (e) => (e.readings?.length ?? 0) > 0],
     ['组件漏渲染例句', (h) => h.replace(/<div class="ex-es"[^>]*>[\s\S]*?<\/div>/g, ''),
      (e) => e.examples.length > 0],
+    ['🔴 例句出处没渲染', (h) => h.replace(/<div class="ex-ref">[\s\S]*?<\/div>/g, ''),
+     (e) => (e.examples ?? []).some((y) => !!y.ref)],
     ['B31：组件漏渲染例句标签胶囊', (h) => h.replace(EX_CHIP, ''),
      (e) => e.examples.some((y) => !!y.tags)],
     ['B31：每条例句前都塞一个「搭配」', (h) => h.replace(/<div class="ex-es" lang="es">/g, '$&<span class="ex-chip">搭配</span>'),

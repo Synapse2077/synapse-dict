@@ -11,7 +11,8 @@ import { REL_TAG_LABELS } from './common.js';
 export const ES_REGION_LABELS: Record<string, string> = {
   'Costa Rica': '哥斯达黎加',   // ← 原 REGION_ZH 的空格拼写，录音表用的是这一版
   Spain: '西班牙', 'Canary-Islands': '加那利群岛', Andalusia: '安达卢西亚',
-  'Latin-America': '拉美', Mexico: '墨西哥', Chile: '智利', Colombia: '哥伦比亚',
+  // 2026-12-03（用户定）：地区名用全称，不再用「拉美」这种简称。
+  'Latin-America': '拉丁美洲', Mexico: '墨西哥', Chile: '智利', Colombia: '哥伦比亚',
   Peru: '秘鲁', Venezuela: '委内瑞拉', Cuba: '古巴', Bolivia: '玻利维亚',
   Ecuador: '厄瓜多尔', Guatemala: '危地马拉', Honduras: '洪都拉斯', Nicaragua: '尼加拉瓜',
   'Costa-Rica': '哥斯达黎加', Paraguay: '巴拉圭', Uruguay: '乌拉圭',
@@ -73,6 +74,20 @@ export const ES_REGION_LABELS: Record<string, string> = {
   'Aragón': '阿拉贡',
 };
 
+/**
+ * 方位标签（2026-12-03，与 en 同规则）。
+ *
+ * `Northern`/`Southern` 单独印时读者不知道是哪里（`Mexico`+`Northern` 原来印成
+ * 「墨西哥 北部」）。义项里**恰好只有一个具体地区**时，展示层（`App.tsx` 的
+ * `SenseChips`）把它拼成「墨西哥北部」并吸收掉那个地区徽标；地区不止一个时不猜，
+ * 保持「北部」。复合地区名（`Southern-Spain`→「西班牙南部」）不当前缀。
+ * ⚠️ es 的 `sense_tag.kind='region'` 130 个值里，非地点的只有这 9 个方位词。
+ */
+export const ES_COMPASS_TAGS: ReadonlySet<string> = new Set([
+  'Northern', 'Southern', 'Eastern', 'Western',
+  'Northeastern', 'Northwestern', 'Southeastern', 'Southwestern', 'Central',
+]);
+
 // 西语定冠词（按性别；共性 mf 两冠词）
 export const ES_ARTICLE: Record<string, string> = { m: 'el', f: 'la', mf: 'el/la', n: 'lo' };
 
@@ -125,6 +140,40 @@ export const ES_RELATION_TAG_LABELS: Record<string, string> = {
   'not Mexico': '墨西哥以外', 'used in El Salvador': '萨尔瓦多用',
   'used more in Venezuela than in Spain': '委内瑞拉比西班牙常用',
   'used throughout most Mexican regions': '墨西哥大部分地区用',
+};
+
+/**
+ * 关系组的显示顺序（2026-12-02，照 en 的 `enRelationRank`）。
+ *
+ * 🔴 原来 es 按**源头出现顺序**排：`prostitute` 的近义可能排在「派生」后面，
+ *    读者找近义/反义得先扫过几十个派生词。顺序只影响展示，不丢任何关系。
+ *    取值与 `REL_LABELS`（common）的键一致；没列的 kind 排最后。
+ */
+export const ES_RELATION_ORDER: Record<string, number> = {
+  synonym: 0, antonym: 1,
+  hypernym: 2, hyponym: 3,
+  meronym: 4, holonym: 5, coordinate: 6,
+  derived: 7, related: 8,
+};
+
+export function esRelationRank(kind: string): number {
+  return ES_RELATION_ORDER[kind] ?? 99;
+}
+
+/**
+ * 关系组名（2026-12-02，用户定：统一带「词」）。
+ *
+ * en 的义项与词汇关系都用「近义词 / 反义词 / 上位词…」，而 es 走共用
+ * `REL_LABELS` 时是「近义 / 反义 / 上位…」。用户要求两门统一为「近义词」，
+ * 且 es 的**词汇关系里每一类都加「词」**。
+ * ⚠️ 只覆盖 es 实际出现的 9 种 kind；未知 kind 由调用点回退 `REL_LABELS`/原串。
+ * `expression`/`proverb`（习语/谚语）不是「词」，不在这张表里。
+ */
+export const ES_RELATION_LABELS: Record<string, string> = {
+  synonym: '近义词', antonym: '反义词',
+  hypernym: '上位词', hyponym: '下位词',
+  holonym: '整体词', meronym: '部分词',
+  coordinate: '同类词', related: '相关词', derived: '派生词',
 };
 
 /**

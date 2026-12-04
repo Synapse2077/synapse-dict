@@ -138,6 +138,8 @@ export type SpanishUnifiedSense = {
   regions: string[];
   registers: string[];
   numbers: string[];
+  /** 逐义项语法标签（2026-12-04）：目前只有 `transitive` / `intransitive`。 */
+  grammar: string[];
 };
 
 // 工具合成发音（Piper），方针④三级兜底「真人 > 工具生成 > 浏览器 TTS」的**中间那级**。
@@ -180,11 +182,13 @@ export type SpanishBase = {
   senses: SpanishSense[];
 };
 
-/** 读音表里的一条音位记录（2026-12-02 起整表带到展示层）。 */
+/** 一组读音：同一读音的音位（`/…/`）与窄式（`[…]`）。2026-12-02 起按组带到展示层。 */
 export type SpanishReading = {
-  ipa: string;
+  /** 音位记法（已规范化）。只有窄式时为空。 */
+  phon: string | null;
+  /** 窄式记法（保留原始 ð/β/ɣ、音节点等细节）。只有音位时为空。 */
+  narrow: string | null;
   region: string | null;   // es-ES / es-419 / null（源头没标地区）
-  primary: boolean;        // 源头的主读音标记（不代表它是「唯一正确」的）
 };
 
 export type SpanishEntry = {
@@ -216,9 +220,20 @@ export type SpanishEntry = {
   blank: boolean;
   phonetic: string | null;       // España 半岛标准音（distinción，含 θ）
   phoneticLatam: string | null;  // América 拉美音（seseo，θ→s 规则派生；与半岛同则为 null）
-  /** 读音表里**其余**的音位（`notation='phonemic'`，已排除上面两条主音、按音标去重）。
-   *  2026-12-02：这一层原来只取 `is_primary=1`，全库 26,918 条非主读音到不了页面
-   *  （`YouTube` 15 种读法只显示 1 种）。展示层用「更多读音」展开，不默认铺开。 */
+  /** 主音在源头标的地区（`es-ES` / `es-419` / null）；单音时用来给胶囊贴地区标签。 */
+  phoneticRegion: string | null;
+  /**
+   * 源头是否有**拉美音位行**（2026-12-03）。
+   *
+   * `phoneticLatam` 为 null 有两种情况：①源头没有 `es-419` 行（全库 16 个「只有
+   * 半岛」的词）；②有 `es-419` 但与半岛归一化后相同，按约定不另示。两者对
+   * 播放器意义不同：①只有半岛音源可退，②应继续用拉美本地音频（读音相同）。
+   */
+  phoneticHasLatam: boolean;
+  /** 主音对应的窄式（同一组读音的 `[...]`）；没有就 null。2026-12-02。 */
+  phoneticNarrow: string | null;
+  phoneticLatamNarrow: string | null;
+  /** 其余读音**按组**（音位 + 窄式配对）。主音组不在这里。 */
   readings: SpanishReading[];
   pos: string | null;
   isLemma: boolean;
@@ -244,6 +259,11 @@ export type SpanishEntry = {
   baseForms: string[];         // 变位形式 → 原形词（来自 exchange "0:原形"）
   bases: SpanishBase[];        // 原形词连同其词义（服务端解析，供内联展示）
   inflNotes: string[];         // 该词形的语法说明（来自 inflection 表，可多行）
+  /**
+   * 语法说明的结构化版本（2026-12-03）：每条拆成原形 + 标签。
+   * 展示层把原形渲染成**可点击链接**——读者从变位形说明里也能跳回原形。
+   */
+  inflItems: Array<{ base: string | null; label: string }>;
   // 反查：以本词为原形的变形形。2026-08-20 加，`inflection.base_id` 建成之后才可能。
   // 主要给 8,075 个**补收的词头**用 —— 源头只有变形页、没有词头页，
   // 我们按证据补了词头但**没有释义**（模型盲推这批生僻词错误率 24–25%，宁可留空白）。
@@ -292,6 +312,17 @@ function seseoLatam(spainIpa: string | null): string | null {
 // 例：/ˈmut͡ʃo/→/ˈmutʃo/、/ˈɡɾaθjas/ [ˈɡɾa.θjas]→/ˈɡɾaθjas/、/ˈw̝eb/→/ˈweb/。
 // ⭐ ̝(U+031D) 是 kaikki 对西语 /w/ 的约定（hu- 词与字母 w 外来词都写 w̝，库内 1,092 条忠实照存），
 //   但对划词用户是噪声 → 只在这层剥，DB 保持与 kaikki 逐字一致。别去库里剥（2026-07-31 试过，踩坑）。
+/**
+ * 变位标签的展示分隔符（2026-12-03，用户定）。
+ *
+ * 库里 `inflection.label_zh` 用「·」连接多个身份（「陈述式·现在时·第一人称·单数」，
+ * 全库 1,013,283 条），而 en 的复合标签印成「复数、第三人称单数现在时」。
+ * ⇒ 展示层统一成「、」，不改数据（es 已封版）。
+ */
+function inflLabelZh(s: string): string {
+  return s.replace(/·/g, '、');
+}
+
 function normalizeSpanishIpa(ipa: string | null): string | null {
   if (!ipa) return ipa;
   let s = ipa.trim();
@@ -407,6 +438,10 @@ function mapEntry(row: EsRow): SpanishEntry {
     blank: false,   // getEntry 拿到 db 后覆盖
     phonetic,
     phoneticLatam: seseoLatam(phonetic),               // América seseo（θ→s 派生）
+    phoneticRegion: null,                             // 另表，由 getEntry 填
+    phoneticHasLatam: false,                          // 另表，由 getEntry 填
+    phoneticNarrow: null,                             // 另表，由 getEntry 填
+    phoneticLatamNarrow: null,                        // 同上
     readings: [],                                     // 另表，由 getEntry 填
     pos: row.pos,
     isLemma: row.is_lemma === 1,
@@ -440,6 +475,7 @@ function mapEntry(row: EsRow): SpanishEntry {
     baseForms: parseBaseForms(row.exchange),
     bases: [],
     inflNotes: [],                    // 另表 `inflection`，由 getEntry 填
+    inflItems: [],                    // 同上（结构化：原形 + 标签）
     forms: [],                        // 另表 `inflection` 反查，由 getEntry 填
     homographs: [],                   // 另表，由 getEntry 填
     flag: row.flag,
@@ -674,9 +710,9 @@ export class SpanishDictService {
     //     用户看到的是整串当西语、中文为空，而且**切分发生在每次渲染时，不留痕迹**
     //   · 🔴 越南语用拉丁字母，找不到「第一个汉字」⇒ 这一列不改就做不了多语言
     this.pronQuery = this.db.prepare(`
-      SELECT ipa, region, is_primary FROM pronunciation
-      WHERE word_id = ? AND notation = 'phonemic'
-      ORDER BY is_primary DESC, id
+      SELECT ipa, notation, region, is_primary FROM pronunciation
+      WHERE word_id = ?
+      ORDER BY id
     `);
 
     // 🔴 2026-08-21 加 hidden 过滤，与 sense_relation 同批：
@@ -989,6 +1025,7 @@ export class SpanishDictService {
         es: a.es[0] ?? null,
         topics: t.topic || [], regions: t.region || [],
         registers: t.register || [], numbers: t.number || [],
+        grammar: t.grammar || [],
       });
     }
     return out;
@@ -1009,12 +1046,22 @@ export class SpanishDictService {
       seq: number; base: string; base_id: number | null;
       label_zh: string; kind: string | null; base_word: string | null;
     }>;
-    entry.inflNotes = infl.map((r) => (r.base ? `${r.base} 的 ${r.label_zh}` : r.label_zh));
+    // 2026-12-03（用户定）：与 en 的「词形（标签）」同形 —— `piar（陈述式、…）`，
+    // 不再用「piar 的 …」。
+    entry.inflNotes = infl.map((r) =>
+      (r.base ? `${r.base}（${inflLabelZh(r.label_zh)}）` : inflLabelZh(r.label_zh)));
+    // 结构化版本：原形单独留出来，展示层把它渲染成可点击链接
+    //（两行都显示原形 —— 用户 2026-12-03 定：「两个 pair 都可点击跳转」）。
+    entry.inflItems = infl.map((r) => ({
+      base: r.base || null,
+      label: inflLabelZh(r.label_zh),
+    }));
 
     // 反查变形形。**只在本词没有义项时查** —— 有释义的词条页信息已经够多，
     // 再挂一串变位形只会挤掉真正要看的东西；而补收的词头正好没有义项。
     if (row.definition === null && row.translation === null) {
-      entry.forms = this.formsQuery.all(row.id) as { word: string; label: string }[];
+      entry.forms = (this.formsQuery.all(row.id) as { word: string; label: string }[])
+        .map((f) => ({ word: f.word, label: inflLabelZh(f.label) }));
     }
 
     // 解析每个原形的词义（单层，供变位页内联展示各原形分别是什么意思）。
@@ -1048,28 +1095,51 @@ export class SpanishDictService {
       kind: r.kind,
     }));
     // 读音：源头给了半岛/拉美两条就各用各的；只有一条通用形就两边都显示它。
-    // 🔴 2026-12-02：查询取消 `is_primary=1` —— 主音仍按同一判据挑（半岛/拉美/通用），
-    //    但**其余音位也带上来**（`entry.readings`），否则 `YouTube` 的 15 种读法
-    //    只有第一条能到读者眼前。展示层默认仍只铺主音，其余放「更多读音」。
+    // 🔴 2026-12-02：查询取消 `is_primary=1` 与 `notation` 过滤 —— 主音仍按同一判据挑
+    //    （半岛/拉美/通用，且只从 `phonemic` 里挑），其余读音**按组**带上来。
+    //    配对按源头顺序：99.7% 的相邻两行是「音位↔窄式」；落单的单独成组。
+    // ⚠️ 排序必须用源头 `id`：按 `is_primary DESC` 会把所有主音排到前面，
+    //    音位/窄式不再相邻 ⇒ 配对错位（`corazón` 的拉美音位配上了西班牙的窄式）。
     const pr = this.pronQuery.all(row.id) as Array<{
-      ipa: string; region: string | null; is_primary: number }>;
+      ipa: string; notation: string; region: string | null; is_primary: number }>;
     if (pr.length) {
-      const es = pr.find((p) => p.region === 'es-ES');
-      const la = pr.find((p) => p.region === 'es-419');
-      const gen = pr.find((p) => p.region === null);
-      entry.phonetic = normalizeSpanishIpa((es || gen || pr[0]).ipa);
-      // 拉美音与半岛音相同时不另示（沿用既有约定，避免重复显示同一串）
-      const l = la ? normalizeSpanishIpa(la.ipa) : null;
-      entry.phoneticLatam = l && l !== entry.phonetic ? l : null;
-      // 其余音位：排除主音、按规范化后的音标去重（同一读音多行不重复印）。
-      const used = new Set([entry.phonetic, entry.phoneticLatam].filter(Boolean) as string[]);
-      const seen = new Set<string>();
-      entry.readings = [];
+      // 先按源头顺序配对（主音也在里面，用于找到它对应的窄式）。
+      const groups: Array<{ phon?: (typeof pr)[number]; narrow?: (typeof pr)[number] }> = [];
       for (const p of pr) {
-        const ipa = normalizeSpanishIpa(p.ipa);
-        if (!ipa || used.has(ipa) || seen.has(ipa)) continue;
-        seen.add(ipa);
-        entry.readings.push({ ipa, region: p.region, primary: p.is_primary === 1 });
+        if (p.notation === 'phonemic') groups.push({ phon: p });
+        else {
+          const last = groups[groups.length - 1];
+          if (last && !last.narrow) last.narrow = p;
+          else groups.push({ narrow: p });          // 窄式先出现/连续两条 ⇒ 落单
+        }
+      }
+      const phon = pr.filter((p) => p.notation === 'phonemic');
+      const esP = phon.find((p) => p.region === 'es-ES');
+      const laP = phon.find((p) => p.region === 'es-419');
+      const genP = phon.find((p) => p.region === null);
+      const main = esP || genP || phon[0] || pr[0];
+      entry.phonetic = normalizeSpanishIpa(main.ipa);
+      entry.phoneticRegion = main.region ?? null;
+      entry.phoneticHasLatam = !!laP;
+      // 拉美音与半岛音相同时不另示（沿用既有约定，避免重复显示同一串）
+      const l = laP ? normalizeSpanishIpa(laP.ipa) : null;
+      entry.phoneticLatam = l && l !== entry.phonetic ? l : null;
+      const groupOf = (p: (typeof pr)[number] | undefined) =>
+        p ? groups.find((g) => g.phon === p || g.narrow === p) : undefined;
+      const mainGroup = groupOf(main);
+      const laGroup = groupOf(laP);
+      const narrowOf = (g?: { narrow?: (typeof pr)[number] }) => g?.narrow?.ipa.trim() ?? null;
+      entry.phoneticNarrow = narrowOf(mainGroup);
+      entry.phoneticLatamNarrow = entry.phoneticLatam ? narrowOf(laGroup) : null;
+      // 其余组：主音组不重复（它的窄式已在 `phoneticNarrow` 里）。
+      const used = new Set([mainGroup, laGroup].filter(Boolean) as object[]);
+      entry.readings = [];
+      for (const g of groups) {
+        if (used.has(g)) continue;
+        const p = g.phon ? normalizeSpanishIpa(g.phon.ipa) : null;
+        const n = g.narrow ? g.narrow.ipa.trim() : null;
+        if (!p && !n) continue;
+        entry.readings.push({ phon: p, narrow: n, region: (g.phon ?? g.narrow)?.region ?? null });
       }
     }
 

@@ -35,6 +35,7 @@
   --de-soft: rgba(190, 18, 60, 0.12);
   --topic: #0f7a5f;       /* 学科标签 绿 —— 必须避开阳性的 --accent 蓝 */
   --tag-grammar: #c26b8e;  /* 语法（可数/不可数/及物）淡玫红 —— 青与绿太近；深玫红又太浓 */
+  --tag-conj: #0e7490;     /* 动词变位类（第一/二/三变位）青 —— 避开性别蓝、学科绿 */
   --tag-register: #b45309; /* 语域（正式/俚语/冒犯…）琥珀 */
   --tag-region: #2f6df6;   /* 地区（美/英/澳）蓝 */
   --tag-usage: #7c3aed;    /* 用法（常用于…）紫 */
@@ -55,6 +56,7 @@
   --accent: #4c9bff;
   --accent-soft: rgba(76, 155, 255, 0.14);
   --tag-grammar: #e3a8c4;
+  --tag-conj: #5eead4;
   --tag-register: #f0a04b;
   --tag-region: #6aa8ff;
   --tag-usage: #a78bfa;
@@ -697,11 +699,32 @@ button.brand:focus-visible {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: baseline;
+  /* 2026-12-02：与 en 一致（组内记法之间 8px，不额外加分隔点）。 */
   gap: 2px 8px;
   padding: 7.5px 16px;
   border: 1px solid var(--border);
   border-radius: 999px;
   background: var(--surface-soft);
+}
+/* 2026-12-02：一颗胶囊里的「音标 · 音标」作为整体，内部不换行。
+   否则 `.phonetic-more-row` 的 `wrap` 会把分隔点挤到单独一行，
+   读者看到的是「点离两边很远」。整颗胶囊仍可在外层换行。 */
+.phonetic-more-values {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  /* 点由 `::after` 自带左右 13px（与主行「gap 8 + margin 5」同宽），
+     所以组内不再额外留 gap —— 否则点后会变成 13 + 8。 */
+  gap: 2px 0;
+}
+/* 2026-12-02：分隔点用 `::after` 跟在前一个音标后面，**不占独立 flex item** ——
+   独立元素在换行时会被挤到单独一行（用户看到「点离两边很远」）；`::after`
+   属于词盒内部，换行时留在上一行末尾，不会跑到行首。最后一个不加点。
+   左右各 5px，与主行（`phonetic-value` 内部的 `.phonetic-sep`）完全一致。 */
+.phonetic-more-values .phonetic-value:not(:last-child)::after {
+  content: '·';
+  margin: 0 5px;
+  color: var(--text-tertiary);
 }
 /* 框里的音标与上方按钮里的**同一档字号**（都是音标数据，不该更小）。 */
 .phonetic-more-row .phonetic-value {
@@ -718,12 +741,25 @@ button.brand:focus-visible {
 /* 一个地区按钮里几条记法之间的分隔点（不是可点元素，别做成按钮）。 */
 .phonetic-sep {
   color: var(--text-tertiary);
+  /* 2026-12-02（用户定）：与 en 完全一致 —— 点两侧 5px，叠加按钮的 8px gap。
+     es 的主行「音位 · 窄式」和 en 的「地区多种记法」用同一套间距。 */
   margin: 0 5px;
   font-size: 11px;
 }
 
 .entry-meta-row.entry-badges {
   margin-bottom: 26px;
+}
+/* 2026-12-04（用户定）：**词头徽标与 en 的义项徽标统一** ——
+   11.5px / 2px 9px / 字重 500，透明底 + 彩色字 + 灰边，不再是实心大胶囊。
+   颜色轴保留（CEFR 绿、性别蓝/粉、变位灰、及物/代动词灰）。
+   ⚠️ 影响 es/it/fr/pt/de 五门的词头徽标区；义项标签走 `.sense-chip` / `.sense-chips`。 */
+.entry-badges span.badge {
+  font-size: 11.5px;
+  padding: 2px 9px;
+  font-weight: 500;
+  background: transparent;
+  border: 1px solid var(--border);
 }
 
 .phonetic-btn {
@@ -774,12 +810,10 @@ button.brand:focus-visible {
   opacity: 0.4;
 }
 
-/* 有成品合成音（Piper 文件）时的标记。只做**正向**加重，不去调淡默认态——
-   `.phonetic-speaker` 是全站共用的（英语词条、真人录音行都在用它），
-   把基础样式改淡会波及其他语种，而那些语种根本还没有合成音这一级。 */
-.phonetic-btn.has-tts {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
-}
+/* 2026-12-02（用户定）：**音标胶囊不再用边框区分「有没有成品合成音」。**
+   原来 `.has-tts` 给有 Piper 文件的那颗加 accent 色边框，es 的「西 / 拉美」
+   因此一灰一蓝——用户：「都是音标，格式要保持一致」。
+   合成音的有无仍在按钮的 title 里（合成音（工具生成）／合成音（浏览器））。 */
 
 .phonetic-speaker {
   color: var(--accent);
@@ -854,7 +888,14 @@ button.brand:focus-visible {
    压缩时在词中间断行 —— 实测 `was` 断成 `wa` / `s`。
    ⇒ 单元不参与压缩，排不下就整体换到下一行。
    最长单元实测 ≈800px，内容列 ~1280px，不会溢出。 */
-.exchange-item { flex: 0 0 auto; }
+.exchange-item { flex: 0 0 auto; gap: 0; }
+/* 全角「（」13px 字号下，advance 宽 13px、墨迹左缘在 9px 处 —— 左侧自带 9px 空白。
+   gap 归零后用负边距收一点；当前试 -1px（墨迹空隙约 8px）。
+   只作用于 `.exchange-item`（en 词形）；es 的原形行用 `.rel-item`，不受影响。 */
+.exchange-item .exchange-label { margin-left: -1px; }
+/* 2026-12-03（用户定）：词形与括号标签是**一组**。原来 gap 8px，加上全角「（」
+   字形左侧自带的空白，`pies　（复数…）` 看上去分成两段。2px 仍嫌远 ⇒ 收到 0，
+   视觉空隙只剩全角括号自己的左半格；`.de-form-cell` / `.de-infl` 用同一组规则，不动。 */
 
 /* 角色：词形旁的语法标签（复数/属格/指小词…）。 */
 .exchange-label,
@@ -967,12 +1008,12 @@ button.brand:focus-visible {
      · 没有词源：什么都不画。
    竖线只保留 12px，不延伸到最后一组义项；词源正文与义项整体右移 18px 给符号让位。
    符号画在标题自己的 `::before/::after` 上，跟着标题那一行居中，不用猜 wrapper 的高度。 */
-.en-senses .etym-group-labeled { padding-left: 14px; }
-.en-senses .etym-group-labeled .etym-label,
-.en-senses .etym-group-labeled .etym-title { position: relative; }
+:is(.en-senses, .es-senses) .etym-group-labeled { padding-left: 14px; }
+:is(.en-senses, .es-senses) .etym-group-labeled .etym-label,
+:is(.en-senses, .es-senses) .etym-group-labeled .etym-title { position: relative; }
 /* 横臂：从左边距（x=0）伸到标题前 */
-.en-senses .etym-group-labeled .etym-label::before,
-.en-senses .etym-group-labeled .etym-title::before {
+:is(.en-senses, .es-senses) .etym-group-labeled .etym-label::before,
+:is(.en-senses, .es-senses) .etym-group-labeled .etym-title::before {
   content: '';
   position: absolute;
   left: -14px;
@@ -982,8 +1023,8 @@ button.brand:focus-visible {
   background: var(--text-secondary);
 }
 /* ├：竖线在横臂上下各 14px（只保留一部分，不贯穿义项） */
-.en-senses .etym-group-mid .etym-label::after,
-.en-senses .etym-group-mid .etym-title::after {
+:is(.en-senses, .es-senses) .etym-group-mid .etym-label::after,
+:is(.en-senses, .es-senses) .etym-group-mid .etym-title::after {
   content: '';
   position: absolute;
   left: -14px;
@@ -993,8 +1034,8 @@ button.brand:focus-visible {
   background: var(--text-secondary);
 }
 /* └：竖线在横臂上方 16px，不再向下 */
-.en-senses .etym-group-end .etym-label::after,
-.en-senses .etym-group-end .etym-title::after {
+:is(.en-senses, .es-senses) .etym-group-end .etym-label::after,
+:is(.en-senses, .es-senses) .etym-group-end .etym-title::after {
   content: '';
   position: absolute;
   left: -14px;
@@ -1004,10 +1045,10 @@ button.brand:focus-visible {
   background: var(--text-secondary);
 }
 /* 多词源的分支间距；横虚线由分支符取代，去掉。 */
-.en-multi-etym .etym-group + .etym-group {
+:is(.en-multi-etym, .es-multi-etym) .etym-group + .etym-group {
   margin-top: 30px;
 }
-.en-multi-etym .etym-group .etym-label {
+:is(.en-multi-etym, .es-multi-etym) .etym-group .etym-label {
   margin-top: 0;
   padding-top: 0;
   border-top: 0;
@@ -1073,6 +1114,20 @@ button.brand:focus-visible {
   font-size: 12px;
   font-weight: 500;
   color: var(--text-tertiary);
+}
+/* 2026-12-04（用户定）：未标注词源用**圈起来的 #**，与圈号 ① 视觉同构。 */
+.etym-hash {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.15em;
+  height: 1.15em;
+  padding: 0 0.06em;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  font-size: 0.8em;
+  line-height: 1;
+  vertical-align: 0.06em;
 }
 .etym-more-body {
   /* 2026-12-01：展开的全文承接默认段、同一文本流，不再另起一段。 */
@@ -1180,6 +1235,23 @@ button.brand:focus-visible {
   margin-top: 3px;
 }
 
+/* 2026-12-02（用户定，en/es 共用）：长义项解释默认 3 行 + 展开全文。
+   用于中文副行（`.sense-detail`）与源语言定义（`.sense-src` 的 EN/ES）。
+   🔴 只是**视觉**截断，DOM 里全文仍在（复制整页/契约闸都能拿到）。 */
+.is-clamped {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.clamp-toggle {
+  display: block;
+  margin-top: 2px;
+}
+/* 「仅显示释义」下源语言定义整块被藏，它的展开按钮也一起藏；
+   中文副行（`.sense-detail`）的按钮保留。 */
+.es-minimal .es-senses .clamp-toggle-src { display: none; }
+
 /* 2026-12-02（用户定，只动 en）：旧词典层（ECDICT `legacy_gloss`）的中文。
    读者是中文读者，这块是页面上唯一的中国话，不能继续当 13.5px 次级灰的附注。
    `-main`：没有结构化义项、它就是主释义（208,526 条），按主文本 16px；
@@ -1268,12 +1340,17 @@ button.brand:focus-visible {
 .sense-chips .badge {
   margin-left: 6px;
   vertical-align: middle;
+  /* 2026-12-02（用户定）：义项标签尺寸与 es 的 `.sense-chip` 取中间值 ——
+     en 原 12px / 3px 10px，es 原 11px / 1px 8px。只限定义项标签容器，
+     不动 `.badge` 基础样式（词头 CEFR/性别/复数那些大徽标）。 */
+  font-size: 11.5px;
+  padding: 2px 9px;
 }
 
 .sense-chip {
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 600;
-  padding: 1px 8px;
+  padding: 2px 9px;
   border-radius: 999px;
   border: 1px solid var(--border);
   background: var(--surface-soft);
@@ -1304,16 +1381,15 @@ button.brand:focus-visible {
 }
 
 .sense-chip.reg {
-  background: color-mix(in srgb, var(--star) 16%, transparent);
-  color: var(--star);
-  border-color: transparent;
+  /* 2026-12-04（用户定）：地区徽标与 en 统一用蓝（`--tag-region`）。
+     原来用 `--star` 橙黄（阿根廷/玻利维亚/智利…那一排），en 的地区是蓝的。 */
+  color: var(--tag-region);
 }
 
-.sense-chip.lex,
-.sense-chip.num {
-  background: var(--surface-soft);
-  color: var(--text-secondary);
-}
+/* 2026-12-04（用户定）：语域与数分别对到 en 的 register / grammar 色轴 ——
+   原来两门都是灰字，和 en 的「一排彩色字」不一致。 */
+.sense-chip.lex { color: var(--tag-register); }
+.sense-chip.num { color: var(--tag-grammar); }
 
 /* 学科标签（解剖学 / 医学 / 扑克 …）。2026-08-07 新义项层才有 ——
    此前 `meta` 里的 `top` 一直没被展示层读过。
@@ -1336,10 +1412,11 @@ button.brand:focus-visible {
       同一条义项上「及物」和「口语」经常并排，两个都灰实心会糊成一条；
       与学科 chip（`.top`，绿描边）靠色相分开 —— 沿用 2026-08-12 定下的
       「实心/描边 + 色相，两条轴都要不同」那条规矩。 */
+/* 2026-12-04（用户定）：语法标签与 en 的 grammar 统一用淡玫红。 */
 .sense-chip.gram {
   background: transparent;
-  color: var(--text-secondary);
-  border-color: var(--border-strong);
+  color: var(--tag-grammar);
+  border-color: var(--border);
   font-weight: 500;
 }
 
@@ -1351,9 +1428,19 @@ button.brand:focus-visible {
       但**日语没有性**，`.g-*` 在日语页面上不可能出现 ⇒ 这里安全。
       🔴 真要给别的语种开这个桶，得先换色，别照抄。 */
 .sense-chip.use {
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  color: var(--accent);
-  border-color: transparent;
+  /* 2026-12-04（用户定）：用法/修辞标签与 en 统一用紫（`--tag-usage`）。 */
+  color: var(--tag-usage);
+}
+
+/* 2026-12-04（用户定）：**义项徽标与 en 统一** —— 透明底 + 彩色字 + 灰边、字重 500。
+   原来性别（`.g-*`）、地区（`.reg`）、语域/数（`.lex/.num`）、用法（`.use`）是
+   实心浅底，en 那边是「一排灰框彩色字」，两门观感不一致。
+   ⚠️ 放在这些子类规则**之后**：同优先级靠顺序覆盖 background / border / 字重，
+      颜色（color）仍由各子类保留。 */
+.sense-chips .sense-chip {
+  font-weight: 500;
+  background: transparent;
+  border-color: var(--border);
 }
 
 /* ---- Inflection → lemma notes ---- */
@@ -1364,6 +1451,19 @@ button.brand:focus-visible {
   font-size: 14px;
   line-height: 1.8;
 }
+
+/* 2026-12-03（用户报）：es 的变位说明原来用 `<ul>`，浏览器默认圆点漏在
+   「变位形式」下面。改成 div 后去掉为列表预留的缩进；it/fr/pt/de 仍是 ul。 */
+/* 2026-12-03（用户报）：说明行继承 `.infl-notes` 的 14px，而上面原形行在
+   `.form-row-body` 里是 13px —— 两行 `piar` 差一号。统一到 13px。 */
+.es-infl-notes { padding-left: 0; list-style: none; font-size: 13px; }
+/* 词形变化列表：去掉 `.infl-notes` 为说明句准备的 14px 下边距和 1.8 行高。 */
+.es-form-list { margin: 0; line-height: 1.7; }
+/* 2026-12-03：原形是词形层的根 —— 置顶、单独一行；
+   **词形本身不加粗**，加重的是括号里的「原形」二字（用户定）。
+   语法说明跟在它下面，作为次级注脚。 */
+.es-base-form + .es-infl-notes { margin-top: 8px; }
+.es-base-tag { font-weight: 700; }
 
 /* ---- Base forms with inline meaning (on inflection pages) ---- */
 .base-list {
@@ -1440,16 +1540,20 @@ button.brand:focus-visible {
       变得可点就换个样子（用户 2026-09-11：「字体样式应该要统一」）。
    ⚠️ `.rel-link` 那条规则不能直接套：它带自己的字号与颜色，套上去搭配行的
       短语会比旁边的中文还小一号。 */
+/* 2026-12-03（用户定 A）：与 en 的 `.colloc-jumpable` 对齐 —— 默认不画下划线，
+   hover 才变蓝 + 下划线。原来 es/it/fr/pt/de 的搭配文字自带一条灰色虚线，
+   与 en 的干净样式不一致。 */
 .colloc-link {
   color: inherit;
-  text-decoration: underline dotted var(--text-tertiary);
-  text-underline-offset: 3px;
+  text-decoration: none;
   cursor: pointer;
 }
 
 .colloc-link:hover {
   color: var(--accent);
-  text-decoration-color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-decoration-skip-ink: none;
 }
 
 /* 2026-12-01（用户选 A）：搭配文字本身就是跳转入口 —— 默认与正文同样式，
@@ -1459,7 +1563,11 @@ button.brand:focus-visible {
   background: none;
   padding: 0;
   color: inherit;
-  font: inherit;
+  /* 2026-12-03：原来写 `font: inherit`，把 `.colloc-text` 的 15px/600 一起盖掉，
+     继承成 body 的 16px/400 —— en 的搭配因此比 es 细一号。只重置字体族，
+     字号/字重留给 `.colloc-text`。 */
+  font-family: inherit;
+  line-height: inherit;
   text-align: left;
   cursor: pointer;
 }
@@ -1486,8 +1594,8 @@ button.brand:focus-visible {
    换到下一行。实测 `country` 的谚语：英文 618px + 间距 12 + 中文 336px = 966px，
    内容列 920px，差 46px ⇒ 中文被整个甩到下一行。
    改成 block 后中文紧跟在英文行尾，排不下就自然折行（前半句留在这行、后半句接下一行）。
-   ⚠️ 只作用于 en（`.colloc-flow` 由组件按 `lang === 'en'` 加）；
-      其余五门保持整块换行，不跟着改。
+   ⚠️ 2026-12-03：es 也走文本流（用户定「es 的文字样式和 en 一致」）；
+      `.colloc-flow` 由组件按 `lang === 'en' || lang === 'es'` 加，其余门不变。
    ⚠️ flex 的 `gap: 12px` 没有了，用 `margin-left` 补中文前的间距；
       中文折行后的续行是左对齐，不会再缩进 12px。 */
 .colloc-flow .colloc-item { display: block; }
@@ -1680,9 +1788,15 @@ button.brand:focus-visible {
 
 .badge.conj {
   background: var(--surface-soft);
-  color: var(--text-secondary);
+  color: var(--tag-conj);
   border: 1px solid var(--border);
 }
+/* 2026-12-04（用户定）：词条级徽标也赋语义色 ——
+   变位类青、及物性玫红（与义项级 grammar 同轴）、代动词紫。 */
+.badge.tag.trans { color: var(--tag-grammar); }
+.badge.tag.refl { color: var(--tag-usage); }
+/* 2026-12-04（用户定）：词干变化从变位类里拆回来 —— 两者同属动词形态轴，同用青色。 */
+.badge.stem { color: var(--tag-conj); }
 .badge.plural {
   background: var(--surface-soft);
   color: var(--text-secondary);
@@ -1912,6 +2026,17 @@ button.brand:focus-visible {
   line-height: 1.5;
 }
 
+/* 2026-12-02（用户定，es 同款）：义项里「原文定义 → 关系」的空隙同 en 收紧。
+   es 的关系容器是 `.rel-groups`（上边距 + 组间 gap 6px），组内行高 1.6；
+   只作用于释义板块内的义项列表，词条级「词汇关系」保持原值。 */
+.es-senses .sense-list .rel-groups {
+  margin-top: 2px;
+  gap: 2px;
+}
+.es-senses .sense-list .rel-group {
+  line-height: 1.5;
+}
+
 /* 2026-12-02（用户定，只动 en，义项级与词条级共用）：
    关系词换行后要**对齐第一个关系词**（标签列宽由内容决定，标签 `派生与词组` 比
    `近义词` 宽，写死 padding 会对不齐）⇒ 两列 grid：标签 / 目标。
@@ -1932,9 +2057,28 @@ button.brand:focus-visible {
 /* 最后一词后面不加点；按钮不是 `span`，`:last-of-type` 只挑最后一个 `.rel-item`。 */
 .en-rel-targets .rel-item:last-of-type::after { content: none; }
 
+/* 2026-12-02（照 en，es 同款）：关系词换行后对齐第一个词（标签列宽由内容决定），
+   分隔点从 `::before` 改 `::after`，换行时不会单独跑到行首。
+   es 的关系行由 `RelationRow` 渲染（义项级与词条级共用），结构是两列 grid。 */
+.es-rel-row {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+}
+.es-rel-row > .es-rel-targets { display: block; }
+.es-rel-targets .rel-item + .rel-item::before { content: none; }
+.es-rel-targets .rel-item::after {
+  content: '·';
+  margin-left: 4px;
+  color: var(--text-tertiary);
+}
+.es-rel-targets .rel-item:last-of-type::after { content: none; }
+
 /* 2026-12-02（用户定）：**词条级**（词汇关系）标签到内容的距离与「词形」板块对齐 ——
    义项里 6px 用户判定刚好，词条级单独放到 10px。 */
 .en-entry-relations .rel-kind { margin-right: 10px; }
+/* es 同款（2026-12-02）。 */
+.es-entry-relations .rel-kind { margin-right: 10px; }
 
 .sense-example .ex-es,
 .sense-example .ex-it,
@@ -2194,6 +2338,13 @@ button.brand:focus-visible {
 }
 .form-row-body .exchange-list { gap: 8px 20px; }
 .form-row-body .rel-item { margin-right: 0; }
+/* 2026-12-03（用户定）：en 的「所属词条」可能有多个（1,659 个词形有 2 个、
+   68 个有 3 个以上）。每个独占一行，长词不会用「·」挤成一团。 */
+.en-form-bases { display: flex; flex-direction: column; gap: 2px; }
+/* 2026-12-03（用户定）：es 的原形行也是「词形 +（标签）」，与 en 的
+   `.exchange-item` 同一形状 —— 同样用 -1px 收掉全角括号左侧空白。
+   ⚠️ 不能再用 `:first-of-type`：原形行前面多了「原形」提示 span。 */
+.form-row-body .rel-item > .exchange-label { margin-left: -1px; }
 .entry-forms .form-row + .form-row { margin-top: 10px; }
 
 .sense-altof .alt-of {
@@ -3482,10 +3633,20 @@ html.anim-off *::after {
    释义板块内隐藏：英文释义、义项关系、异体、义项例句；
    保留：词头、音标、词性分组、中文释义、徽标、义项序号/条数，**以及词源**
    （用户 2026-12-02 追加：词源不是义项内容，标题里的「共 N 条 · 词源 ① 19 …」也留着）。 */
-.en-minimal .en-senses .sense-src,
-.en-minimal .en-senses .sense-altof,
-.en-minimal .en-senses .en-rel-row,
-.en-minimal .en-senses .sense-example-list {
+.en-minimal :is(.en-senses, .es-senses) .sense-src,
+.en-minimal :is(.en-senses, .es-senses) .sense-altof,
+.en-minimal :is(.en-senses, .es-senses) .en-rel-row,
+.en-minimal :is(.en-senses, .es-senses) .sense-example-list {
+  display: none;
+}
+
+/* 2026-12-02（用户定，es 版，照 en）：仅显示释义（body 类由 `SpanishEntryView` 挂）。
+   **只作用于「释义」板块**（`.es-senses`）：藏英文/西语定义、义项关系、义项例句；
+   保留词头、音标、词性分组、中文释义、徽标、词源、序号/条数，
+   以及词形/搭配/其他例句/词条级关系这些**并列板块**。 */
+.es-minimal .es-senses .sense-src,
+.es-minimal .es-senses .es-rel-row,
+.es-minimal .es-sense-examples {
   display: none;
 }
 

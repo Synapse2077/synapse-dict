@@ -36,9 +36,10 @@ export const EN_EXAM_LABELS: Record<string, string> = {
 
 /** 读音/录音地区。`pronunciation.region` 是 `uk`/`us`，`audio.region` 是 `en-GB`/`en-US` */
 export const EN_REGION_LABELS: Record<string, string> = {
-  uk: '英', us: '美', au: '澳', ca: '加', nz: '新西兰',
+  // 2026-12-03（用户定）：音标前的地区名用**全称**，不再用「英 / 美 / 澳 / 加」这类简写。
+  uk: '英国', us: '美国', au: '澳大利亚', ca: '加拿大', nz: '新西兰',
   ie: '爱尔兰', in: '印度', za: '南非', 'gb-sct': '苏格兰', 'gb-wls': '威尔士',
-  'en-GB': '英', 'en-US': '美', 'en-AU': '澳', 'en-CA': '加', 'en-NZ': '新西兰',
+  'en-GB': '英国', 'en-US': '美国', 'en-AU': '澳大利亚', 'en-CA': '加拿大', 'en-NZ': '新西兰',
   'en-IE': '爱尔兰', 'en-IN': '印度', 'en-ZA': '南非',
 };
 
@@ -327,9 +328,11 @@ export const EN_USAGE_LABELS: Record<string, string> = {
  *    读者看到的是一个徽标；靠调用方按映射后的文字去重。
  */
 export const EN_SENSE_REGION_LABELS: Record<string, string> = {
+  // 2026-12-03（用户定）：义项地区徽标与音标地区一致，国籍一律用**全称**
+  //（不再印「美 / 英 / 澳 / 加」）。
   // ── 国家 / 大区 ──
-  US: '美', American: '美', UK: '英', British: '英', Britain: '英',
-  Australia: '澳', Australian: '澳', Canada: '加', Canadian: '加',
+  US: '美国', American: '美国', UK: '英国', British: '英国', Britain: '英国',
+  Australia: '澳大利亚', Australian: '澳大利亚', Canada: '加拿大', Canadian: '加拿大',
   Ireland: '爱尔兰', Irish: '爱尔兰', India: '印度', 'New-Zealand': '新西兰',
   'South-Africa': '南非', Singapore: '新加坡', Philippines: '菲律宾',
   Philippine: '菲律宾', Malaysia: '马来西亚', 'Hong-Kong': '香港',
@@ -368,12 +371,35 @@ export const EN_SENSE_REGION_LABELS: Record<string, string> = {
   Southern: '南部', Western: '西部',
   regional: '地方', dialectal: '方言',
   // ── ECDICT 方括号标记 → 与上面同一套中文 ──
-  美国: '美', 美: '美', 英国: '英', 英: '英', 英格兰: '英格兰',
-  加拿大: '加', 澳: '澳', 澳大利亚: '澳', 苏格兰: '苏格兰', 威尔士: '威尔士',
+  美国: '美国', 美: '美国', 英国: '英国', 英: '英国', 英格兰: '英格兰',
+  加拿大: '加拿大', 澳: '澳大利亚', 澳大利亚: '澳大利亚', 苏格兰: '苏格兰', 威尔士: '威尔士',
   爱尔兰: '爱尔兰', 新西兰: '新西兰', 印度: '印度', 南非: '南非',
-  // 🔴「主英国英语」不能并进「英」：源头明说的是 chiefly，丢了就是改了源头的话。
-  主美国英语: '主美', 主英国英语: '主英',
+  // 🔴「主英国英语」不能并进「英国」：源头明说的是 chiefly，丢了就是改了源头的话。
+  主美国英语: '主美国', 主英国英语: '主英国',
 };
+
+/**
+ * 方位标签（2026-12-03，用户定）。
+ *
+ * 起因：`pie` 的义项同时带 `Northeastern` + `US`，页面上印成「可数 不可数 东北部 美国」——
+ * 读者不知道「东北部」是哪里。义项里**恰好只有一个具体地区**时，展示层
+ * （`App.tsx` en 徽标）把它拼成「美国东北部」并吸收掉那个地区徽标。
+ * 义项没有地区、或地区不止一个（`UK`+`US` 同时标）时**不猜**，保持「东北部」。
+ *
+ * ⚠️ 只收映射表里给了中文的方位值；`Central` 等 en 义项值域里没有的不放。
+ */
+export const EN_COMPASS_TAGS: ReadonlySet<string> = new Set([
+  'North', 'South', 'East', 'West', 'Northeastern', 'Southwestern', 'Southern', 'Western',
+]);
+
+/**
+ * `sense_tag.kind='region'` 里**不是地点**的值（语域 / 方言专名）。
+ * 不能拿来当前缀：拼成「泰恩赛德方言北部」比「北部」更糟。
+ */
+export const EN_REGION_NON_PLACE: ReadonlySet<string> = new Set([
+  'regional', 'dialectal', 'Commonwealth',
+  'Geordie', 'Cockney', 'Multicultural-London-English', 'Singlish', 'Manglish',
+]);
 
 /**
  * `topic` 桶里**不是学科**的那些 —— 不出版。

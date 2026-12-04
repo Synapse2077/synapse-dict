@@ -106,7 +106,7 @@ const CHECKS: Check[] = [
     name: '🔴 A3 英文定义条数与渲染出来的对不上（it 漏 89,531 条那个形状）',
     hit: (e, h) => {
       const want = e.senses.filter((s: Entry) => s.en).length;
-      const got = count(h, /<div class="sense-src" lang="en">/g);
+      const got = count(h, /<div class="sense-src[^"]*" lang="en">/g);
       return want > 0 && got < want ? `有英文定义的义项 ${want}，渲染 ${got}` : null;
     },
   },
@@ -117,7 +117,7 @@ const CHECKS: Check[] = [
     name: '🔴 A4 源语言行必须带认得出的语种徽标（EN）',
     hit: (_e, h) => {
       const rows = [...h.matchAll(
-        /<div class="sense-src" lang="(\w+)">(?:<span class="sense-src-lang">(\w+)<\/span>)?/g)];
+        /<div class="sense-src[^"]*" lang="(\w+)">(?:<span class="sense-src-lang">(\w+)<\/span>)?/g)];
       const bare = rows.filter((m) => !m[2]);
       if (bare.length) return `${bare.length} 行源语言没有语种徽标（lang=${bare[0][1]}）`;
       const wrong = rows.filter((m) => m[2] !== m[1].toUpperCase());
@@ -694,7 +694,7 @@ type Mut = [string, (h: string, e: Entry) => string];
 const MUTS: Mut[] = [
   ['A1/A2 抹掉中文释义行', (h) => h.replace(/class="sense-zh"/g, 'class="x"')],
   ['A3 整行漏写英文定义（it 89,531 那个形状）',
-    (h) => h.replace(/<div class="sense-src" lang="en">[\s\S]*?<\/div>/g, '')],
+    (h) => h.replace(/<div class="sense-src[^"]*" lang="en">[\s\S]*?<\/div>/g, '')],
   ['A4 源语言行没有语种徽标（改前的 .sense-en 裸行）',
     (h) => h.replace(/<span class="sense-src-lang">\w+<\/span>/g, '')],
   ['A5 整块不分组（改前的 entry.senses.map）',
