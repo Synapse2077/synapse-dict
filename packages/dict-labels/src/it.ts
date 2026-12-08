@@ -96,3 +96,31 @@ export const IT_EXAMPLE_TAG_LABELS: Record<string, string> = {
   informal: '非正式', slang: '俚语', dated: '过时', archaic: '古旧', vulgar: '粗俗',
   figurative: '转义',
 };
+
+/**
+ * 关系分组名（2026-12-04，it 美化：与 en/es 统一带「词」）。
+ *
+ * 值域是 `sense_relation.kind` 全库实测的 8 种（synonym 442,840 / antonym 141,236 /
+ * hypernym 14,592 / alt_of 7,995 / hyponym 6,407 / coordinate 1,327 / meronym 83 /
+ * holonym 39）。⚠️ `alt_of` 不在共用 `REL_LABELS` 里 —— 不改这张表之前，
+ * it/fr/pt/de 四门的关系标题会**直接印英文原串 `alt_of`**。
+ * es 的专属表不覆盖异体；这里按 en/ko 的用词叫「异体」。
+ */
+export const IT_RELATION_LABELS: Record<string, string> = {
+  synonym: '近义词', antonym: '反义词',
+  hypernym: '上位词', hyponym: '下位词',
+  holonym: '整体词', meronym: '部分词',
+  coordinate: '同类词', alt_of: '异体',
+};
+
+/** 关系组顺序（2026-12-04，照 en/es）：近义/反义在前，异体最后；没列的 kind 排最后。 */
+export const IT_RELATION_ORDER: Record<string, number> = {
+  synonym: 0, antonym: 1,
+  hypernym: 2, hyponym: 3,
+  holonym: 4, meronym: 5, coordinate: 6,
+  alt_of: 7,
+};
+
+export function itRelationRank(kind: string): number {
+  return IT_RELATION_ORDER[kind] ?? 99;
+}

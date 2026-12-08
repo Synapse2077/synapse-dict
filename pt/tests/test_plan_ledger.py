@@ -336,8 +336,11 @@ DONE = {
     "C46": _both(_has("packages/dict-core/src/portuguese.ts", "altOfBySense"),
                  _has("apps/web/src/App.tsx", "sense-altof")),
     # 2026-11-23：词条级例句从「硬 slice(0,12)」改成分页组件，判据跟着实现走。
+    # 2026-12-07：默认条数 2026-11-26 全门从 12 改成 2（用户定），判据同步 ——
+    #   锁的是「义项归属过滤 + 分页组件」，不是那个数字。数字变了而这里不改，
+    #   账的闸就会把一次**有意的全局决定**报成缺陷。
     "C47": _has("apps/web/src/App.tsx",
-                "items={entry.examples.filter((x) => x.senseId === null)} limit={12}"),
+                "items={entry.examples.filter((x) => x.senseId === null)} limit={2}"),
     # C49 自指：P3 这套机制自己在跑，就是它的交付物
     "C49": lambda _c: (len(DONE) >= 16 and bool(claims()),
                        "DONE %d 条 / 收尾单自称已做 %d 条" % (len(DONE), len(claims()))),

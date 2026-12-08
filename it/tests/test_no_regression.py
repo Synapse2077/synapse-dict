@@ -54,6 +54,8 @@ from fix_geo_parent_zh import DESC_PARENT, LAT           # noqa: E402
 from strip_pos_label_in_gloss import LAB, TAIL           # noqa: E402
 from fix_unclosed_paren import classify as paren_class   # noqa: E402
 from hide_junk_pronunciation import is_junk_ipa            # noqa: E402
+from clean_relation_targets import classify_target        # noqa: E402
+from hide_non_examples_residue import HIDE_NONEXAMPLES    # noqa: E402
 sys.path.insert(0, str(HERE.parent.parent / "scripts"))
 from zh_t2s import t2s as zh_t2s                           # noqa: E402
 from fix_ipa_xsampa import BAD as XSAMPA_BAD, ENTITY as IPA_ENTITY   # noqa: E402
@@ -99,6 +101,14 @@ ACCEPT = {
     #    有意的（可逆，且收录脚本重放时 INSERT OR IGNORE 不会覆盖 hidden）。
     #    读取侧必须是 0 —— 那才是用户看得见的地方。
     "D1:write": 602,
+    # 🔴 D10（2026-12-04）写入侧 2,128 = `clean_relation_targets` 藏起来的 2,118 行
+    #    （含 39 条「清洗后与已有关系重复」）＋ 早先清理遗留的 10 条 hidden 残渣。
+    #    行留在表里是有意的（可逆）；读取侧必须是 0。数字涨了 = 来了新形状的残渣，
+    #    不是可以随手调高的基线。
+    "D10:write": 2128,
+    # 🔴 E3（2026-12-04）写侧 9 = `hide_non_examples_residue` 藏起来的标签/书目/
+    #    外语引文行（仍留在表里，可逆）；读侧必须 0。涨了说明又有不是例句的行进来。
+    "E3:write": 9,
     # 🔴 D3–D6 的修复**做在展示层**，SQL 查不到，所以这里的数字不会因修复而变。
     #    ⚠️ 这意味着**这四条在回归闸里守不住** —— 谁把 `italian.ts`/`App.tsx` 的守卫
     #       删掉，这里照样是绿的，正是文件头说的第二种机制「被绕过」。
@@ -487,8 +497,34 @@ def special(con, trace=False):
     out.append(("E1", "example_tags.py", "11-07", "例句标签值域外或乱序（B31）", _n, _n))
     _n = max(0, _xt.EXPECT_TAGGED - len(_tg))
     out.append(("E2", "example_tags.py", "11-07", "例句标签少了（B31，少于 EXPECT_TAGGED）", _n, _n))
+
+    # E3（2026-12-04，G41）：标签/书目/外语引文被当成例句露出来。
+    #   名单 import 修复脚本（`hide_non_examples_residue.HIDE_NONEXAMPLES`），不另抄。
+    #   写侧 = 这些行还在（9）；读侧 = 其中可见的（必须 0）。
+    if trace:
+        print("      · E3 非例句…", flush=True)
+    _e3w = sum(1 for eid in HIDE_NONEXAMPLES
+               if con.execute("SELECT 1 FROM example WHERE id=?", (eid,)).fetchone())
+    _e3r = sum(1 for eid in HIDE_NONEXAMPLES
+               if (con.execute("SELECT COALESCE(hidden,0) FROM example WHERE id=?",
+                               (eid,)).fetchone() or (0,))[0] == 0)
+    out.append(("E3", "hide_non_examples_residue.py", "12-04",
+                "非例句（标签/书目/外语引文）被当成例句", _e3w, _e3r))
     out.append(("D9", "fix_cross_edition_sense.py", "08-21", "人工裁决过的中文被盖回去了",
                 xed(""), xed("AND COALESCE(s.hidden,0)=0 AND g.kind='equivalent'")))
+
+    # D10 关系目标里的标点残渣（2026-12-04，it 美化时发现）。
+    #   写侧 = 全部行：藏起来的残渣仍留在表里（可逆设计，重放不覆盖 hidden）。
+    #   读侧 = 展示层真正读的可见行，必须是 0。
+    #   判据 import `fixes/clean_relation_targets.py`，不另写一份 ——
+    #   两边判据分叉就会像括号残渣那次一样，修完一边、闸报另一边。
+    if trace:
+        print("      · D10 关系目标标点残渣…", flush=True)
+    _dirty = lambda t: classify_target(t)[0] in ("hide", "update")
+    out.append(("D10", "clean_relation_targets.py", "12-04", "关系目标里的标点/断链接残渣",
+                sum(1 for t in texts(con, "SELECT target FROM sense_relation") if _dirty(t)),
+                sum(1 for t in texts(con, "SELECT target FROM sense_relation "
+                                          "WHERE COALESCE(hidden,0)=0") if _dirty(t))))
     return out
 
 
@@ -698,6 +734,11 @@ def mutate(only=()):
         ("D6", "D6 给一行变形打上 reflexive 标签",
          "UPDATE inflection SET tags='[\"form-of\", \"reflexive\"]' WHERE id="
          "(SELECT id FROM inflection WHERE tags NOT LIKE '%reflexive%' LIMIT 1)"),
+        ("D10", "D10 把一条藏起来的分号目标放回可见",
+         "UPDATE sense_relation SET hidden=0 WHERE id=(SELECT id FROM sense_relation "
+         "WHERE COALESCE(hidden,0)<>0 AND trim(target)=';' LIMIT 1)"),
+        ("E3", "E3 把一条藏起来的非例句放回可见",
+         "UPDATE example SET hidden=0 WHERE id=38955"),
     ]
     if only:
         muts = [m for m in muts if m[0] in only]

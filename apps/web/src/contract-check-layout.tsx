@@ -102,9 +102,12 @@ const VIEW: Record<Lang, unknown> = {
 const CANON: Array<[string, RegExp]> = [
   ['中文', /class="(sense-zh|vi-zh|ru-zh)[ "]/],
   ['中文副行', /class="(sense-detail|sense-alt-zh)"/],
-  ['原文定义', /class="(sense-src|vi-vi|vi-en|ru-gloss-ru|ru-gloss-en)"/],
+  // 🔴 2026-12-04：`ClampText` 给原文定义加了 `is-clamped` 类
+  //    （`class="sense-src is-clamped"`）⇒ 旧正则要求类名后紧跟引号，es/it 取样
+  //    直接从 20+ 条掉到 **0 条**（本闸对两门结构性失明）。允许额外类名。
+  ['原文定义', /class="(sense-src|vi-vi|vi-en|ru-gloss-ru|ru-gloss-en)[ "]/],
   ['异体', /class="sense-altof"/],
-  ['关系', /class="(rel-row|sense-relations|sense-rels|rel-group|vi-rel|ru-rels)"/],
+  ['关系', /class="(rel-row|sense-relations|sense-rels|rel-group|vi-rel|ru-rels)[ "]/],
   // ⚠️ ja 的义项内例句用的是共用的 `.example-list`（`<ul>` 容器），
   //    正文那一层是 `.example-text` —— 两个名字都要认，否则日语的例句块
   //    在本闸眼里根本不存在，序列永远"合规"。
@@ -149,7 +152,9 @@ function render(lang: Lang, entry: unknown): string {
 // 🔴 随机取到的多半是只有中文一块的义项 —— 那种义项的序列是任何序列的子序列，
 //    闸就永远绿。⇒ 每门取一批常见词，只把**至少 3 个角色**的义项算进来。
 const SEEDS: Record<Lang, string[]> = {
-  en: ['dog', 'run', 'house', 'gore', 'curious', 'bank', 'light', 'set'],
+  // 2026-12-07：加 `take` —— 入口级顺序断言要有「词形/搭配/词汇关系」都在的页，
+  // 原八个种子只有 `run` 有词形、义项级关系又全挂在义项上 ⇒ en 取样 0。
+  en: ['dog', 'run', 'house', 'gore', 'curious', 'bank', 'light', 'set', 'take'],
   es: ['perro', 'casa', 'correr', 'mano', 'banco', 'luz', 'tiempo', 'pie'],
   it: ['cane', 'casa', 'correre', 'mano', 'banco', 'luce', 'tempo', 'piede'],
   fr: ['chien', 'maison', 'courir', 'main', 'banque', 'temps', 'pied', 'jour'],
@@ -291,6 +296,53 @@ console.log(dupBad.length
     + dupBad.slice(0, 8).map((x) => `     ${x}`).join('\n')
   : `\n✅ 关系分级：${fullPages.length} 个词条页，没有一个目标被印两遍`);
 
+// ══ 第三组：入口级板块顺序（2026-12-07，用户发现 en/es/it 不一致）════════
+// 只断言已经商定的三门；其余门的入口级结构各自不同（fr 的「相关词/词形变化」、
+// de 的构词区…），等各自那一轮收敛。⚠️ 与义项内那条一样：取样为 0 就是对本门失明。
+const ENTRY_ROLES: Array<[string, RegExp]> = [
+  ['词形', /class="[^"]*entry-forms[^"]*"/],
+  ['搭配', /<h3>搭配<\/h3>/],
+  ['其他例句', /class="[^"]*examples-section[^"]*"/],
+  ['词汇关系', /class="[^"]*entry-relations[^"]*"/],
+];
+const ENTRY_ORDER = ENTRY_ROLES.map(([n]) => n);
+const ENTRY_LANGS = new Set(['en', 'es', 'it']);
+const isSubOf = (seq: string[], order: string[]) => {
+  let i = 0;
+  for (const x of seq) {
+    const j = order.indexOf(x, i);
+    if (j < 0) return false;
+    i = j + 1;
+  }
+  return true;
+};
+const entryBad: string[] = [];
+const entryBucket = new Map<string, number>();
+const entrySeen = new Map<string, Set<string>>();
+for (const [label, html] of fullPages) {
+  const lang = label.split(' ')[0];
+  if (!ENTRY_LANGS.has(lang)) continue;
+  const { outSense } = splitBySense(html);
+  const hits = ENTRY_ROLES.map(([n, re]) => [n, outSense.search(re)] as const)
+    .filter(([, idx]) => idx >= 0).sort((x, y) => x[1] - y[1])
+    .map(([n]) => n);
+  if (hits.length < 2) continue;          // 一块的页面测不出顺序
+  entryBucket.set(lang, (entryBucket.get(lang) ?? 0) + 1);
+  (entrySeen.get(lang) ?? entrySeen.set(lang, new Set()).get(lang)!).add(hits.join('→'));
+  if (!isSubOf(hits, ENTRY_ORDER)) entryBad.push(`${label}：${hits.join(' → ')}`);
+}
+console.log('\n═══ 入口级板块顺序（en/es/it：词形 → 搭配 → 其他例句 → 词汇关系）═══');
+for (const lang of ['en', 'es', 'it']) {
+  console.log(`    ${lang}  ${String(entryBucket.get(lang) ?? 0).padStart(3)} 页 ｜ `
+    + [...(entrySeen.get(lang) ?? [])].slice(0, 2).join(' ／ '));
+}
+const entryBlind = ['en', 'es', 'it'].filter((l) => !entryBucket.get(l));
+if (entryBlind.length) console.log(`\n🔴 ${entryBlind.join('/')} 入口级取样 0 页`);
+console.log(entryBad.length
+  ? `\n🔴 ${entryBad.length} 页入口级板块顺序不合规\n`
+    + entryBad.slice(0, 6).map((x) => `     ${x}`).join('\n')
+  : '\n✅ 入口级顺序：全部门合规范');
+
 if (mutate) {
   // 🔴 变异造在**角色序列**上（把两块对调），不是造在 HTML 上 ——
   //    HTML 层面"对调两个 div"的正则既难写又容易造出根本不可能出现的形状。
@@ -362,6 +414,11 @@ if (mutate) {
   console.log(`   ${injOk ? '✅' : '🔴'} 注入重复 → 打红 ${injHit}/${injTouched} 个页面`
     + (injTouched === 0 ? '（一个都没造出来 —— 取样里没有义项级关系）' : ''));
 
-  process.exit(dead || bad.length || dupBad.length || blind.length || !injOk ? 1 : 0);
+  // 入口级顺序的变异：把「词形」与「词汇关系」对调，序列必须被判红。
+  const entryMutOk = !isSubOf(['词汇关系', '词形'], ENTRY_ORDER);
+  console.log(`   ${entryMutOk ? '✅' : '🔴'} M6 入口级两块对调 → ${entryMutOk ? '判红' : '没逮到'}`);
+  process.exit(dead || bad.length || dupBad.length || blind.length || entryBad.length
+    || entryBlind.length || !injOk || !entryMutOk ? 1 : 0);
 }
-process.exit(bad.length || dupBad.length || blind.length ? 1 : 0);
+process.exit(bad.length || dupBad.length || blind.length
+  || entryBad.length || entryBlind.length ? 1 : 0);

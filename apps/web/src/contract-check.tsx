@@ -33,7 +33,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 (globalThis as { __EXPAND_ALL__?: boolean }).__EXPAND_ALL__ = true;   // 折叠默认展开：闸验证完整内容（见 App.tsx expandAll）
 import { getService, probeLanguages, LANGUAGES, type ItalianEntry } from '@synapse-dict/dict-core';
-import { POS_LABELS, REL_LABELS, itAudioRegion, IT_EXAMPLE_TAG_LABELS } from '@synapse-dict/dict-labels';
+import { POS_LABELS, REL_LABELS, itAudioRegion, IT_EXAMPLE_TAG_LABELS, IT_NUMBER_NOTE_LABELS } from '@synapse-dict/dict-labels';
 import { ItalianEntryView, groupItSenses, getInitialLang, readingBelongsTo, EXAMPLES,
          hashFor, HUMAN_AUDIO_ENABLED } from './App';
 
@@ -191,7 +191,11 @@ const CHECKS: Check[] = [
     hit: (e, html) => {
       const want = [...e.relations, ...e.senses.flatMap((x) => x.relations)]
         .reduce((n, g) => n + g.targets.length, 0);
-      const got = (html.match(/class="rel-item"/g) || []).length;
+      // 🔴 2026-12-04：异体行（`.sense-altof`）与「词形」原形行也用 `.rel-item`
+      //    做样式，直接数全局 `rel-item` 会把它们当成关系目标 —— 全库 12,413 条假红。
+      //    断言问的是「**关系**目标少没少」⇒ 只在 `.rel-group` 里面数。
+      const got = [...html.matchAll(/<div class="rel-group[^"]*">([\s\S]*?)<\/div>/g)]
+        .reduce((n, m) => n + (m[1].match(/class="rel-item"/g) || []).length, 0);
       return want !== got ? `关系目标共 ${want} 个，页面上只有 ${got} 个` : null;
     },
   },
@@ -210,6 +214,26 @@ const CHECKS: Check[] = [
       const t = visibleText(html);
       const isNoun = !!e.pos && e.pos.split('/').some((p) => p === 'n' || p === 'name');
       if (!isNoun) return null;
+      // 2026-12-07：复数/数说明移进「词形→变化形式」之后，归属守卫仍要守 ——
+      // 归属不明（混进冠词/代词等）时这些信息不许印。判据只看**词形区**，
+      // 避免词形字符串恰好在释义里出现而造成假红。
+      const formsHtml = html.match(
+        /<section class="entry-section entry-forms">[\s\S]*?<\/section>/)?.[0] ?? '';
+      // React 会把 `'` 转成 `&#x27;` —— 复数形 `freni d'emergenza` 直接比会漏掉。
+      const esc = (x: string) => x.replace(/&/g, '&amp;').replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;');
+      const formShown = (form: string) => formsHtml.includes(`>${esc(form)}</a>`);
+      const scope0 = e.posWithSenses ?? [];
+      const NOM0 = new Set(['noun', 'name', 'adj']);
+      if (scope0.length > 0 && !scope0.every((p) => NOM0.has(p))) {
+        const leaked = e.plurals.filter(
+          (p) => p.form !== e.word && formShown(p.form));
+        const noteLeak = !!e.numberNote
+          && formsHtml.includes(IT_NUMBER_NOTE_LABELS[e.numberNote] ?? e.numberNote);
+        return leaked.length || noteLeak
+          ? `归属不明却渲染了复数/数说明：${leaked.map((p) => p.form).join('、') || e.numberNote}`
+          : null;
+      }
       // 🔴 2026-08-21：必须带上 A97 的归属守卫，否则这条闸**比实现更严 = 假红**。
       //    全量取样时报了 119 处，`ZTL`(缩写)、`buon senso`(词组) 这些词的
       //    `scope` 里混着非 NOMINAL 词类，组件**有意**不渲染性/复数徽标
@@ -219,8 +243,25 @@ const CHECKS: Check[] = [
       const NOMINAL = new Set(['noun', 'name', 'adj']);
       const scope = e.posWithSenses ?? [];
       if (scope.length > 0 && !scope.every((p) => NOMINAL.has(p))) return null;
-      const miss = e.plurals.filter((p) => !t.includes(p.form));
+      // 🔴 2026-12-07：不能拿整页文本做子串判断 —— `avvantaggi` 是复数，
+      // 而原形 `avvantaggiare` 里就含这几个字母 ⇒ 没渲染也会「命中」。
+      // 复数现在是「变化形式」里的链接项，按 `>词形</a>` 精确找。
+      const miss = e.plurals.filter(
+        (p) => p.form !== e.word && !formShown(p.form));
       return miss.length ? `${miss.length} 个复数形没渲染：${miss.map((p) => p.form).join('、')}` : null;
+    },
+  },
+  {
+    // 2026-12-07（用户定）：义项自己的性别在词头为空 / 双性 / 与词头不同时必须显示。
+    //   数据显示 2,545 个词条有义项级性别，其中 367 个词头为空 —— 旧规则把它们藏了。
+    name: '🔴 义项自己的性别必须显示（词头为空/双性/与词头不同）',
+    hit: (e, html) => {
+      const want = e.senses.filter((s) => s.gender && (e.gender == null
+        || e.gender === 'mf' || s.gender !== e.gender));
+      if (want.length === 0) return null;
+      const got = (html.match(/class="sense-chip g g-[mf]"/g) || []).length;
+      return got < want.length
+        ? `${want.length} 条义项应显示性别，页面只有 ${got} 个胶囊` : null;
     },
   },
   {
@@ -263,7 +304,10 @@ const CHECKS: Check[] = [
     //    ⇒ 扫描前先剔掉 `.sense-src`（EN/IT 原文）那几块：**那是源头的字，不是我们渲染的值**，
     //       我们只该为自己生成的东西负责。剔完 `undefined` 仍然是硬判据。
     hit: (_e, html) => {
-      const ours = html.replace(/<div class="sense-src"[\s\S]*?<\/div>/g, '');
+      // 2026-12-04：`ClampText` 把类名渲染成 `class="sense-src is-clamped"`，
+      // 旧正则只认精确的 `class="sense-src"` ⇒ 源头的 "undefined, unresolved"
+      // 又被当成我们的 bug（`indefinito`/`imprecisato`）。允许额外类名。
+      const ours = html.replace(/<div class="sense-src[^"]*"[\s\S]*?<\/div>/g, '');
       const t = visibleText(ours);
       const bad = ['undefined', '[object Object]', 'NaN'].filter((x) => t.includes(x));
       return bad.length ? `渲染出 ${bad.join('、')}` : null;
@@ -293,7 +337,19 @@ const CHECKS: Check[] = [
     name: '🔴 变形提示不许重复成多行',
     hit: (e, html) => {
       const items = [...html.matchAll(/<li[^>]*>([^<]*)<\/li>/g)].map((m) => m[1]);
-      const dup = items.filter((x, i) => items.indexOf(x) !== i);
+      // 2026-12-04（it 美化）：词形说明改渲染成 `<div class="infl-notes it-infl-notes">`
+      // 里的 `<div>原形（标签）</div>`（原形是链接）。只扫 `<li>` 会**恒绿** ——
+      // 这条断言从此对这一块失明。
+      // 🔴 2026-12-04：不能用 `split('</div></div>')` 截——只有一行说明时，
+      //    第一个 `</div></div>` 是「行尾 + 容器尾」，会把这一行的闭合标签也切掉，
+      //    noteItems 恒空、变异当场失效（sentirsi 就是这种 1 行词）。
+      const noteBlock = html.match(
+        /<div class="infl-notes it-infl-notes">((?:<div>[\s\S]*?<\/div>)+)<\/div>/
+      )?.[1] ?? '';
+      const noteItems = [...noteBlock.matchAll(/<div>([\s\S]*?)<\/div>/g)]
+        .map((m) => m[1].replace(/<[^>]*>/g, ''));
+      const all = [...items, ...noteItems];
+      const dup = all.filter((x, i) => all.indexOf(x) !== i);
       return dup.length ? `重复 ${dup.length} 行，例：${dup[0]}` : null;
     },
   },
@@ -326,17 +382,6 @@ const CHECKS: Check[] = [
         bad.push(...shown.filter((x) => x === 'aux' || x === 'conj'));
       }
       return bad.length ? `归属不明却渲染了徽标：${[...new Set(bad)].join('、')}` : null;
-    },
-  },
-  {
-    // `sentirsi` **就是** `sentire` 的自反形式，说它「与上面的释义不是同一个词」是错的。
-    name: '🔴 自反形式不许被说成「不是同一个词」',
-    hit: (e, html) => {
-      const refl = e.reflexiveOf ?? [];
-      if (refl.length === 0 || e.baseForms.length === 0) return null;
-      if (!e.baseForms.every((b) => refl.includes(b))) return null;
-      return visibleText(html).includes('不是同一个词')
-        ? `${e.word} 是 ${refl.join('、')} 的自反形式，却被说成不是同一个词` : null;
     },
   },
   {
@@ -484,13 +529,20 @@ function mutate(words: string[]): void {
      (e) => allEx(e).length > 0],
     ['组件漏渲染义项中文', (h) => h.replace(/<div class="sense-zh">[\s\S]*?<\/div>/g, ''),
      (e) => e.senses.some((x) => !!x.zh)],
-    ['组件漏渲染意语原文', (h) => h.replace(/<div class="sense-src" lang="it">[\s\S]*?<\/div>/g, ''),
+    // 2026-12-04：`ClampText` 让原文定义多一个 `is-clamped` 类，旧正则的
+    // `class="sense-src"` 精确匹配不再命中 ⇒ 变异落空（这条就变成假闸）。
+    ['组件漏渲染意语原文', (h) => h.replace(/<div class="sense-src[^"]*" lang="it">[\s\S]*?<\/div>/g, ''),
      (e) => e.senses.some((x) => !!x.it)],
     ['组件漏渲染例句', (h) => h.replace(/<div class="sense-example">[\s\S]*?<\/div><\/div>/g, ''),
      (e) => e.examples.length > 0 || e.senses.some((x) => x.examples.length > 0)],
     ['组件漏渲染音标', (h) => h.replace(/<span class="phonetic-value">[^<]*<\/span>/g, ''),
      (e) => !!e.ipa],
-    ['组件漏渲染录音行', (h) => h.replace(/audio-chip/g, 'x-chip'),
+    // 2026-12-04：总开关关着时页面本来就没有录音按钮（断言已翻面成「一个都不许有」），
+    // 「删掉按钮」的变异落空 ⇒ 改成**塞一个进去**，翻面后的断言才抓得住。
+    ['组件漏渲染录音行',
+     (h) => HUMAN_AUDIO_ENABLED
+       ? h.replace(/audio-chip/g, 'x-chip')
+       : h.replace('</article>', '<span class="audio-chip">x</span></article>'),
      (e) => e.audios.length > 0],
     ['组件漏把专属读音标到组头', (h) => h.replace(/<span class="pos-group-ipa">[\s\S]*?<\/span>/g, ''),
      (e) => {
@@ -499,19 +551,39 @@ function mutate(words: string[]): void {
          e.readings.some((r) => readingBelongsTo(r as never, g.entryId,
            groupItSenses(e.senses as never).map((x) => x.entryId))));
      }],
+    ['组件漏渲染义项性别',
+     (h) => h.replace(/<span class="sense-chip g g-[mf]">[^<]*<\/span>/, ''),
+     (e) => e.senses.some((s) => s.gender && (e.gender == null
+       || e.gender === 'mf' || s.gender !== e.gender))],
     ['组件只铺了第一个复数形', (h) => {
-      const parts = [...h.matchAll(/<span class="badge plural"[\s\S]*?<\/span>/g)];
-      return parts.length > 1 ? h.replace(parts[parts.length - 1][0], '') : h;
+      // 2026-12-07：复数从词头徽标移进「变化形式」列表，变异的锚点跟着换 ——
+      // 只保留列表里的第一项，其余删掉。
+      const m = h.match(/(<div class="exchange-list">)([\s\S]*?)<\/div>/);
+      if (!m) return h;
+      const items = [...m[2].matchAll(/<span class="exchange-item"[\s\S]*?<\/span>/g)];
+      return items.length > 1
+        ? h.replace(m[0], m[1] + items[0][0] + '</div>') : h;
     }, (e) => e.plurals.length > 1],
     ['🔴 组件少渲染了一个关系目标', (h) => h.replace(/<span class="rel-item">/, '<span class="x">'),
      (e) => e.relations.some((g) => g.targets.length > 0)],
+    // 2026-12-04：录音总开关关着时页面上没有 `audio-region` ⇒ 旧变异落空。
+    // 改成「有就替换、没有就塞一个」，断言（地区原值漏进页面）在两种模式下都守得住。
     ['组件把录音地区的法语原文直接印出来',
-     (h) => h.replace(/<span class="audio-region">[^<]*<\/span>/,
-                      '<span class="audio-region">Monopoli (Italie)</span>'),
+     (h) => h.includes('class="audio-region"')
+       ? h.replace(/<span class="audio-region">[^<]*<\/span>/,
+                   '<span class="audio-region">Monopoli (Italie)</span>')
+       : h.replace('</article>', '<span class="audio-region">Monopoli (Italie)</span></article>'),
      (e) => e.audios.some((a) => a.region === 'Monopoli (Italie)')],
     // ── 2026-08-21 点测评审那四条展示层修复的变异 ──────────────────────
+    // 2026-12-04（it 美化）：词形说明改渲染成 `<div class="infl-notes it-infl-notes">`
+    // 里的 `原形（标签）`（原形可点），不再是 `<ul><li>`。变异跟着改 ——
+    // 否则这条会**恒绿**（`[[permanently-red-gate-masks-real-reds]]` 的反面：
+    // 变异落空也是信号量归零）。
+    // ⚠️ 2026-12-04：必须连**整行**一起复制（`<div>…</div>`），只复制开标签
+    //    不产生重复行 —— 第一版就是这么写成永远通过的假变异的。
     ['组件把变形提示重复渲染了',
-     (h) => h.replace(/(<ul class="infl-notes">)(<li[^>]*>[^<]*<\/li>)/, '$1$2$2'),
+     (h) => h.replace(/(<div class="infl-notes it-infl-notes">)(<div>[\s\S]*?<\/div>)/,
+                      '$1$2$2'),
      (e) => e.inflNotes.length > 0],
     ['组件在归属不明时仍渲染性别徽标',
      (h) => h.replace(/(<div class="entry-meta-row entry-badges">)/,
@@ -521,12 +593,6 @@ function mutate(words: string[]): void {
        const N = new Set(['noun', 'name', 'adj']);
        const s = e.posWithSenses ?? [];
        return s.length > 0 && !s.every((p) => N.has(p));
-     }],
-    ['组件把自反形式说成不是同一个词',
-     (h) => h.replace(/下面是 /, '下面这些与上面的释义不是同一个词 —— '),
-     (e) => {
-       const r = e.reflexiveOf ?? [];
-       return r.length > 0 && e.baseForms.length > 0 && e.baseForms.every((b) => r.includes(b));
      }],
     ['组件把括号残渣渲染进关系区',
      (h) => h.replace(/(class="rel-plain">)([^<]*)(<)/, '$1kiwi australe ($3'),

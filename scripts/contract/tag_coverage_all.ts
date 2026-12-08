@@ -15,7 +15,7 @@
  * 跑：npm run gate:tags
  */
 import { DatabaseSync } from 'node:sqlite';
-import { enLabel, enSenseTopics } from '../../packages/dict-labels/src/en.js';
+import { enLabel, enSenseTopics, EN_GRAMMAR_LABELS } from '../../packages/dict-labels/src/en.js';
 import { TOPIC_LABELS, REGISTER_LABELS, NUMBER_LABELS } from '../../packages/dict-labels/src/common.js';
 import { mostSpecificTopics } from '../../packages/dict-labels/src/topic-tree.js';
 import { ES_REGION_LABELS } from '../../packages/dict-labels/src/es.js';
@@ -76,6 +76,10 @@ function label(lang: string, kind: string, value: string): string {
   if (kind === 'region') return REGION_BY_LANG[lang]?.[value] ?? value;
   if (kind === 'number') return NUMBER_LABELS[value] ?? value;
   if (kind === 'grammar' && lang === 'it') return IT_GRAMMAR_LABELS[value] ?? value;
+  // 🔴 2026-12-07：es 2026-12-04 补了 299 条义项级及物性（`transitive`/`intransitive`），
+  //    页面走 `EN_GRAMMAR_LABELS`（`SenseChips` 里明写「与 en 同轴」）—— 闸却没这条分支，
+  //    把页面**已经翻成中文**的值报成裸英文。判据要跟页面同一张表。
+  if (kind === 'grammar' && lang === 'es') return EN_GRAMMAR_LABELS[value] ?? value;
   if (kind === 'grammar' && lang === 'ja') return JA_GRAMMAR_LABELS[value] ?? value;
   // `usage` 桶 ja 独有（拟声拟态词那批），2026-09-18 新增
   if (kind === 'usage' && lang === 'ja') return JA_USAGE_LABELS[value] ?? value;
@@ -84,7 +88,7 @@ function label(lang: string, kind: string, value: string): string {
 
 /** 这一桶会不会印到读者眼前。不渲染的桶不该拖着闸红 —— 但**必须写出理由**。 */
 const NOT_RENDERED: Record<string, string> = {
-  // 目前没有。fr/de/es/pt/it 的 grammar 桶要么没有值，要么已接上页面。
+  // 目前没有。fr/de/pt 的 grammar 桶没有值；es 走 EN_GRAMMAR_LABELS（见 label()）。
 };
 
 console.log(`${'语种'.padEnd(5)}${'类别'.padEnd(10)}${'种数'.padStart(7)}${'已译'.padStart(6)}${'本中文'.padStart(8)}${'裸英文'.padStart(8)}${'条数覆盖'.padStart(10)}`);

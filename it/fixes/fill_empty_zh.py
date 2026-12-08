@@ -66,6 +66,22 @@ PTR_IT = [
     (re.compile(r"^forma\s+alternativa\s+di\s+(.+)$", re.I), "%s 的异体形式"),
     (re.compile(r"^variante\s+(?:antica\s+-?\s*e\s+in\s+disuso\s+-?\s*)?"
                 r"(?:da\s+evitare\s+)?d[ia]\s+(.+)$", re.I), "%s 的变体形式"),
+
+    # ── 2026-12-04：形态指针（意语版的 form-of 释义） ──────────────────────
+    # 这批不是「真释义」，是 `emozionare 的命令式第三人称单数` 这类语法说明。
+    # 源头有拼写错误（`prina`/`seonda`/`diu`），正则按**形状**兜住，不按词表。
+    # ⚠️ 不带原形的（`participio passato femminile singolare`、`terza persona
+    #    singolare dell'imperativo presente di`）走下面的 `form_from_inflection`，
+    #    从 `inflection` 表取唯一那一对（原形、中文标签）—— 与页面「词形」区块同源。
+    (re.compile(r"^part(?:icipio)?\.?\s+passato\s+di\s+(.+)$", re.I), "%s 的过去分词"),
+    (re.compile(r"^gerundio\s+(?:presente|passato)\s+di\s+(.+)$", re.I), "%s 的副动词"),
+    (re.compile(r"^terza\s+persona\s+singolare\s+dell['’]imperativo\s+presente"
+                r"\s+(?:di|diu|si)\s+(.+)$", re.I), "%s 的命令式第三人称单数"),
+    (re.compile(r"^s\w*onda\s+persona\s+singolare\s+dell['’]imperativo"
+                r"\s+(?:presente\s+)?(?:del\s+verbo\s+)?(?:di\s+)?(.+)$", re.I),
+                "%s 的命令式第二人称单数"),
+    (re.compile(r"^pr\w*\s+persona\s+singolare\s+del\s+congiuntivo\s+presente"
+                r"\s+di\s+(.+)$", re.I), "%s 的虚拟式现在时第一人称单数"),
 ]
 
 SYS = """你是意大利语—中文词典编纂员。输入是一个意大利语词条和它的意语释义，
@@ -110,6 +126,68 @@ def zh_of_word(con):
     return f
 
 
+PERSON_ZH = {"prima": "第一人称单数", "seconda": "第二人称单数",
+             "terza": "第三人称单数"}
+MOOD_ZH = {"congiuntivo": "虚拟式现在时", "imperativo": "命令式"}
+
+# 2026-12-04：逐条读过、文本本身没有语法线索的几条。值里的前两项是**期望的
+# `inflection` 对**（运行时断言它确实存在，防止表和数据漂移），最后一项是中文。
+#   nacque：释义位置写的是一句例句（`il filosofo Gorgia nacque in Sicilia`），
+#           但这个词形是 nascere 的远过去时第三人称单数 —— 填词形，不译例句。
+#   contraddicendo：释义是音节串（`Con-trad-di-cen-do`），词形是副动词。
+#   burbere：名词义是词条自指；同一词形是 burbero 的阴性复数（源头 `femminile
+#           plurale di burbero`），`inflection` 的标签只写「复数」。
+FORM_HAND = {
+    219131: ("nascere", "远过去时第三人称单数", "nascere 的远过去时第三人称单数"),
+    220176: ("contraddire", "副动词", "contraddire 的副动词"),
+    221175: ("burbero", "复数", "burbero 的阴性复数形式"),
+}
+# 文本完整、但不是形态释义的：vvtb = "vi voglio (o vogliamo) tanto bene" 的缩写。
+MANUAL_ZH = {
+    218903: "“我非常（或我们非常）爱你”的缩写（见 voler bene）",
+}
+
+
+def form_from_inflection(con, word, text):
+    """不点原形的 form-of 释义 → `原形 的中文标签`，原形/标签取自 `inflection` 表。
+
+    例：`participio passato femminile singolare` → `allontanato 的分词阴性单数`
+        `terza persona singolare dell'indicativo passato remoto` → `postare 的远过去时第三人称单数`
+
+    ⚠️ 文本里**必须**有语法线索才猜：音节串（`Con-trad-di-cen-do`）、引用句
+       （`"incastonato" nei miei pensieri…`）、自指（`benefirma`）一律返回 None，
+       留给「源头无内容」基线 —— 把句子硬译成语法标签是造假。
+    ⚠️ 线索必须与标签**对得上**：`scotti` 的释义说命令式，而 `inflection` 里只有
+       `scotto 的分词阳性复数` —— 对不上就不填（那是另一个读法）。
+    """
+    rows = con.execute(
+        "SELECT DISTINCT base, label_zh FROM inflection WHERE word_id="
+        "(SELECT id FROM dict WHERE word=?)", (word,)).fetchall()
+    pairs = [(b, l) for b, l in rows if b and l]
+    if not pairs:
+        return None
+    t = (text or "").lower()
+    frags = [frag for key, frag in (
+        ("congiuntivo", "虚拟式"), ("imperativo", "命令式"), ("gerundio", "副动词"),
+        ("passato remoto", "远过去时"), ("participio", "分词"),
+        ("femminil", "阴性"), ("plural", "复数")) if key in t]
+    person = next((PERSON_ZH[k] for k in ("prima", "seconda", "terza") if k in t), None)
+    if not frags and not person:
+        return None
+    cands = [(b, l) for b, l in pairs
+             if all(f in l for f in frags)
+             and (not person or person[:2] in l or "/" in l)]
+    if len(cands) != 1:
+        return None
+    base, label = cands[0]
+    # 合并标签（`虚拟式现在时第一/二/三人称单数`）按文本点明的人称收窄。
+    if "/" in label:
+        mood = next((MOOD_ZH[k] for k in MOOD_ZH if k in t), None)
+        if mood and person:
+            label = mood + person
+    return "%s 的%s" % (base, label)
+
+
 def split(con):
     """→ (模板可填 [(sid, word, zh)], 要送模型 [(sid, word, it)], 统计)"""
     zh_of = zh_of_word(con)
@@ -128,6 +206,26 @@ def split(con):
         if hit:
             tpl.append((sid, w, hit))
             st["① 指针 ⇒ 模板"] += 1
+            continue
+        hit = form_from_inflection(con, w, t)
+        if hit:
+            tpl.append((sid, w, hit))
+            st["①b 形态指针（inflection 回填）⇒ 模板"] += 1
+            continue
+        if sid in FORM_HAND:
+            base, label, zh = FORM_HAND[sid]
+            if not con.execute(
+                    "SELECT 1 FROM inflection WHERE word_id="
+                    "(SELECT word_id FROM sense WHERE id=?) AND base=? AND label_zh=?",
+                    (sid, base, label)).fetchone():
+                raise SystemExit("🔴 FORM_HAND %d 的 (%s, %s) 不在 inflection 表里 —— "
+                                 "数据变了，先重新核对" % (sid, base, label))
+            tpl.append((sid, w, zh))
+            st["①c 人工核对（文本无线索）⇒ 模板"] += 1
+            continue
+        if sid in MANUAL_ZH:
+            tpl.append((sid, w, MANUAL_ZH[sid]))
+            st["①c 人工核对（非形态释义）⇒ 模板"] += 1
             continue
         # ② 释义就是另一个词，且那个词在库里有中文
         if len(t.split()) <= 3 and zh_of(t):
@@ -174,12 +272,19 @@ def gate(con):
          sum(1 for (t,) in con.execute(
              "SELECT text FROM sense_gloss WHERE lang='zh' AND src=?", (SRC_TPL,))
              if " 的" not in t and "（" not in t), 0),
-        # 🔴 已接受基线 59 + 理由：**源头自己就没有内容**，不是我们漏了 ——
-        #    `attributo araldico che si applica:`（冒号后是空的）、`Un nome`、
-        #    `benefirma: benefirma`（自指）。模型按 prompt 规则 6 正确地给了空串，
-        #    留空比编造好（`aim-for-perfect-not-cheap` 的反面不是"填满"，是"别造假"）。
+        # 🔴 已接受基线 **15**（2026-12-04 从 59 降下来）：
+        #    20 条形态指针已由模板/`inflection`/人工核对填上（见上面三族）。
+        #    剩下 15 条是**源头自己就没有可用内容**或判不了的：
+        #      · 10 条形如 `attributo araldico che si applica a:` / `termine araldico
+        #        che si applica a:` —— 冒号后是空的，纹章术语的定义被截断；
+        #      · `benefirma`（释义＝词条名）、`dm`（只写 DM）、`squaglio`
+        #        （WhatsApp 群里的内部说法）；
+        #      · `scotti`（释义说命令式，`inflection` 只有 `scotto 的分词阳性复数`
+        #        —— 对不上，不填）、`incastonato`（释义是一句带引号的例句，不是定义）。
+        #    模型按 prompt 规则 6 对这类给空串；留空比编造好
+        #    （`aim-for-perfect-not-cheap` 的反面不是"填满"，是"别造假"）。
         #    **基线只减不增**：涨了说明又有新的空中文进来了。
-        ("仍然没有中文的可见义项（源头无内容，基线 59）", len(left), 59),
+        ("仍然没有中文的可见义项（源头无内容/判不了，基线 15）", len(left), 15),
     ]
     ok = True
     for name, got, want in checks:
@@ -206,6 +311,16 @@ def mutate():
         ("variante da evitare di X", "variante da evitare di Cechia", "Cechia 的变体形式"),
         ("🔴 真释义 ⇒ 模板不认", "nome di varie località nei paesi anglofoni", None),
         ("🔴 单个异名 ⇒ 模板不认（走 ② 或模型）", "Agades", None),
+        # 2026-12-04：形态指针（源头有拼写错误，按形状兜）
+        ("part. passato di X", "part. passato di abbambinare", "abbambinare 的过去分词"),
+        ("imperativo `diu` 拼写", "terza persona singolare dell'imperativo presente diu emozionare",
+         "emozionare 的命令式第三人称单数"),
+        ("imperativo `seonda` 拼写", "seonda persona singolare dell'imperativo presente di preventivare",
+         "preventivare 的命令式第二人称单数"),
+        ("congiuntivo `prina` 拼写", "prina persona singolare del congiuntivo presente di sognare",
+         "sognare 的虚拟式现在时第一人称单数"),
+        ("不带原形的形态释义 ⇒ 正则不认（交 inflection）",
+         "participio passato femminile singolare", None),
     ]
     ok = True
     for name, t, want in cases:
@@ -218,7 +333,10 @@ def mutate():
 
 
 def write(rows, tag, src):
-    with dbtool.session(tag, expect={"#sense_gloss": len(rows)}) as s:
+    # 2026-12-04：20 行左右的小批走小改动模式，不复制整库（备份预算按字节封顶）。
+    # 超过 500 行仍走整库备份 —— 撤销文件的体积随行数线性长。
+    kw = {"small": len(rows) + 10} if len(rows) <= 500 else {}
+    with dbtool.session(tag, expect={"#sense_gloss": len(rows)}, **kw) as s:
         s.executemany("INSERT INTO sense_gloss (sense_id,lang,kind,seq,text,src) "
                       "VALUES (?, 'zh', 'equivalent', 0, ?, ?)",
                       [(sid, zh, src) for sid, _w, zh in rows])

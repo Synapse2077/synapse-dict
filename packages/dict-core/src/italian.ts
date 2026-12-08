@@ -226,6 +226,10 @@ export type ItalianEntry = {
   relations: ItalianRelationGroup[];   // 近义/反义/上下位…
   tts: ItalianTts[];            // 工具合成音（没有就空数组，前端落到浏览器 TTS）
   inflNotes: string[];          // 该词形语法说明（infl 列）
+  /** 2026-12-04（it 美化）：同一批说明的**结构化**形态（原形 + 标签），
+   *  供「词形 → 变位形式」渲染成 `原形（标签）`、原形可点 —— 与 es 的
+   *  `inflItems` 同形。`inflNotes` 保留给「有语法说明才是变位」这条判据用。 */
+  inflItems: Array<{ base: string | null; label: string }>;
   // 🔴 2026-08-21：**有可见义项**的词条覆盖了哪几种词性（`entry.pos` 去重）。
   //    词头徽标（性/复数/助动词）取自 `dict` 行，那是**词形级**的汇总；这一列
   //    只有一个值时归属才明确，≥2 时属性只对其中一个词条成立、顶在词头就是错的
@@ -326,8 +330,11 @@ function parseBaseForms(raw: string | null): string[] {
 //       （原注释写「每个查询是微秒级」——实测 19-35 µs/次，量级对得上，结论也对。）
 // 关系分类的展示顺序：先给「换个词说」（近义/反义），再给分类学（上下位/同类/整体部分）。
 const REL_ORDER = ['synonym', 'antonym', 'hypernym', 'hyponym', 'coordinate', 'holonym', 'meronym'];
-// 词级例句的上限。挂上义项的那批不截断（本来就分散在各义项下，最多的也才几条）。
-const EX_CAP = 8;
+// 🔴 2026-12-04（it 美化）：删掉原来的 `EX_CAP = 8`。
+//    「挂不上义项的例句」原来只取前 8 条，**102 个词条、726 条例句既不显示也不能展开**
+//    （最多的一条有 61 条）。用户 2026-09-10 定的「不要擅自折叠信息」说的是
+//    静默丢弃；折叠可以，但必须给得出去。现在返回全部，由展示层
+//    `CollapsibleExamples` 分页（与 es/en 一致）。
 
 type SenseRow = { id: number; pos: string | null; gender: string | null;
                   en: string | null; zh: string | null; it: string | null;
@@ -1076,7 +1083,7 @@ export class ItalianDictService {
         //    数据层翻译会让同一份数据出现两套中文（es 就是在展示层映射的）。
         region: a.region ?? null,
       })).filter((a) => a.url) : [],
-      examples: full ? (ex!.get(null) ?? []).slice(0, EX_CAP) : [],
+      examples: full ? (ex!.get(null) ?? []) : [],
       // ⚠️ 词条级关系要知道**哪些义项是可见的**，才能把「挂在隐藏义项上」的那几条
       //    留在词条级、而不是让它们消失。义项已经在上面建好了，直接借用。
       relations: full ? this.relationsOf(row.id) : [],
@@ -1087,6 +1094,9 @@ export class ItalianDictService {
       //    `base, label_zh` 两列，别的列不同、这两列相同的行落到页面上就是同一句话。
       //    ⇒ 去重必须按**投影后的那句话**判，不是按数据行判。
       inflNotes: [...new Set(infl.map((x) => `${x.base} 的 ${x.label_zh}`))],
+      // 结构化同一批（2026-12-04，it 美化）：按 `(原形, 标签)` 去重，与上面同一条判据。
+      inflItems: [...new Map(infl.map((x) =>
+        [`${x.base}\u0000${x.label_zh}`, { base: x.base, label: x.label_zh }])).values()],
       // `buildSenses` 返回的已经是可见义项（sensesQuery 过滤了 hidden），直接去重。
       posWithSenses: [...new Set(
         senses.map((s) => s.entryPos).filter((p): p is string => !!p),

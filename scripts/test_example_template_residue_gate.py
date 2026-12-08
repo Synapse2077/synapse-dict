@@ -29,10 +29,12 @@ LANGS = ['en', 'es', 'it', 'fr', 'pt', 'de', 'ja', 'ko', 'vi', 'ru']
 
 
 def _where(expr: str) -> str:
-    # ⚠️ 模式串当**参数**传，不当格式串写 —— 否则 `%`／`{` 的转义会互相打架
-    #    （第一版写成 `'%%[{%'`，最后那个单 `%` 直接 ValueError）。
-    pats = ["%{{%", "%}}%", "%[{%", "%}]%"]
-    return " OR ".join("%s LIKE '%s'" % (expr, p) for p in pats)
+    # 🔴 2026-12-07：这一版原来用 LIKE，而 `%` 在 LIKE 里是通配符 ——
+    #    `[{%`／`}]%` 里的字面 `%` 根本表达不出来，实际匹配的是「以 `[{`／`}]` 结尾」。
+    #    LaTeX 的 `{2}]`、`\sqrt{2}]` 因此被算成模板残渣（en 4 条假红）。
+    #    ⇒ 改用 `instr()`（精确子串），判据与文档写的「含 `[{%`／`}]%`」一致。
+    pats = ["{{", "}}", "[{%", "}]%"]
+    return " OR ".join("instr(%s, '%s') > 0" % (expr, p) for p in pats)
 
 
 def residue(conn, lang: str) -> list[tuple[int, str]]:

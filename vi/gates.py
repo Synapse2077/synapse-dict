@@ -164,8 +164,11 @@ GATES = [
     dict(
         name="展示层契约闸",
         cmd="npm run gate:vi-display",
-        mutate=None,
-        mutate_why="⚠️ **有意没有 `--mutate` 档，而这是一笔明写的欠账而不是「不需要」。** 它的 32 条断言是 tsx，变异要动的是**库**（让某条断言该红）—— 技术上做得到，代价是给 tsx 加一套 do/undo，而 Node 侧没有 `dbtool` 的备份保护。📋 它的变异至今是**手动**做的（W28 那次：把 `lang: 'vi',` 从返回对象里删掉），手动做过的那几次都逮到了东西 —— 但「手动做过」不是机制。",
+        # 2026-12-07：登记表原来写 `mutate=None`（理由是「tsx 变异要动库、没有 dbtool 保护」），
+        # 但 `contract-check-vi.tsx:576` 早就有了 `--mutate` 入口 —— V9 当场逮到
+        # 「文件里有 --mutate 而登记表说没有」＝**有变异而没有任何东西逼人跑它**。
+        # 现在登记上，台账每次改动后强制跑。
+        mutate="npm run gate:vi-display -- --mutate",
         file="apps/web/src/contract-check-vi.tsx",
         deps=frozenset({"dict", "entry", "sense", "sense_gloss", "sense_relation",
                         "pronunciation", "etymology", "example", "example_gloss",

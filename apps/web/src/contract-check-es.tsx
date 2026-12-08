@@ -191,15 +191,17 @@ const CHECKS: Check[] = [
     },
   },
   {
-    name: '🔴 拼写变体不许顶「变位形式」的标题',
-    // `aqui`→`aquí` 是常见误拼，不是变位形式。判据 = 有原形链接但**没有任何语法说明**。
+    name: '🔴 拼写变体不许顶「所属词条」的标题',
+    // `aqui`→`aquí` 是常见误拼，不是词形变化。判据 = 有原形链接但**没有任何语法说明**。
     // `sólo`(zipf 5.79) / `asi`(5.21) / `tambien`(4.98) 全是高频词。
+    // 2026-12-07（B39）：槽标签从「变位形式」改成「所属词条」——「变位」只用于动词，
+    // 名词复数（`perros ← perro`）也叫变位是错的。
     hit: (e, html) => (e.baseForms.length > 0 && e.inflNotes.length === 0
-      && html.includes('>变位形式<')
-      ? '没有语法说明却写着「变位形式」' : null),
+      && html.includes('>所属词条<')
+      ? '没有语法说明却写着「所属词条」' : null),
   },
   {
-    name: '🔴 有语法说明就必须写「变位形式」，不能写「参见」',
+    name: '🔴 有语法说明就必须写「所属词条」，不能写「参见」',
     hit: (e, html) => (e.inflNotes.length > 0 && html.includes('>参见<')
       ? '有语法说明却写着「参见」' : null),
   },
@@ -534,9 +536,9 @@ function mutate(words: string[]): void {
     ['组件漏渲染变位说明',
      (h) => h.replace(/<div class="infl-notes es-infl-notes">[\s\S]*<\/div>/g, ''),
      (e) => e.inflNotes.length > 0],
-    ['🔴 拼写变体被写成「变位形式」', (h) => h.replace(/>参见</g, '>变位形式<'),
+    ['🔴 拼写变体被写成「所属词条」', (h) => h.replace(/>参见</g, '>所属词条<'),
      (e) => e.baseForms.length > 0 && e.inflNotes.length === 0],
-    ['🔴 变位形式被写成「参见」', (h) => h.replace(/>变位形式</g, '>参见<'),
+    ['🔴 有语法说明却被写成「参见」', (h) => h.replace(/>所属词条</g, '>参见<'),
      (e) => e.inflNotes.length > 0],
     ['🔴 补收词头的「词形变化」区块没渲染', (h) => h.replace(/>词形变化</g, '>x<'),
      (e) => e.forms.length > 0 && e.unifiedSenses.length === 0],

@@ -33,11 +33,16 @@ import {
   KoreanEntryView,
 } from './App';
 import { etymologyDisplay } from '@synapse-dict/dict-labels';
+import { sensesByEtymFirstSeen } from './sense-order';
 
 const mutate = process.argv.includes('--mutate');
 const PER = 24;
 type Lang = 'en' | 'es' | 'it' | 'fr' | 'pt' | 'de' | 'ja' | 'ko';
 const LANGS: Lang[] = ['en', 'es', 'it', 'fr', 'pt', 'de', 'ja', 'ko'];
+// 2026-12-08（用户定 B）：这三门的视图在分组前按词源首次出现聚拢。
+//   闸的期望序列必须用同一顺序，否则「两个词源 ①」的旧形状会 G1 红/假绿。
+//   其余五门没有接这个聚拢，保持原顺序。
+const ETYM_FIRST_SEEN = new Set<Lang>(['en', 'es', 'it']);
 
 const VIEW: Record<Lang, unknown> = {
   en: EnglishEntryView, es: SpanishEntryView, it: ItalianEntryView,
@@ -95,11 +100,14 @@ type Shape = {
    *   `etymology` ko —— 每**支词源**印一条（含单词源），一支跨几个词性组只印一次。
    */
   noteMode: 'multi-only' | 'multi-or-text' | 'group' | 'etymology';
+  /** 2026-12-04/07：视图有没有「未标注词源」支（词源 #）。
+   *  es/en/it 有；其余门没有 —— 没这一支的门不许被 G5 追着要。 */
+  unlabeledBranch?: boolean;
 };
 const SHAPE: Record<Lang, Shape> = {
-  en: { etymHeadings: 'always', noteMode: 'multi-or-text' },
-  es: { etymHeadings: 'always', noteMode: 'multi-or-text' },
-  it: { etymHeadings: 'always', noteMode: 'multi-or-text' },
+  en: { etymHeadings: 'always', noteMode: 'multi-or-text', unlabeledBranch: true },
+  es: { etymHeadings: 'always', noteMode: 'multi-or-text', unlabeledBranch: true },
+  it: { etymHeadings: 'always', noteMode: 'multi-or-text', unlabeledBranch: true },
   fr: { etymHeadings: 'always', noteMode: 'multi-or-text' },
   pt: { etymHeadings: 'always', noteMode: 'multi-or-text' },
   de: { etymHeadings: 'always', noteMode: 'multi-or-text' },
@@ -264,7 +272,7 @@ function sameEtymGroup(prev: string | null, cur: string | null): boolean {
 }
 
 /** 从义项数据算出**应有的**标题序列。与组件同一套规则，但不复刻 it 的 entryId 细分。 */
-function headsExpected(senses: Sense[]): string[] {
+function headsExpected(senses: Sense[], shape: Shape): string[] {
   if (senses.length === 0) return [];
   const groups: Array<{ pos: string | null; etym: string | null }> = [];
   for (const s of senses) {
@@ -279,9 +287,13 @@ function headsExpected(senses: Sense[]): string[] {
   // 词源序号：**按出场顺序重排**（两个来源的编号不是同一个命名空间，见 etym.ts）
   const order = new Map<string, number>();
   for (const g of groups) if (g.etym && !order.has(g.etym)) order.set(g.etym, order.size + 1);
+  // 2026-12-07：有「未标注词源」支时，单词源也印「词源 ①」（`forceHead`），
+  //   否则页面上只有「词源 #」、没有 ①。
+  const forced = !!shape.unlabeledBranch && senses.some((s) => !s.etymKey) && order.size === 1;
   const out: string[] = [];
   groups.forEach((g, i) => {
-    if (order.size > 1 && g.etym !== null && (i === 0 || groups[i - 1].etym !== g.etym)) {
+    if ((order.size > 1 || forced) && g.etym !== null
+        && (i === 0 || groups[i - 1].etym !== g.etym)) {
       out.push(`E${order.get(g.etym)}`);
     }
     if (g.pos) out.push('P');
@@ -334,7 +346,11 @@ function etymBlocksOf(senses: Sense[], shape: Shape, texts?: Record<string, stri
   //   🔴 2026-11-26：`EtymologyNote` 改印 `etymologyDisplay`（第一句压到 ≤220 字），
   //   「有没有正文」的判据跟着换；两者非空性相同，但判据必须同源。
   if (shape.noteMode === 'multi-or-text' && distinct.size <= 1) {
-    return out.filter((k) => etymologyDisplay(texts?.[k]));
+    // 2026-12-07：`forceHead`（有未标注支）时，单词源也印标题；源头没正文就印
+    //   「源头未给出」（`EtymologyNote` 的 `quietIfNone=!head` 为假）。所以这一支
+    //   要计入期望，不能按“有没有正文”过滤掉。是否真印还要过 H1 的 editions 过滤。
+    const forced = !!shape.unlabeledBranch && senses.some((s) => !s.etymKey);
+    return forced ? out : out.filter((k) => etymologyDisplay(texts?.[k]));
   }
   return out;
 }
@@ -395,7 +411,7 @@ const CHECKS: Array<{
     name: '🔴 G1 词源标题的序号或位置与义项数据不符',
     hit: (senses, h, _e, shape) => {
       const want = (shape.etymHeadings === 'fallback'
-        ? fallbackHeads(senses) : headsExpected(senses)).filter((x) => x !== 'P');
+        ? fallbackHeads(senses) : headsExpected(senses, shape)).filter((x) => x !== 'P');
       const got = headsInHtml(h).filter((x) => x !== 'P');
       return want.join(' ') !== got.join(' ')
         ? `应为「${want.join(' ') || '（无）'}」，实为「${got.join(' ') || '（无）'}」` : null;
@@ -410,7 +426,11 @@ const CHECKS: Array<{
     //    ⇒ 不给 ja 开分支。少一条分支就少一处会漂移的地方。
     hit: (senses, h) => {
       const keys = new Set(senses.map((s) => s.etymKey ?? null).filter((x) => x !== null));
-      return keys.size <= 1 && /class="etym-label"/.test(h)
+      // 2026-12-07：有「未标注词源」支时，单词源也印「词源 ①」—— 否则页面上
+      // 只有「词源 #」、没有 ①，数字对不上（`forceHead`，用户 2026-12-04 定）。
+      const unlabeled = senses.some((s) => !s.etymKey);
+      const forced = keys.size === 1 && unlabeled;
+      return keys.size <= 1 && /class="etym-label"/.test(h) && !forced
         ? `只有 ${keys.size} 个词源，却印了词源标题` : null;
     },
   },
@@ -468,9 +488,11 @@ const CHECKS: Array<{
     //    六门的标题里没有嵌套元素，两种取法结果完全相同 —— **是补全，不是放宽**。
     hit: (_senses, h) => {
       const heads = [...h.matchAll(
-        /<div class="(etym-label|pos-group-label(?: pos-group-unset)?)"[^>]*>([\s\S]*?)<\/div>/g)]
+        /<div class="(etym-label[^"]*|pos-group-label(?: pos-group-unset)?)"[^>]*>([\s\S]*?)<\/div>/g)]
         .map((m) => ({
-          kind: m[1] === 'etym-label' ? 'E' : 'P',
+          // 2026-12-07：`etym-label etym-unlabeled`（「词源 #」）也是解释物 ——
+          // 不认它，两个同名词性标题会被看成“中间什么都没说”。
+          kind: m[1].startsWith('etym-label') ? 'E' : 'P',
           text: m[2].replace(/<[^>]*>/g, '').trim(),
         }));
       const bad: string[] = [];
@@ -479,6 +501,22 @@ const CHECKS: Array<{
         if (heads[i].text && heads[i].text === heads[i - 1].text) bad.push(heads[i].text);
       }
       return bad.length ? `连着两个「${bad[0]}」，中间没有词源标题` : null;
+    },
+  },
+  {
+    // 2026-12-07：新增「未标注词源」支之后，G1/G2/H1/H2 都把它当噪声排除了 ——
+    //   但这一支本身也得有人守（es/en/it 2026-12-04 起有）。判据两向：该有时必须有，
+    //   不该有时不许有。没有这一支的门（fr/pt/de/ja/ko）追不到。
+    name: '🔴 G5 有未标注义项时必须有「词源 #」支（反之不许有）',
+    hit: (senses, h, _e, shape) => {
+      if (!shape.unlabeledBranch) return null;
+      const unlabeled = senses.filter((s) => !s.etymKey).length;
+      const withKey = senses.length - unlabeled;
+      const want = unlabeled > 0 && withKey > 0;
+      const shown = /class="etym-label etym-unlabeled"/.test(h)
+        && /class="etym-text etym-text-none etym-unlabeled"/.test(h);
+      return want !== shown
+        ? `${withKey} 条有词源、${unlabeled} 条未标注，页面${shown ? '有' : '没有'}「词源 #」支` : null;
     },
   },
   {
@@ -500,7 +538,7 @@ const CHECKS: Array<{
       //    ⇒ 期望条数 ＝ 词源支里**所属版已抽过**的那些，不是全部标题。
       //    （fr 实测 40 个词里就有 7 个这样的块，判据不区分就会恒红。）
       const want = etymBlocksOf(senses, shape, textsOf(e)).filter((k) => ed.includes(editionOf(k))).length;
-      const notes = (stripOrphan(h).match(/class="etym-text/g) || []).length;
+      const notes = (stripOrphan(h).match(/class="etym-text(?: etym-text-none)?"/g) || []).length;
       return want !== notes ? `该有 ${want} 条正文/说明，页面上 ${notes} 条` : null;
     },
   },
@@ -565,7 +603,11 @@ const CHECKS: Array<{
       if (all.length < (shape.noteMode === 'multi-only' ? 2 : 1)) return null;
       const keys = [...new Set(all.filter((k) => ed.includes(editionOf(k))))];
       const have = keys.filter((k) => etymologyDisplay(texts[k])).length;
-      const none = (stripOrphan(h).match(/etym-text-none/g) || []).length;
+      // 🔴 2026-12-07：不能数所有 `etym-text-none` —— es 的「未标注词源」支
+      //    （`无词源` 的义项）用的是同一个类名，它不是「源头未给出」的声明。
+      //    判据收窄到**那句话本身**。
+      const none = (stripOrphan(h).match(
+        /etym-text-none[^>]*>[^<]*源头未给出/g) || []).length;
       return none > keys.length - have
         ? `${keys.length} 支里库中 ${have} 支有正文，页面却有 ${none} 条「源头未给出」` : null;
     },
@@ -579,8 +621,12 @@ const CHECKS: Array<{
     hit: (_senses, h, _e, shape) => {
       if (shape.noteMode === 'group') return null;
       const hs = stripOrphan(h);
-      const notes = (hs.match(/class="etym-text/g) || []).length;
-      const owned = (hs.match(/<div class="etym-(?:label|title)">[^<]*<\/div><div class="etym-text/g) || []).length;
+      const notes = (hs.match(/class="etym-text(?: etym-text-none)?"/g) || []).length;
+      // 🔴 2026-12-07：标题里多了 `<span class="etym-count"> · N 条</span>`
+      //    （en/es 2026-11-30/12-04），旧正则要求标题内 `[^<]*` 无标签 ⇒
+      //    en 114 条「无主段落」全是假红。允许标题内有 span。
+      const owned = (hs.match(
+        /<div class="etym-(?:label|title)"[^>]*>[\s\S]*?<\/div><div class="etym-text/g) || []).length;
       return notes !== owned ? `${notes} 段正文里 ${notes - owned} 段前面没有「词源」标题` : null;
     },
   },
@@ -705,7 +751,11 @@ for (const lang of LANGS) {
     for (const w of words) {
       const e = svc.getEntry(w);
       if (!e) continue;
-      const senses = (e[SENSE_FIELD[lang]] ?? []) as Sense[];
+      const rawSenses = (e[SENSE_FIELD[lang]] ?? []) as Sense[];
+      // 🔴 与组件同一顺序：en/es/it 先聚拢，再交给这里的独立分组判据。
+      //    闸仍然自己算「应该印几块」，只是输入顺序统一（不 import 组件分组函数）。
+      const senses = ETYM_FIRST_SEEN.has(lang)
+        ? sensesByEtymFirstSeen(rawSenses) : rawSenses;
       if (senses.length === 0 && kind !== '孤立词源') continue;
       pages.push([`${lang} ${w}`, senses, render(lang, e), kind === '多词源', e, SHAPE[lang]]);
       n += 1;

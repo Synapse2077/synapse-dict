@@ -45,7 +45,7 @@ import {
   enSenseTopics, EN_EXAMPLE_TAG_LABELS, EN_RELATION_LABELS, enRelationRank,
   enIsPlaceholderGloss, enSenseIsReadable, splitEnLegacyPos,
 } from '@synapse-dict/dict-labels';
-import { EnglishEntryView, splitColloc, capAudios, HUMAN_AUDIO_ENABLED, EN_REGION_LOCALE } from './App';
+import { EnglishEntryView, splitColloc, normCollocSlash, capAudios, HUMAN_AUDIO_ENABLED, EN_REGION_LOCALE } from './App';
 
 const svc = getService('en') as unknown as {
   getEntry(w: string): unknown;
@@ -528,7 +528,8 @@ const CHECKS: Check[] = [
       const add = (xs: Entry[]) => {
         for (const x of xs) {
           if (!(x.tags ?? '').split('|').includes('collocation')) continue;
-          for (const c of splitColloc(x.text, x.zh)) expected.add(norm(c.text));
+          // 2026-12-07：页面把 `/` 归一成 ` / `（`normCollocSlash`），期望值要用同一份。
+          for (const c of splitColloc(x.text, x.zh)) expected.add(norm(normCollocSlash(c.text)));
         }
       };
       for (const s of e.senses) add(s.examples);

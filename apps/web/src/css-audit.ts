@@ -208,7 +208,10 @@ for (const x of naked) console.log(`      ${x}`);
 // ── 变异（每次都跑，与真跑同一个 `audit()`；改的是内存里的副本）──
 //   M1 ko 专用的辅助组件（定义在 `KoreanEntryView` **之前**）里塞一个没规则的类 ⇒ 必须记在 **ko** 名下
 //      （按位置切段时它会落到 ja —— 这条就是 B15③ 本身）
-//   M2 多门共用的组件（`RelationGroups`，es/it 都用）里塞一个 ⇒ 必须记在 shared
+//   M2 多门共用的组件里塞一个 ⇒ 必须记在 shared。
+//      🔴 2026-12-07：原来锚在 `RelationGroups`，但 it 改成自己的关系组件之后，
+//      它只剩 fr 一门在用 ⇒ 不再是 shared，M2 变成永远逮不到（变异前提过期）。
+//      改用 `RelationTargets`（en/it/fr/de 四门在用）。
 //   M3 反控制：不动 ⇒ 孤儿数与真跑相同
 const MUT = 'zz-mut-orphan';
 const inject = (src: string, fn: string) => {
@@ -221,7 +224,7 @@ const hasMut = (r: ReturnType<typeof audit>, owner: string) =>
   (r.byOwner.get(owner)?.orphans ?? []).some((o) => o.startsWith(MUT));
 const muts: Array<[string, boolean]> = [
   ['M1 ko 专用辅助组件（KoReadingRow，定义在视图之前）的孤儿记在 ko 名下', hasMut(audit(inject(app, 'KoReadingRow')), 'ko')],
-  ['M2 共用组件（RelationGroups）的孤儿记在 shared 名下', hasMut(audit(inject(app, 'RelationGroups')), 'shared(共用件)')],
+  ['M2 共用组件（RelationTargets）的孤儿记在 shared 名下', hasMut(audit(inject(app, 'RelationTargets')), 'shared(共用件)')],
   ['M3 反控制：不动则孤儿数不变', [...audit(app).byOwner.values()].reduce((n, s) => n + s.orphans.length, 0) === bad],
 ];
 const mutFail = muts.filter(([, ok]) => !ok);

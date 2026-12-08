@@ -1008,12 +1008,12 @@ button.brand:focus-visible {
      · 没有词源：什么都不画。
    竖线只保留 12px，不延伸到最后一组义项；词源正文与义项整体右移 18px 给符号让位。
    符号画在标题自己的 `::before/::after` 上，跟着标题那一行居中，不用猜 wrapper 的高度。 */
-:is(.en-senses, .es-senses) .etym-group-labeled { padding-left: 14px; }
-:is(.en-senses, .es-senses) .etym-group-labeled .etym-label,
-:is(.en-senses, .es-senses) .etym-group-labeled .etym-title { position: relative; }
+:is(.en-senses, .es-senses, .it-senses) .etym-group-labeled { padding-left: 14px; }
+:is(.en-senses, .es-senses, .it-senses) .etym-group-labeled .etym-label,
+:is(.en-senses, .es-senses, .it-senses) .etym-group-labeled .etym-title { position: relative; }
 /* 横臂：从左边距（x=0）伸到标题前 */
-:is(.en-senses, .es-senses) .etym-group-labeled .etym-label::before,
-:is(.en-senses, .es-senses) .etym-group-labeled .etym-title::before {
+:is(.en-senses, .es-senses, .it-senses) .etym-group-labeled .etym-label::before,
+:is(.en-senses, .es-senses, .it-senses) .etym-group-labeled .etym-title::before {
   content: '';
   position: absolute;
   left: -14px;
@@ -1023,8 +1023,8 @@ button.brand:focus-visible {
   background: var(--text-secondary);
 }
 /* ├：竖线在横臂上下各 14px（只保留一部分，不贯穿义项） */
-:is(.en-senses, .es-senses) .etym-group-mid .etym-label::after,
-:is(.en-senses, .es-senses) .etym-group-mid .etym-title::after {
+:is(.en-senses, .es-senses, .it-senses) .etym-group-mid .etym-label::after,
+:is(.en-senses, .es-senses, .it-senses) .etym-group-mid .etym-title::after {
   content: '';
   position: absolute;
   left: -14px;
@@ -1034,8 +1034,8 @@ button.brand:focus-visible {
   background: var(--text-secondary);
 }
 /* └：竖线在横臂上方 16px，不再向下 */
-:is(.en-senses, .es-senses) .etym-group-end .etym-label::after,
-:is(.en-senses, .es-senses) .etym-group-end .etym-title::after {
+:is(.en-senses, .es-senses, .it-senses) .etym-group-end .etym-label::after,
+:is(.en-senses, .es-senses, .it-senses) .etym-group-end .etym-title::after {
   content: '';
   position: absolute;
   left: -14px;
@@ -1045,10 +1045,10 @@ button.brand:focus-visible {
   background: var(--text-secondary);
 }
 /* 多词源的分支间距；横虚线由分支符取代，去掉。 */
-:is(.en-multi-etym, .es-multi-etym) .etym-group + .etym-group {
+:is(.en-multi-etym, .es-multi-etym, .it-multi-etym) .etym-group + .etym-group {
   margin-top: 30px;
 }
-:is(.en-multi-etym, .es-multi-etym) .etym-group .etym-label {
+:is(.en-multi-etym, .es-multi-etym, .it-multi-etym) .etym-group .etym-label {
   margin-top: 0;
   padding-top: 0;
   border-top: 0;
@@ -1162,6 +1162,10 @@ button.brand:focus-visible {
   color: var(--text-tertiary);
   font-style: italic;
 }
+/* 2026-12-07：「未标注词源」不是「源头未给出」—— 它是我们建库时的关联缺口
+   （`entry_id` 没填上），不套上面那条斜体（斜体表达「源头没写」）。
+   类名同时供契约闸识别这一支（G5）。 */
+.etym-text.etym-unlabeled { font-style: normal; }
 
 /* 第一组的词源标签紧贴「释义」标题，不要分隔线。
    🔴 B16（2026-10-31）：原来写的是 `.pos-group:first-child` —— 而十门的 `.pos-group` 前面都有 `<h3>释义</h3>`，
@@ -1464,6 +1468,14 @@ button.brand:focus-visible {
    语法说明跟在它下面，作为次级注脚。 */
 .es-base-form + .es-infl-notes { margin-top: 8px; }
 .es-base-tag { font-weight: 700; }
+/* 2026-12-04（it 美化）：同一套词形排版，用中性类名（不把 es-* 带进 it 的 DOM）。 */
+.form-base-list + .it-infl-notes { margin-top: 8px; }
+.form-base-tag { font-weight: 700; }
+/* 2026-12-08（用户报）：词形区的「所属词条」是逐行列表，不是关系词流 ——
+   全局 `.rel-item + .rel-item::before` 的 `·` 会跑到第二行行首（`diversi`：
+   diverso 那行正常，divergere 那行前面多一个点）。这里按容器关掉。 */
+.form-base-list .rel-item + .rel-item::before { content: none; }
+.it-infl-notes { padding-left: 0; font-size: 13px; line-height: 1.7; margin: 0; }
 
 /* ---- Base forms with inline meaning (on inflection pages) ---- */
 .base-list {
@@ -1595,7 +1607,8 @@ button.brand:focus-visible {
    内容列 920px，差 46px ⇒ 中文被整个甩到下一行。
    改成 block 后中文紧跟在英文行尾，排不下就自然折行（前半句留在这行、后半句接下一行）。
    ⚠️ 2026-12-03：es 也走文本流（用户定「es 的文字样式和 en 一致」）；
-      `.colloc-flow` 由组件按 `lang === 'en' || lang === 'es'` 加，其余门不变。
+      2026-12-04：it 也走（用户定）；`.colloc-flow` 由组件按
+      `['en','es','it'].includes(lang)` 加，其余门不变。
    ⚠️ flex 的 `gap: 12px` 没有了，用 `margin-left` 补中文前的间距；
       中文折行后的续行是左对齐，不会再缩进 12px。 */
 .colloc-flow .colloc-item { display: block; }
@@ -1801,11 +1814,6 @@ button.brand:focus-visible {
   background: var(--surface-soft);
   color: var(--text-secondary);
   border: 1px solid var(--border);
-}
-.badge.plural .plural-shift {
-  margin-left: 3px;
-  color: var(--gender-f);
-  font-weight: 700;
 }
 .badge.num {
   background: var(--surface-soft);
@@ -2074,11 +2082,29 @@ button.brand:focus-visible {
 }
 .es-rel-targets .rel-item:last-of-type::after { content: none; }
 
+/* 2026-12-04（it 美化）：关系行与 en/es 同构 —— 两列 grid，换行后对齐第一个词，
+   分隔点跟在词后而不是行首。只作用于 it 的 `.it-rel-row`，共用 `.rel-group` 不动。 */
+.it-rel-row {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+}
+.it-rel-row > .it-rel-targets { display: block; }
+.it-rel-targets .rel-item + .rel-item::before { content: none; }
+.it-rel-targets .rel-item::after {
+  content: '·';
+  margin-left: 4px;
+  color: var(--text-tertiary);
+}
+.it-rel-targets .rel-item:last-of-type::after { content: none; }
+
 /* 2026-12-02（用户定）：**词条级**（词汇关系）标签到内容的距离与「词形」板块对齐 ——
    义项里 6px 用户判定刚好，词条级单独放到 10px。 */
 .en-entry-relations .rel-kind { margin-right: 10px; }
 /* es 同款（2026-12-02）。 */
 .es-entry-relations .rel-kind { margin-right: 10px; }
+/* it 同款（2026-12-04）。 */
+.it-entry-relations .rel-kind { margin-right: 10px; }
 
 .sense-example .ex-es,
 .sense-example .ex-it,
@@ -2188,10 +2214,6 @@ button.brand:focus-visible {
     'Doulos SIL', 'Gentium Plus', 'Lucida Grande', 'Arial Unicode MS', 'SD Rare Han', sans-serif;
 }
 
-/* 同形异义提示：变位形式那一块与上面的释义不是同一个词 */
-.it-note.it-homograph {
-  margin-bottom: 8px;
-}
 
 /* 角色：弱色小字附注 —— 「… 共 N 种」「（中文）」。
    B16（2026-10-31）：原来这组里还有 `.rel-more`（关系截断提示，关系已按项目决定不封顶）和
@@ -3647,6 +3669,18 @@ html.anim-off *::after {
 .es-minimal .es-senses .sense-src,
 .es-minimal .es-senses .es-rel-row,
 .es-minimal .es-sense-examples {
+  display: none;
+}
+
+/* 2026-12-04（it 美化，照 es）：仅显示释义（body 类由 `ItalianEntryView` 挂）。
+   **只作用于「释义」板块**（`.it-senses`）：藏英文/意语定义、义项关系、义项例句；
+   保留词头、音标、词性分组、中文释义、徽标、词源、条数，
+   以及词形/搭配/其他例句/词条级关系这些**并列板块**。 */
+.it-minimal .it-senses .sense-src,
+.it-minimal .it-senses .sense-altof,
+.it-minimal .it-senses .it-rel-row,
+.it-minimal .it-sense-examples,
+.it-minimal .it-senses .clamp-toggle-src {
   display: none;
 }
 

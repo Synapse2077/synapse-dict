@@ -4,7 +4,8 @@ import {
   GENDER_LABELS, POS_LABELS, REGISTER_LABELS, NUMBER_LABELS, TOPIC_LABELS,
   REL_LABELS, EXCHANGE_LABELS, TRANS_LABELS,
   ES_REGION_LABELS, ES_COMPASS_TAGS, ES_ARTICLE, ES_CONJ_LABELS, ES_EXAMPLE_TAG_LABELS, ES_RELATION_LABELS, esRelTagLabel, esRelationRank,
-  IT_REGION_LABELS, IT_GRAMMAR_LABELS, IT_ARTICLE, IT_AUX_LABELS, IT_CONJ_LABELS, IT_NUMBER_NOTE_LABELS, IT_EXAMPLE_TAG_LABELS,
+  IT_REGION_LABELS, IT_GRAMMAR_LABELS, IT_AUX_LABELS, IT_CONJ_LABELS, IT_NUMBER_NOTE_LABELS, IT_EXAMPLE_TAG_LABELS,
+  IT_RELATION_LABELS, itRelationRank,
   itAudioRegion,
   FR_AUX_LABELS, FR_VGROUP_LABELS, FR_ADJPOS_LABELS, FR_REGION_LABELS,
   FR_REGION_CODE_LABELS, FR_PRON_CONTEXT_LABELS, FR_ARTICLE, FR_EXAMPLE_TAG_LABELS,
@@ -28,6 +29,7 @@ import {
   RU_ASPECT_LABELS, RU_GENDER_LABELS, RU_INFL_TAG_LABELS, RU_GRAMMAR_LABELS, RU_USAGE_LABELS, RU_EXAMPLE_TAG_LABELS,
   RU_EDITION_LABELS, RU_DIALECT_LABELS, RU_ETYM_TYPE_LABELS,
 } from '@synapse-dict/dict-labels';
+import { sensesByEtymFirstSeen } from './sense-order';
 
 // ---- Shared types ----
 
@@ -263,6 +265,12 @@ type ItSense = {
    *     于是 18,818 条及物性标签没有任何一处能读到它。
    *     `[[it-display-layer-stage8]]`：三层数据全绿，接上展示层才看得见。 */
   grammar: string[];
+  /** 这条义项自己的异体指针（`sense_relation.kind='alt_of'`，全库 7,995 条）。
+   *  🔴 2026-12-04：服务层 `ItalianSense.altOf` 一直在返回，而 web 侧这份镜像
+   *    类型**压根没这个字段**、组件也没渲染 —— 7,995 条异体从建库起一个用户没看见。
+   *    与 2026-09-15 的 `grammar` 同形状：「三层数据全绿，展示层没接」
+   *    （`[[it-display-layer-stage8]]`）。 */
+  altOf: { target: string; zh: string | null }[];
   examples: ItExample[];   // 挂在这条义项上的例句（阶段 8 接上）
   entryId: number | null;  // 这条义项属于哪个词条（同词形多词条时用来分组）
 };
@@ -326,6 +334,8 @@ type ItEntry = {
   examples: ItExample[];        // 挂不上具体义项的例句
   relations: ItRelationGroup[]; // 近义/反义/上下位…
   inflNotes: string[];
+  /** 2026-12-04（it 美化）：变位说明的结构化形态（原形 + 标签），原形可点。 */
+  inflItems: Array<{ base: string | null; label: string }>;
   // 🔴 2026-08-28 阶段 9 补：这两个字段 `italian.ts` 早就在返回、组件也早就在用
   //    （1778 行的词头徽标归属、1951 行的反身指针），**只有这份类型声明漏了**
   //    ⇒ `npm run typecheck` 一直红三条，而 `npm run build` 依赖 typecheck ⇒ 打不出包。
@@ -1004,8 +1014,9 @@ function CollocationSection({ items, lang, onColloc, onJumpSense, className = ''
       {/* 2026-12-01（用户定）：标题只写「搭配」，不再带「/ 固定短语」。 */}
       <h3>搭配</h3>
       {/* 2026-12-01（用户定）：**en 的搭配走文本流** —— 中文紧跟英文，放不下自然折行。
-          2026-12-03（用户定）：es 跟上，文字样式与 en 一致；其余门保持整块换行。 */}
-      <ul className={`colloc-list${lang === 'en' || lang === 'es' ? ' colloc-flow' : ''}`}>
+          2026-12-03（用户定）：es 跟上，文字样式与 en 一致。
+          2026-12-04（用户定）：it 也走文本流；其余门保持整块换行。 */}
+      <ul className={`colloc-list${['en', 'es', 'it'].includes(lang) ? ' colloc-flow' : ''}`}>
         {items.map((c, i) => (
             <li className="colloc-item" key={`${c.text}-${i}`}>
               {/* 2026-12-01（用户选 A）：搭配文字**本身**就是跳转入口 —— 悬停变蓝下划线，
@@ -2582,6 +2593,15 @@ function WordFormsSection({ base, baseLabel = '所属词条', forms, formsLabel 
  * 中文按 `；，、` 拆，**段数对得上才配对**；对不上就整条保留原样，不硬配（免得张冠李戴）。
  * ⚠️ 导出是给展示闸 F6 用的：闸拿同一个函数算「页面应该出现哪几条」，对不上就红。
  */
+/**
+ * 2026-12-03（用户定）：搭配里的 `/` 统一成**前后各一个空格** ——
+ * 源头有的写 `take cover/shelter/refuge`、有的写 `take her pulse / temperature`，
+ * 同页两条挨着显示，斜杠距离不一致。只改展示，不动数据；中文侧不处理。
+ * 🔴 2026-12-07：提到模块级并导出 —— F6 闸必须用**同一个归一化**算期望值，
+ * 否则页面按 ` / ` 印、闸按原文比，三条真数据被报成「拆分对不上」。
+ */
+export const normCollocSlash = (s: string) => s.replace(/\s*\/\s*/g, ' / ');
+
 export function splitColloc(text: string, zh: string | null): { text: string; zh: string | null }[] {
   let ts = text.split(/\s*[;；]\s*/).map((t) => t.trim()).filter(Boolean);
   if (ts.length <= 1) {
@@ -2724,7 +2744,9 @@ export function EnglishEntryView({ entry, speakLocale, onWord, speak }: {
     + speakableRegions.reduce((n, k) => n + Math.max(0, distinctReadings(k).length - 3), 0)
     + unlabeledReadings.length;
   // 分组结果要在两处用到（组标题、以及"是不是唯一一组"），先算一次。
-  const senseGroups = groupEnSenses(readableSenses);
+  // 2026-12-08（用户定 B）：先把同一词源的义项聚拢，再按相邻分组 ——
+  //   否则词源 ① 被别的词源隔开时会切成两个块、各印一次该支总数（en `netty`）。
+  const senseGroups = groupEnSenses(sensesByEtymFirstSeen(readableSenses));
   // 2026-12-02（用户定 B）：多词源词条（全库 11,085 个）按**词源**把相邻的词性组
   //   包成一块，左侧一根 1px 淡竖线 —— 让「词源 ①」和它下面的名词/动词义项在视觉上
   //   连起来。单源词条不进这个类，页面一个像素都不变。
@@ -2788,10 +2810,6 @@ export function EnglishEntryView({ entry, speakLocale, onWord, speak }: {
   //   它们性质就是搭配，只是没挂义项、不能跳转；原来按「有没有义项」分流，会被
   //   错放进「其他例句」。
   const isColloc = (x: EnExample) => (x.tags ?? '').split('|').includes('collocation');
-  // 2026-12-03（用户定）：搭配里的 `/` 统一成**前后各一个空格** ——
-  //   源头有的写 `take cover/shelter/refuge`、有的写 `take her pulse / temperature`，
-  //   同页两条挨着显示，斜杠距离不一致。只改展示，不动数据；中文侧不处理。
-  const normCollocSlash = (s: string) => s.replace(/\s*\/\s*/g, ' / ');
   const collocationItems = [...new Map([
     ...entry.senses.flatMap((s) => s.examples.filter(isColloc)
       .flatMap((x) => splitColloc(x.text, x.zh)
@@ -2965,8 +2983,8 @@ export function EnglishEntryView({ entry, speakLocale, onWord, speak }: {
                 return (
                   <span className="phonetic-btn is-static" key={reg || '_'}
                         title={reg
-                          ? `本机没有${label}的语音包，音标照常显示`
-                          : '这一条读音没有标注地区，没有可对应的语音'}>
+                          ? '暂无音源'
+                          : '暂无音源'}>
                     {body}
                   </span>
                 );
@@ -2988,9 +3006,7 @@ export function EnglishEntryView({ entry, speakLocale, onWord, speak }: {
               if (!rd) return null;
               return (
                 <span className="phonetic-btn is-static" key="_first-quiet"
-                      title={k
-                        ? `本机没有${regionLabelOf(k)}的语音，音标照常显示`
-                        : '这条读音没有标注地区，没有可对应的语音'}>
+                      title="暂无音源">
                   <span className="phonetic-label">{regionLabelOf(k)}</span>
                   <span className="phonetic-value">{enIpa(rd)}</span>
                 </span>
@@ -3081,7 +3097,7 @@ export function EnglishEntryView({ entry, speakLocale, onWord, speak }: {
       {readableSenses.length > 0 && (
         <section className={`entry-section en-senses${etymRuns.length > 1 ? ' en-multi-etym' : ''}`}>
           <h3>释义<span className="section-count">（{etymologySummary}）</span>
-            <button className="examples-toggle en-minimal-toggle" type="button"
+            <button className="examples-toggle" type="button"
                     aria-pressed={minimal} onClick={() => setMinimal((v) => !v)}>
               {minimal ? '全部信息' : '仅显示释义'}
             </button>
@@ -3124,11 +3140,11 @@ export function EnglishEntryView({ entry, speakLocale, onWord, speak }: {
               const n = run.groups.reduce((acc, { grp }) => acc + grp.senses.length, 0);
               return (
                 <>
-                  <div className="etym-label">
+                  <div className="etym-label etym-unlabeled">
                     词源 <span className="etym-hash">#</span>
                     <span className="etym-count"> · {n} 条</span>
                   </div>
-                  <div className="etym-text etym-text-none">未标注词源</div>
+                  <div className="etym-text etym-text-none etym-unlabeled">未标注词源</div>
                 </>
               );
             })()}
@@ -3395,7 +3411,7 @@ export function EnglishEntryView({ entry, speakLocale, onWord, speak }: {
           //   不再用 `.rel-item` 加「·」挤成一行。
           <div className="en-form-bases">
             {formBases.map((f) => (
-              <div className="en-form-base" key={f.base}>
+              <div key={f.base}>
                 {f.clickable
                   ? <a className="rel-link" href={`#${hashFor(f.base)}`}
                        onClick={(ev) => { ev.preventDefault(); onWord(f.base); }}>{f.base}</a>
@@ -3421,8 +3437,7 @@ export function EnglishEntryView({ entry, speakLocale, onWord, speak }: {
       />
 
       {/* 2026-11-30（用户定）：搭配独立成区块（源头标 `collocation` 的短语用法）。 */}
-      <CollocationSection items={collocationItems} lang="en" onJumpSense={jumpToSense}
-          className="en-collocations" />
+      <CollocationSection items={collocationItems} lang="en" onJumpSense={jumpToSense} />
 
       {/* 2026-12-01：词条级例句（没挂到任何义项的那些，131 条 / 82 词）。
           原来服务层的 `JOIN sense` 把它们全滤掉了，一条到不了读者。 */}
@@ -3584,7 +3599,8 @@ export function SpanishEntryView({ entry, speakLocale, onWord, speak, onColloc }
   //    但对用户是**不可预测**的 —— 这个词展开 3 条、那个展开 12 条，说不出理由。
   //    固定条数至少是可解释的。
   // 分组结果在两处用到（渲染、以及算词源序号），先算一次。**不再切片。**
-  const esGroups = groupUnifiedByPos(entry.unifiedSenses);
+  // 2026-12-08（用户定 B）：先按词源聚拢（es 46 个词形受影响，如 `mula`）。
+  const esGroups = groupUnifiedByPos(sensesByEtymFirstSeen(entry.unifiedSenses));
   // 2026-11-17：长义项组默认 6 条，其余可展开。
   const [openEsGroups, setOpenEsGroups] = useState<Record<number, boolean>>({});
   // 2026-12-02：主音行之外还有读音（全库 33,517 个词条）—— 默认折叠，可展开到全部。
@@ -3812,7 +3828,7 @@ export function SpanishEntryView({ entry, speakLocale, onWord, speak, onColloc }
             className="phonetic-btn"
             onClick={() => playAccent('spain', 'es-ES')}
             disabled={!canPlayAccent('spain', 'es-ES')}
-            title={canPlayAccent('spain', 'es-ES') ? '播放语音' : '本机没有西语语音，音标照常显示'} type="button"
+            title={canPlayAccent('spain', 'es-ES') ? '播放语音' : '暂无音源'} type="button"
           >
             <span className="phonetic-label">西班牙</span>
             <span className="phonetic-value">
@@ -3829,7 +3845,7 @@ export function SpanishEntryView({ entry, speakLocale, onWord, speak, onColloc }
             className="phonetic-btn"
             onClick={() => playAccent('latam', 'es-MX')}
             disabled={!canPlayAccent('latam', 'es-MX')}
-            title={canPlayAccent('latam', 'es-MX') ? '播放语音' : '本机没有西语语音，音标照常显示'} type="button"
+            title={canPlayAccent('latam', 'es-MX') ? '播放语音' : '暂无音源'} type="button"
           >
             <span className="phonetic-label">拉丁美洲</span>
             <span className="phonetic-value">
@@ -3854,7 +3870,7 @@ export function SpanishEntryView({ entry, speakLocale, onWord, speak, onColloc }
             disabled={!canPlayAccent(singleAccent, singleLocale)}
             title={canPlayAccent(singleAccent, singleLocale)
               ? '播放语音'
-              : '本机没有西语语音，音标照常显示'} type="button"
+              : '暂无音源'} type="button"
           >
             {entry.phoneticRegion && (
               <span className="phonetic-label">{pronRegionLabel(entry.phoneticRegion)}</span>
@@ -3954,13 +3970,13 @@ export function SpanishEntryView({ entry, speakLocale, onWord, speak, onColloc }
                 //   与词源 ①/② 同一个 `.etym-label` 样式，不再叫「未标注来源」。
                 return (
                   <>
-                    <div className="etym-label">
+                    <div className="etym-label etym-unlabeled">
                       词源 <span className="etym-hash">#</span>
                       <span className="etym-count"> · {n} 条</span>
                     </div>
                     {/* 措辞只说到「未标注」为止：这些义项的 `entry_id` 没填上，
                         是我们建库时的关联缺口，不是源头明说过「没有词源」。 */}
-                    <div className="etym-text etym-text-none">未标注词源</div>
+                    <div className="etym-text etym-text-none etym-unlabeled">未标注词源</div>
                   </>
                 );
               })()}
@@ -4084,37 +4100,6 @@ export function SpanishEntryView({ entry, speakLocale, onWord, speak, onColloc }
         </section>
       ))}
 
-      {/* 词级关系：`derived`（派生词/习语）没有义项归属，单独成块。
-          义项级的已经跟着各自的义项显示了。 */}
-      {entry.relations.some((r) => !r.senseId) && (
-        <section className="entry-section es-entry-relations">
-          {/* 2026-12-02（用户定，照 en）：与 en 同名「词汇关系」；标签到内容的
-              距离像词形板块一样放到 10px（义项内保持 6px）。 */}
-          <h3>词汇关系</h3>
-          <RelationRow rels={entry.relations.filter((r) => !r.senseId)} onWord={onWord} allowAll />
-        </section>
-      )}
-
-      {/* 没落到可见义项的例句（`src_gloss` 匹配不上，或义项本身没有中文）：
-          仍要显示，只是归不到某条义项下。判据见 `esLooseExamples`。 */}
-      {esLooseExamples.length > 0 && (
-        <section className="entry-section examples-section">
-          {/* 2026-11-26（用户定）：有义项时叫「其他例句」—— 上面的义项里已经有例句，
-              这一块只是没挂到义项的。无义项的变形页/补收词头没有「其他」可言，仍叫「例句」。 */}
-          <h3>{entry.senses.length > 0 ? '其他例句' : '例句'}</h3>
-          <CollapsibleExamples
-            items={esLooseExamples}
-            limit={2}
-            render={(x) => (
-              <div className="sense-example" key={x.id}>
-                <div className="ex-es" lang="es"><EsExTags tags={x.tags} />{x.text}</div>
-                {x.zh && <div className="ex-zh"><FrText text={x.zh} /></div>}
-                {x.ref && <div className="ex-ref"><span className="ex-ref-from">——</span> {x.ref}</div>}
-              </div>
-            )} />
-        </section>
-      )}
-
       {/* 2026-12-02（用户定，照 en 十门统一）：**变形层单独一块，两个方向放在一起。**
           「所属词条 / 变位形式」= 这个词形属于谁（逆向）；「词形变化」= 这个词作为原形
           有哪些形式（正向）。原来一个在页面上方、一个在页面上方（两块独立 section）。
@@ -4193,7 +4178,7 @@ export function SpanishEntryView({ entry, speakLocale, onWord, speak, onColloc }
             )}
           </>
         ) : undefined}
-        baseLabel={entry.inflNotes.length > 0 ? '变位形式' : '参见'}
+        baseLabel={entry.inflNotes.length > 0 ? '所属词条' : '参见'}
         forms={
           entry.unifiedSenses.length > 0
             ? (shortForms.length > 0 ? (
@@ -4226,6 +4211,39 @@ export function SpanishEntryView({ entry, speakLocale, onWord, speak, onColloc }
       />
 
       <CollocationSection items={entry.collocations} lang="es" onColloc={onColloc} />
+
+      {/* 没落到可见义项的例句（`src_gloss` 匹配不上，或义项本身没有中文）：
+          仍要显示，只是归不到某条义项下。判据见 `esLooseExamples`。 */}
+      {esLooseExamples.length > 0 && (
+        <section className="entry-section examples-section">
+          {/* 2026-11-26（用户定）：有义项时叫「其他例句」—— 上面的义项里已经有例句，
+              这一块只是没挂到义项的。无义项的变形页/补收词头没有「其他」可言，仍叫「例句」。 */}
+          <h3>{entry.senses.length > 0 ? '其他例句' : '例句'}</h3>
+          <CollapsibleExamples
+            items={esLooseExamples}
+            limit={2}
+            render={(x) => (
+              <div className="sense-example" key={x.id}>
+                <div className="ex-es" lang="es"><EsExTags tags={x.tags} />{x.text}</div>
+                {x.zh && <div className="ex-zh"><FrText text={x.zh} /></div>}
+                {x.ref && <div className="ex-ref"><span className="ex-ref-from">——</span> {x.ref}</div>}
+              </div>
+            )} />
+        </section>
+      )}
+
+      {/* 词级关系：`derived`（派生词/习语）没有义项归属，单独成块。
+          义项级的已经跟着各自的义项显示了。 */}
+      {entry.relations.some((r) => !r.senseId) && (
+        <section className="entry-section es-entry-relations">
+          {/* 2026-12-02（用户定，照 en）：与 en 同名「词汇关系」；标签到内容的
+              距离像词形板块一样放到 10px（义项内保持 6px）。 */}
+          <h3>词汇关系</h3>
+          <RelationRow rels={entry.relations.filter((r) => !r.senseId)} onWord={onWord} allowAll />
+        </section>
+      )}
+
+
     </article>
   );
 }
@@ -4236,14 +4254,19 @@ export function SpanishEntryView({ entry, speakLocale, onWord, speak, onColloc }
 // 自包含，不复用西语的 SpanishEntryView。
 // ============================================================================
 
-function ItSenseChips({ sense, dualGender, entryTrans, entryPronominal }: {
-  sense: ItSense; dualGender?: boolean;
+function ItSenseChips({ sense, entryGender, entryTrans, entryPronominal }: {
+  sense: ItSense; entryGender?: string | null;
   entryTrans?: string | null; entryPronominal?: boolean;
 }) {
   const chips: { cls: string; text: string }[] = [];
-  // 仅双性名词逐义项标性别（il 半径 / la 收音机），单性词与词头徽标重复故略
-  if (dualGender && sense.gender)
-    chips.push({ cls: `g g-${sense.gender}`, text: `${IT_ARTICLE[sense.gender] || ''} ${GENDER_LABELS[sense.gender] || ''}` });
+  // 2026-12-07（用户定：「只要不影响意思，可以统一，样式也统一」）：
+  //   义项自己的性别在三种情况下都要显示：词头是双性（`mf`）、词头没有性别、
+  //   或义项性别与词头不同。单性与词头相同则略（重复）。样式与 es 一致：只用
+  //   `阳/阴`，不带冠词（`IT_ARTICLE` 那半截去掉）—— 性别本身已隐含常规冠词。
+  if (sense.gender && (entryGender == null
+      || entryGender === 'mf' || sense.gender !== entryGender)) {
+    chips.push({ cls: `g g-${sense.gender}`, text: GENDER_LABELS[sense.gender] || sense.gender });
+  }
   /* 🔴 2026-09-15 把 `sense.grammar` 接上页面 —— 18,818 条及物性标签收了一个月
        没渲染过（`[[it-display-layer-stage8]]`：数据层全绿不等于读者看得见）。
      ⚠️ 与词头徽标**互补而不重复**：
@@ -4341,7 +4364,9 @@ function ItExampleView({ ex }: { ex: ItExample }) {
       <div className="ex-it" lang="it">{ex.tags ? ex.tags.split('|').filter((t) => IT_EXAMPLE_TAG_LABELS[t]).map((t) => (
         <span key={t} className="ex-chip">{IT_EXAMPLE_TAG_LABELS[t]}</span>)) : null}{ex.text}</div>
       {ex.zh && <div className="ex-zh">{ex.zh}</div>}
-      {ex.ref && <div className="ex-ref">{ex.ref}</div>}
+      {/* 2026-12-04（it 美化，照 es/en）：出处排在最下面、破折号引出 —— 与两门同形。
+          it 库 `example.ref` 非空 5,876 条（15.4%），以前只印一个裸字符串。 */}
+      {ex.ref && <div className="ex-ref"><span className="ex-ref-from">——</span> {ex.ref}</div>}
     </div>
   );
 }
@@ -4503,10 +4528,32 @@ function RelationGroups({ groups, onWord }: {
   );
 }
 
-function ItRelationGroups({ groups, onWord }: {
-  groups: ItRelationGroup[]; onWord: (w: string) => void;
+/**
+ * 意语关系分组（2026-12-04 美化）。
+ *
+ * 与 en/es 的关系行同构：组顺序固定（近义→反义→上位→下位→整体→部分→同类→异体），
+ * 标签到目标两列 grid —— 换行后对齐第一个关系词、分隔点跟在词后而不是行首。
+ * 🔴 不改共用 `RelationGroups`：fr/pt/de/ja/ko/vi/ru 仍在用它，本轮只动 it
+ *    （「只动当前语言」）。
+ * 🔴 `alt_of` 在共用 `REL_LABELS` 里没有名字（en/ja/ko 有专属表，it/fr/pt/de 没有）
+ *    ⇒ 之前 it 页面上直接印英文 `alt_of`（7,995 条）。这里走 `IT_RELATION_LABELS`。
+ */
+function ItRelationGroups({ groups, onWord, allowAll = false }: {
+  groups: ItRelationGroup[]; onWord: (w: string) => void; allowAll?: boolean;
 }) {
-  return <RelationGroups groups={groups} onWord={onWord} />;
+  if (groups.length === 0) return null;
+  return (
+    <div className="rel-groups">
+      {[...groups].sort((a, b) => itRelationRank(a.kind) - itRelationRank(b.kind)).map((g) => (
+        <div className="rel-group it-rel-row" key={g.kind}>
+          <span className="rel-kind">{IT_RELATION_LABELS[g.kind] ?? REL_LABELS[g.kind] ?? g.kind}</span>
+          <span className="it-rel-targets">
+            <RelationTargets targets={g.targets} onWord={onWord} allowAll={allowAll} />
+          </span>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 export function ItalianEntryView({ entry, speakLocale, onWord, speak, onColloc }: {
@@ -4519,12 +4566,105 @@ export function ItalianEntryView({ entry, speakLocale, onWord, speak, onColloc }
   const voiceLangs = useVoiceLocales();
   const canSpeak = !voiceLangs || voiceLangs.has(speakLocale.toLowerCase());
   const [openItGroups, setOpenItGroups] = useState<Record<number, boolean>>({});
+  // 2026-12-04（it 美化，照 es）：**「仅显示释义 / 全部信息」**主开关。
+  //   仅释义时藏：英文/意语定义、义项关系、义项例句；
+  //   保留：词头、音标、词性分组、中文释义、徽标、词源、条数，
+  //   以及词形/搭配/其他例句/词条级关系这些**并列板块**。
+  //   ⚠️ 与例句开关同一套机制：body 类 + localStorage，视觉开关不重渲染。
+  const [minimal, setMinimal] = useState(() => {
+    try { return localStorage.getItem('dict-it-minimal') === '1'; } catch { return false; }
+  });
+  const applyMinimal = minimal && entry.senses.length > 0;
+  useEffect(() => {
+    document.body.classList.toggle('it-minimal', applyMinimal);
+    try { localStorage.setItem('dict-it-minimal', minimal ? '1' : '0'); } catch { /* 隐私模式 */ }
+    return () => document.body.classList.remove('it-minimal');
+  }, [applyMinimal, minimal]);
+  // 2026-12-04（it 美化，照 es/en）：词头吸顶，但**实测高度 ≥140px 就不吸顶**。
+  //   判据用渲染出来的高度，不用词长代理 —— 同样的词长在不同视口下占的屏不一样。
+  const headerRef = useRef<HTMLElement | null>(null);
+  const [tallHeader, setTallHeader] = useState(false);
+  useEffect(() => {
+    const el = headerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const check = () => setTallHeader(el.getBoundingClientRect().height >= 140);
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  // 2026-12-04（it 美化）：义项例句默认 2 条，其余**一次展开**（与 es/en 一致；
+  //   原来用共享的 `CollapsibleExamples` 每次 +10，四门两种说法）。
+  const [openItExamples, setOpenItExamples] = useState<Record<string, boolean>>({});
+  // 2026-12-04（it 美化，照 en/es）：主行最多 3 种读音（主音 + 2 条「另一读音」），
+  //   第 4 种起收进「更多 (N)」。原来固定只印 2 条 alt —— 3,358 个词形的
+  //   第 3 条起**页面上看不到**（最多 10 种）。it 库 `pronunciation.region` 全空，
+  //   所以没有地区标签可印（不是没抽，是这一列 120 万行都没有值）。
+  const [openMorePron, setOpenMorePron] = useState(false);
   // 分组结果在两处用到（渲染、以及算词源序号），先算一次。
-  const itGroups = groupItSenses(entry.senses);
+  // 2026-12-08（用户定 B）：先按词源聚拢（it 385 个词形受影响，如 `cocco`）。
+  const itGroups = groupItSenses(sensesByEtymFirstSeen(entry.senses));
   const itEtymOrder = etymOrder(itGroups);
+  // 2026-12-04（it 美化，照 es）：标题报「共 N 条 · 词源 ① N」；
+  //   无词源的义项单独成「词源 #」一支（`sameEtymGroup` 已按「未知独立成组」）。
+  const itSenseCountByEtym = new Map<string, number>();
+  for (const g of itGroups) {
+    if (g.etym) itSenseCountByEtym.set(g.etym, (itSenseCountByEtym.get(g.etym) ?? 0) + g.senses.length);
+  }
+  const itUnlabeled = entry.senses.filter((s) => !s.etymKey).length;
+  const itHasUnlabeled = itUnlabeled > 0 && itUnlabeled < entry.senses.length;
+  const itEtymologySummary = (() => {
+    const n = entry.senses.length;
+    const parts = [...itSenseCountByEtym.entries()]
+      .sort((a, b) => (itEtymOrder.get(a[0]) ?? 99) - (itEtymOrder.get(b[0]) ?? 99));
+    const hash = <span className="etym-hash">#</span>;
+    const tail = itHasUnlabeled ? <> · 词源 {hash} {itUnlabeled}</> : null;
+    // 有未标注支时不能再省略单支：否则页面上只有「词源 ② 5」、没有 ①。
+    if (parts.length <= 1 && !tail) return `共 ${n} 条`;
+    if (parts.length <= 3) {
+      return (
+        <>
+          共 {n} 条 ·{' '}
+          {parts.map(([k, c], i) => (
+            <Fragment key={k}>
+              {i > 0 ? ' · ' : ''}
+              {etymLabel(itEtymOrder.get(k) ?? 0)} {c}
+            </Fragment>
+          ))}
+          {tail}
+        </>
+      );
+    }
+    return <>共 {n} 条 · {parts.length} 支词源{tail}</>;
+  })();
+  const itEtymRuns: {
+    start: number; key: string | null;
+    groups: { grp: (typeof itGroups)[number]; gi: number }[];
+  }[] = [];
+  itGroups.forEach((grp, gi) => {
+    const last = itEtymRuns[itEtymRuns.length - 1];
+    if (!last || last.key !== grp.etym) itEtymRuns.push({ start: gi, key: grp.etym, groups: [] });
+    itEtymRuns[itEtymRuns.length - 1].groups.push({ grp, gi });
+  });
+  // 只有真会渲染出词源块的分支才画符号（单词源且源头没正文时 `EtymologyNote`
+  // 返回 null，凭空画一个 `└` 是造假）。无词源支现在编成「词源 #」并排在最末
+  // ⇒ 多支时它也画 ├/└，与其他词源同构。
+  const itConnectorStarts = new Set(itEtymRuns
+    .filter((r) => (itEtymRuns.length > 1 ? true : !!r.key && !!entry.etymologyTexts?.[r.key]))
+    .map((r) => r.start));
+  const itLastConnectorStart = itConnectorStarts.size ? Math.max(...itConnectorStarts) : -1;
+  // 组头读音归属判据（`readingBelongsTo`）用的「本页全部词条 id」——算一次，别在 map 里重算。
+  const itAllEntryIds = itGroups.map((g) => g.entryId);
+  // 2026-12-07：复数移进词形区时，**单复同形**的词（复数 = 词头本身）不再重复列一行 ——
+  // 它会变成一个指向自己的链接，且 `numberNote` 已经把这个事实说出来了。
+  const itPluralForms = entry.plurals.filter((p) => p.form !== entry.word);
   const isVerb = !!entry.pos && entry.pos.split('/').includes('v');
   const isNoun = !!entry.pos && entry.pos.split('/').some((p) => p === 'n' || p === 'name');
-  const showStubPos = entry.isLemma && !!entry.pos && !entry.senses.some((s) => s.pos);
+  // 2026-12-04（it 美化，照 es 2026-12-03）：**无释义的词条不再标词性徽标** ——
+  // 补收词头的 `adj` 是从变形形反推的结构信息，没有释义撑着只会让读者困惑
+  // （`piante` 等）。有义项才显示。
+  const showStubPos = entry.senses.length > 0
+    && entry.isLemma && !!entry.pos && !entry.senses.some((s) => s.pos);
   // 🔴 2026-08-21 词头徽标的**归属守卫**。
   //    `isNoun`/`isVerb` 读的是 `dict.pos`（`contr/n/v` 这样的**词形级**斜杠串），
   //    只要这个拼写有一种名词用法就为真；而 `entry.gender`/`plural`/`aux` 同样是
@@ -4552,7 +4692,8 @@ export function ItalianEntryView({ entry, speakLocale, onWord, speak, onColloc }
   const verbBadge = posScope.length === 0 ? isVerb : posScope.includes('verb');
   return (
     <article className="entry-detail">
-      <header className="entry-header">
+      <header ref={headerRef}
+              className={`entry-header${tallHeader ? ' entry-header-tall' : ''}`}>
         <h2 className="entry-word">{entry.word}</h2>
       </header>
 
@@ -4561,23 +4702,49 @@ export function ItalianEntryView({ entry, speakLocale, onWord, speak, onColloc }
           多读音的词（99,048 个）把其余读音并排列出：`ancora` 名词「锚」ˈaŋkora
           与副词「还」aŋˈkora 是真的两个读音，只显示一个等于告诉用户另一个是错的。
           ⚠️ 严式转写用方括号，音位式用斜杠 —— 定界符的差别本身是信息（六语种存裸约定）。*/}
-      {entry.ipa && (
-        <div className="phonetic-row">
-          <button className="phonetic-btn" onClick={() => speak(entry.word, speakLocale)}
-                disabled={!canSpeak} title={canSpeak ? '播放语音' : '本机没有该语言的语音，音标照常显示'} type="button">
-            <span className="phonetic-value">/{entry.ipa}/</span>
-            <SpeakerIcon />
-          </button>
-          {entry.readings.filter((r) => !r.isPrimary).slice(0, 2).map((r) => (
-            <span className="phonetic-btn phonetic-alt" key={r.ipa}
-                  title={`另一读音 · 来源 ${r.src}`}>
-              <span className="phonetic-value">
-                {r.notation === 'narrow' ? `[${r.ipa}]` : `/${r.ipa}/`}
+      {entry.ipa && (() => {
+        // 2026-12-04（it 美化，照 en/es）：主行最多 3 种，其余「更多」。
+        //   主音的定界符跟着它自己的记法：85 条主音是窄式（`[...]`），
+        //   原来一律包 `/.../` —— 把窄式标成音位式，是**说错**不是排版。
+        const main = entry.readings.find((r) => r.isPrimary) ?? null;
+        const alts = entry.readings.filter((r) => !r.isPrimary);
+        const inline = alts.slice(0, 2);
+        const rest = alts.slice(2);
+        const moreOpen = openMorePron || expandAll();
+        const delim = (notation: string, ipa: string) =>
+          notation === 'narrow' ? `[${ipa}]` : `/${ipa}/`;
+        return (
+          <div className="phonetic-row">
+            <button className="phonetic-btn" onClick={() => speak(entry.word, speakLocale)}
+                  disabled={!canSpeak} title={canSpeak ? '播放语音' : '暂无音源'} type="button">
+              <span className="phonetic-value">{delim(main?.notation ?? 'phonemic', entry.ipa)}</span>
+              <SpeakerIcon />
+            </button>
+            {/* 2026-12-07（用户定）：与 en/es 一致 —— 行内每条读音都保留胶囊外壳；
+                没有独立播放的用 `is-static`（不可点、无喇叭），不再用 `.phonetic-alt`
+                画成纯文本（那是 2026-11-25 的旧决定，跨门不一致）。 */}
+            {inline.map((r) => (
+              <span className="phonetic-btn is-static" key={r.ipa}
+                    title="暂无音源">
+                <span className="phonetic-value">{delim(r.notation, r.ipa)}</span>
               </span>
-            </span>
-          ))}
-        </div>
-      )}
+            ))}
+            {moreOpen && rest.map((r) => (
+              <span className="phonetic-more-row" key={r.ipa}>
+                <span className="phonetic-more-values">
+                  <span className="phonetic-value">{delim(r.notation, r.ipa)}</span>
+                </span>
+              </span>
+            ))}
+            {rest.length > 0 && !expandAll() && (
+              <button className="phonetic-more-btn" type="button"
+                      onClick={() => setOpenMorePron((v) => !v)}>
+                {moreOpen ? '收起' : `更多 (${rest.length})`}
+              </button>
+            )}
+          </div>
+        );
+      })()}
 
       {/* 真人录音（阶段 6a 收的 12,188 条 URL）。放在合成音之前 ——
           方针④的三级兜底是「真人 > 工具生成 > 浏览器 TTS」，顺序就是权威顺序。 */}
@@ -4590,20 +4757,10 @@ export function ItalianEntryView({ entry, speakLocale, onWord, speak, onColloc }
 
       {/* 意语本质徽标：动词看助动词/变位类/及物性，名词看性别/复数；CEFR 难度贯穿所有词性 */}
       <div className="entry-meta-row entry-badges">
-        {entry.level && <span className={`badge cefr cefr-${entry.level[0]}`}>{entry.level}</span>}
+        {/* 2026-12-04（it 美化，照 es 2026-12-03）：CEFR 加前缀 —— 读者不知道 `A1` 是什么。 */}
+        {entry.level && <span className={`badge cefr cefr-${entry.level[0]}`}>CEFR {entry.level}</span>}
         {nounBadge && entry.gender && (
           <span className={`badge g g-${entry.gender}`}>{GENDER_LABELS[entry.gender] || entry.gender}性</span>
-        )}
-        {/* 🔴 2026-08-19：意语的双复数装不进单列 —— `braccio` 有 braccia（阴，人的手臂）
-            与 bracci（阳，器物的臂）两个，全库 1,833 个词这样。现在铺全部。 */}
-        {nounBadge && entry.plurals.map((p) => (
-          <span className="badge plural" key={p.form}>
-            复数 {p.form}
-            {p.gender && <span className="plural-shift">〈{GENDER_LABELS[p.gender]}〉</span>}
-          </span>
-        ))}
-        {nounBadge && entry.numberNote && (
-          <span className="badge num">{IT_NUMBER_NOTE_LABELS[entry.numberNote] || entry.numberNote}</span>
         )}
         {verbBadge && entry.aux && (
           <span className={`badge aux aux-${entry.aux}`}>{IT_AUX_LABELS[entry.aux]}</span>
@@ -4611,30 +4768,15 @@ export function ItalianEntryView({ entry, speakLocale, onWord, speak, onColloc }
         {verbBadge && entry.conj && (
           <span className="badge conj">{IT_CONJ_LABELS[entry.conj] || entry.conj}</span>
         )}
+        {/* 2026-12-04（it 美化，照 es G32）：及物性/代动词用语义色（玫红/紫），
+            与 es 同一套 —— 原来只是灰底 tag，和「地区/语域」混在一起看不出来。 */}
         {verbBadge && entry.transitivity && (
-          <span className="badge tag">{TRANS_LABELS[entry.transitivity] || entry.transitivity}</span>
+          <span className="badge tag trans">{TRANS_LABELS[entry.transitivity] || entry.transitivity}</span>
         )}
-        {entry.pronominal && <span className="badge tag">代动词</span>}
+        {entry.pronominal && <span className="badge tag refl">代动词</span>}
         {showStubPos && <span className="badge pos">{posLabel(entry.pos)}</span>}
       </div>
 
-      {/* 异性复数（metaplasmic）提示：意语招牌，braccio(阳)→braccia(阴)。
-          🔴 同时给出另一个「规则复数」——这类词的两个复数**意思不同**
-          （braccia 是人的手臂、bracci 是器物的臂），只显示一个等于告诉用户另一个不存在。 */}
-      {nounBadge && entry.plurals.some((p) => p.gender) && (() => {
-        const shifted = entry.plurals.find((p) => p.gender)!;
-        const others = entry.plurals.filter((p) => p !== shifted);
-        return (
-          <div className="it-note">
-            异性复数：单数 <b>{entry.word}</b>（{GENDER_LABELS[entry.gender || 'm']}）→ 复数{' '}
-            <b>{shifted.form}</b>（{GENDER_LABELS[shifted.gender!]}）
-            {others.length > 0 && (
-              <>；另有 <b>{others.map((p) => p.form).join('、')}</b>
-              （{GENDER_LABELS[entry.gender || 'm']}）</>
-            )}
-          </div>
-        );
-      })()}
 
       {/* 🔴 2026-08-16 去掉 `entry.isLemma &&`（用户查 `TVTB` 时发现的）。
           `is_lemma` 是七月压平结构时打的标，那会儿还没有 entry/sense 分层，
@@ -4643,100 +4785,173 @@ export function ItalianEntryView({ entry, speakLocale, onWord, speak, onColloc }
           于是有义项也整块不渲染。实测 **8,552 个词形**（有义项词形的 2.5%）中招。
           现在判据就是事实本身：有可见义项就显示。es 早已是这个写法（它做过义项分层重构）；
           fr/pt/de 三个渲染器仍留着老条件，记在 `it-CONVENTIONS` 待办，本轮不越界。 */}
+      {/* 2026-12-04（it 美化，照 es）：无释义的词条把提示放进释义模块，
+          不再让读者看到一个没有释义的页面、也不知道是坏事还是没发布。 */}
+      {entry.senses.length === 0 && (
+        <section className="entry-section it-senses">
+          <h3>释义</h3>
+          <p className="detail-blank">暂无可发布的释义</p>
+        </section>
+      )}
       {entry.senses.length > 0 && (
-        <section className="entry-section">
-          <h3>释义<ExamplesToggle /></h3>
-          {itGroups.map((grp, gi, all) => (
-            <div className="pos-group" key={gi}>
+        <section className={`entry-section it-senses${itEtymRuns.length > 1 ? ' it-multi-etym' : ''}`}>
+          {/* 2026-12-04（it 美化，照 es）：标题报「共 N 条 · 词源 ① N」；
+              多词源把相邻词性组包成一块、左侧画 ├/└ 分支符。 */}
+          <h3>释义<span className="section-count">（{itEtymologySummary}）</span>
+            <button className="examples-toggle" type="button"
+                    aria-pressed={minimal} onClick={() => setMinimal((v) => !v)}>
+              {minimal ? '全部信息' : '仅显示释义'}
+            </button>
+            <ExamplesToggle disabled={minimal} />
+          </h3>
+          {itEtymRuns.map((run) => (
+            <div className={`etym-group${itConnectorStarts.has(run.start)
+              ? ` etym-group-labeled${run.start === itLastConnectorStart ? ' etym-group-end' : ' etym-group-mid'}`
+              : ''}`} key={run.start}>
               {/* 词源分块（2026-09-12）。只在**真有多个词源**时出现；序号按出场顺序，
                   不回显源头编号（两个来源的编号不是同一个命名空间，见 etymOrder）。
-                  ⚠️ 只印序号不印词源正文 —— kaikki 给了 etymology_text，建库时没收，
-                     编一句「源自拉丁语」是造假。已记账，要补得回源重抽。 */}
-              {/* 词源（2026-09-14 接上正文；2026-10-27 B18 单词源也印，见 `EtymBlock`）。 */}
-              <EtymBlock groups={itGroups} i={gi} order={itEtymOrder}
-                  texts={entry.etymologyTexts} editions={entry.etymologyEditions} />
-              {grp.pos && (
-                <div className="pos-group-label">
-                  {posLabel(grp.pos)}
-                  {/* 🔴 2026-08-19：把**这一组专属的读音**标在组头上。
-                      `ancora` 名词「锚」是 ˈankora、副词「还」是 anˈkora —— 以前两条读音
-                      并排堆在词头，用户没法知道哪条配哪组义项（1,944 个同形异读词形）。
-                      ⚠️ 判据是「这条读音**专属**于本词条」——共用读音已经在词头那行
-                      显示过，再铺一遍只是重复。这里回答的是「这一组有没有自己的读音」，
-                      与「这一组该读什么」是两个问题。
-                      🔴 2026-08-19：判据搬进 `readingBelongsTo`（dict-core），
-                      组件与契约闸**共用同一份实现** —— 判据分两份写就会像上次那样
-                      在闸里报 67 条假红。 */}
-                  {/* ⚠️ 只在**分了多组**时标：单组页面上，词头那行已经把读音显示过了，
-                      再在组头重复一遍是噪声（`braccio` 只有一个名词组）。 */}
-                  {(all.length > 1 ? entry.readings.filter(
-                    (r) => readingBelongsTo(r, grp.entryId, all.map((g) => g.entryId))) : [])
-                    .slice(0, 1).map((r) => (
-                      <span className="pos-group-ipa" key={r.ipa}>
-                        {r.notation === 'narrow' ? `[${r.ipa}]` : `/${r.ipa}/`}
-                      </span>
-                    ))}
-                </div>
-              )}
-              <ol className="sense-list">
-                {(openItGroups[gi] || expandAll() ? grp.senses : grp.senses.slice(0, SENSE_PREVIEW)).map((s, i) => (
-                  <li className="sense-item" key={i}>
-                    <div className="sense-zh">
-                      {s.zh || <span className="sense-missing">（待补）</span>}
-                      <ItSenseChips
-                        sense={s}
-                        dualGender={entry.gender === 'mf'}
-                        entryTrans={entry.transitivity}
-                        entryPronominal={entry.pronominal}
-                      />
+                  词源（2026-09-14 接上正文；2026-10-27 B18 单词源也印，见 `EtymBlock`）。 */}
+              <EtymBlock groups={itGroups} i={run.start} order={itEtymOrder}
+                  texts={entry.etymologyTexts} editions={entry.etymologyEditions}
+                  countByEtym={itSenseCountByEtym} forceHead={itHasUnlabeled} />
+              {/* 2026-12-04（it 美化，照 es）：无词源的义项也给它一个与「词源 ①」
+                  同格式的标题（`entry_id` 有 2,288 条没填上），视觉统一 ——
+                  只有词条确实有别的词源分支时才加，免得普通词条页顶一个「未标注」。 */}
+              {run.key === null && itSenseCountByEtym.size > 0 && (() => {
+                const n = run.groups.reduce((acc, { grp }) => acc + grp.senses.length, 0);
+                return (
+                  <>
+                    <div className="etym-label etym-unlabeled">
+                      词源 <span className="etym-hash">#</span>
+                      <span className="etym-count"> · {n} 条</span>
                     </div>
-                    {/* 🔴 2026-08-16 补上 `s.it`（用户问「怎么没见过 en 和 it 同时出现」时发现的）。
-                        阶段 1.5–3 往库里导了 89,531 条**意语原文释义**，接口也一直在返回，
-                        但这里只渲染了 `s.en` —— 于是那批全部看不见。
-                        实测 52,909 条义项 en+it 都有、36,245 条**只有 it**（英文版没收的义项）。
-                        样式复用 es 那套 `.sense-src`，EN / IT 两个语言标记并排。 */}
-                    {s.en && (
-                      <div className="sense-src" lang="en">
-                        <span className="sense-src-lang">EN</span>{s.en}
-                      </div>
+                    {/* 措辞只说到「未标注」为止：是我们建库时的关联缺口，不是源头明说过「没有词源」。 */}
+                    <div className="etym-text etym-text-none etym-unlabeled">未标注词源</div>
+                  </>
+                );
+              })()}
+              {run.groups.map(({ grp, gi }) => (
+                <div className="pos-group" key={gi}>
+                  {grp.pos && (
+                    <div className="pos-group-label">
+                      {posLabel(grp.pos)}
+                      {/* 🔴 2026-08-19：把**这一组专属的读音**标在组头上。
+                          `ancora` 名词「锚」是 ˈankora、副词「还」是 anˈkora —— 以前两条读音
+                          并排堆在词头，用户没法知道哪条配哪组义项（1,944 个同形异读词形）。
+                          ⚠️ 判据是「这条读音**专属**于本词条」——共用读音已经在词头那行
+                          显示过，再铺一遍只是重复。这里回答的是「这一组有没有自己的读音」，
+                          与「这一组该读什么」是两个问题。
+                          🔴 2026-08-19：判据搬进 `readingBelongsTo`（dict-core），
+                          组件与契约闸**共用同一份实现** —— 判据分两份写就会像上次那样
+                          在闸里报 67 条假红。 */}
+                      {/* ⚠️ 只在**分了多组**时标：单组页面上，词头那行已经把读音显示过了，
+                          再在组头重复一遍是噪声（`braccio` 只有一个名词组）。 */}
+                      {(itGroups.length > 1 ? entry.readings.filter(
+                        (r) => readingBelongsTo(r, grp.entryId, itAllEntryIds)) : [])
+                        .slice(0, 1).map((r) => (
+                          <span className="pos-group-ipa" key={r.ipa}>
+                            {r.notation === 'narrow' ? `[${r.ipa}]` : `/${r.ipa}/`}
+                          </span>
+                        ))}
+                    </div>
+                  )}
+                  <ol className="sense-list">
+                    {(openItGroups[gi] || expandAll() ? grp.senses : grp.senses.slice(0, SENSE_PREVIEW)).map((s, si) => (
+                      <li className="sense-item" key={si}>
+                        <div className="sense-zh">
+                          {s.zh || <span className="sense-missing">（待补）</span>}
+                          <ItSenseChips
+                            sense={s}
+                            entryGender={entry.gender}
+                            entryTrans={entry.transitivity}
+                            entryPronominal={entry.pronominal}
+                          />
+                        </div>
+                        {/* 🔴 2026-08-16 补上 `s.it`（用户问「怎么没见过 en 和 it 同时出现」时发现的）。
+                            阶段 1.5–3 往库里导了 89,531 条**意语原文释义**，接口也一直在返回，
+                            但这里只渲染了 `s.en` —— 于是那批全部看不见。
+                            实测 52,909 条义项 en+it 都有、36,245 条**只有 it**（英文版没收的义项）。
+                            样式复用 es 那套 `.sense-src`，EN / IT 两个语言标记并排。
+                            2026-12-04（it 美化，照 es）：默认压 3 行 + 「全文」，DOM 仍是全文
+                            —— 读取路径（复制/闸）不受影响。 */}
+                        {s.en && (
+                          <ClampText className="sense-src" lang="en" toggleClass="clamp-toggle-src">
+                            <span className="sense-src-lang">EN</span>{s.en}
+                          </ClampText>
+                        )}
+                        {s.it && (
+                          <ClampText className="sense-src" lang="it" toggleClass="clamp-toggle-src">
+                            <span className="sense-src-lang">IT</span>{s.it}
+                          </ClampText>
+                        )}
+                        {/* 2026-12-04：异体指针（7,995 条）——服务层一直在返回，
+                            展示层从来没见过（见 `ItSense.altOf` 的注释）。
+                            位置照 en：原文定义之后、关系之前。 */}
+                        {s.altOf.length > 0 && (
+                          <div className="sense-altof">
+                            异体：{s.altOf.map((a, i) => (
+                              <span className="rel-item" key={i} title={a.zh ?? undefined}>{a.target}</span>
+                            ))}
+                          </div>
+                        )}
+                        {/* 🔴 这条义项自己的语义关系（2026-09-12 补）。
+                            起因：用户问块序时我才发现 it/fr 的义项里**根本没有关系块** ——
+                            而库里 it 有 27,993 条、fr 有 31,136 条可见关系是挂在义项上的，
+                            一直被当成词条级渲染 ⇒ **归属丢了**，读者看不出「近义 X」
+                            属于第 1 条义项还是第 5 条。受影响的多义项词 it 4,721 / fr 4,946。
+                            与 de 例句那次同一个形状：数据全对、接口有字段、**组件没读**
+                            （`[[it-display-layer-stage8]]`）。
+                            ⚠️ 位置按六门规范序列：原文定义之后、例句之前
+                            （`contract-check-layout.tsx`）。
+                            ⚠️ 词条级那一份现在只留 `sense_id` 为空的 + 挂在隐藏义项上的，
+                            并去掉了与义项级重复的 (类型, 目标) —— 否则同一条印两遍
+                            （it 9,173 组 / fr 7,153 组，见 `relations.ts`）。 */}
+                        {s.relations.length > 0 && (
+                          <div className="sense-rels">
+                            <ItRelationGroups groups={s.relations} onWord={onWord} />
+                          </div>
+                        )}
+                        {/* 挂在这条义项上的例句。中文 100%（阶段 5 全量翻译），
+                            所以这里不做「有没有中文」的分支 —— 有就一定有。
+                            2026-12-04（it 美化，照 es）：默认 2 条，其余**一次展开**
+                            （原来用共享组件每次 +10，两门两种说法）。 */}
+                        <div className="it-sense-examples">
+                          {(() => {
+                            const exKey = `${gi}-${si}`;
+                            const exOpen = !!openItExamples[exKey];
+                            const exAll = s.examples;
+                            const exShown = (exOpen || expandAll()) ? exAll : exAll.slice(0, 2);
+                            return (
+                              <>
+                                {exShown.map((x, xi) => <ItExampleView ex={x} key={xi} />)}
+                                {exAll.length > 2 && (
+                                  <div className="sense-example">
+                                    <button className="rel-more ex-more" type="button"
+                                            onClick={() => setOpenItExamples((v) => ({ ...v, [exKey]: !v[exKey] }))}>
+                                      {exOpen ? '收起' : `展开其余 ${exAll.length - 2} 条`}
+                                    </button>
+                                  </div>
+                                )}
+                              </>
+                            );
+                          })()}
+                        </div>
+                      </li>
+                    ))}
+                    {grp.senses.length > SENSE_PREVIEW && (
+                      <li className="sense-more-row">
+                        {!openItGroups[gi] && (
+                          <span className="sense-more-num">{SENSE_PREVIEW + 1}.</span>
+                        )}
+                        <button className="rel-more sense-more-btn" type="button"
+                                onClick={() => setOpenItGroups((v) => ({ ...v, [gi]: !v[gi] }))}>
+                          {openItGroups[gi] ? '收起' : `…展开剩余 ${grp.senses.length - SENSE_PREVIEW} 条义项`}
+                        </button>
+                      </li>
                     )}
-                    {s.it && (
-                      <div className="sense-src" lang="it">
-                        <span className="sense-src-lang">IT</span>{s.it}
-                      </div>
-                    )}
-                    {/* 🔴 这条义项自己的语义关系（2026-09-12 补）。
-                        起因：用户问块序时我才发现 it/fr 的义项里**根本没有关系块** ——
-                        而库里 it 有 27,993 条、fr 有 31,136 条可见关系是挂在义项上的，
-                        一直被当成词条级渲染 ⇒ **归属丢了**，读者看不出「近义 X」
-                        属于第 1 条义项还是第 5 条。受影响的多义项词 it 4,721 / fr 4,946。
-                        与 de 例句那次同一个形状：数据全对、接口有字段、**组件没读**
-                        （`[[it-display-layer-stage8]]`）。
-                        ⚠️ 位置按六门规范序列：原文定义之后、例句之前
-                        （`contract-check-layout.tsx`）。
-                        ⚠️ 词条级那一份现在只留 `sense_id` 为空的 + 挂在隐藏义项上的，
-                        并去掉了与义项级重复的 (类型, 目标) —— 否则同一条印两遍
-                        （it 9,173 组 / fr 7,153 组，见 `relations.ts`）。 */}
-                    {s.relations.length > 0 && (
-                      <div className="sense-rels">
-                        <ItRelationGroups groups={s.relations} onWord={onWord} />
-                      </div>
-                    )}
-                    {/* 挂在这条义项上的例句。中文 100%（阶段 5 全量翻译），
-                        所以这里不做「有没有中文」的分支 —— 有就一定有。 */}
-                    <CollapsibleExamples items={s.examples} limit={2}
-                      render={(x, xi) => <ItExampleView ex={x} key={xi} />} />
-                  </li>
-                ))}
-                {grp.senses.length > SENSE_PREVIEW && (
-                  <li className="sense-more-row">
-                    <button className="rel-more" type="button"
-                            onClick={() => setOpenItGroups((v) => ({ ...v, [gi]: !v[gi] }))}>
-                      {openItGroups[gi] ? '收起' : `展开其余 ${grp.senses.length - SENSE_PREVIEW} 条`}
-                    </button>
-                  </li>
-                )}
-              </ol>
+                  </ol>
+                </div>
+              ))}
             </div>
           ))}
         </section>
@@ -4744,71 +4959,105 @@ export function ItalianEntryView({ entry, speakLocale, onWord, speak, onColloc }
       <OrphanEtym used={itGroups.map((g) => g.etym)} texts={entry.etymologyTexts}
           editions={entry.etymologyEditions} />
 
-      {/* 变位形式：指回原形；原形连带助动词/性别一起显示 */}
-      {entry.baseForms.length > 0 && (
-        <section className="entry-section">
-          <h3>变位形式</h3>
-          {/* 🔴 2026-08-19：`braccio` 既是名词「手臂」，又是动词 `bracciare` 的变位形
-              （源头就是两个词源）。这一块直接摆在名词释义下面，看起来像是名词的变位 ——
-              有人看这一页时正是这么误读的，还建议把整块删掉。**删掉会丢真信息**：
-              用户在文章里划到 `io braccio` 需要知道它是动词形。⇒ 不删，说清楚它是另一个词。 */}
-          {/* 🔴 2026-08-21：这句开场白原来是无条件的，对 `sentirsi` 说反了 ——
-              `sentirsi` **就是** `sentire` 的自反形式（`inflection.tags` 里明写着
-              form-of/reflexive），不是「碰巧同形的另一个词」。全库 1,418 行这样。
-              ⇒ 全部原形都是自反关系时换一句话说；混合时按同形处理（更保守）。 */}
-          {entry.senses.length > 0 && (() => {
-            const refl = entry.reflexiveOf ?? [];
-            const allRefl = refl.length > 0 && entry.baseForms.every((b) => refl.includes(b));
-            return (
-              <div className="it-note it-homograph">
-                {allRefl ? (
-                  <>下面是 <b>{entry.word}</b> 作为{' '}
-                    {entry.baseForms.map((b, i) => (
-                      <span key={b}>{i > 0 && '、'}<b>{b}</b></span>
-                    ))}{' '}自反形式的变位。</>
-                ) : (
-                  <>下面这些与上面的释义不是同一个词 —— <b>{entry.word}</b> 这个拼写同时还是{' '}
-                    {entry.baseForms.map((b, i) => (
-                      <span key={b}>{i > 0 && '、'}<b>{b}</b></span>
-                    ))}{' '}的变位形式。</>
-                )}
-              </div>
-            );
-          })()}
-          {entry.inflNotes.length > 0 && (
-            <ul className="infl-notes">
-              {entry.inflNotes.map((n, i) => <li key={i}>{n}</li>)}
-            </ul>
-          )}
-          <div className="base-list">
-            {entry.baseForms.map((bw) => {
-              const base = entry.bases.find((b) => b.word === bw);
-              return (
-                <div className="base-item" key={bw}>
-                  <a className="base-word" href={`#${hashFor(bw)}`}
-                    onClick={(e) => { e.preventDefault(); onWord(bw); }}>
-                    {bw}
-                  </a>
-                  {base?.pos && <span className="base-pos">{posLabel(base.pos)}</span>}
-                  {base?.aux && <span className="base-pos">{IT_AUX_LABELS[base.aux]}</span>}
-                  {base?.gender && <span className="base-pos">{GENDER_LABELS[base.gender]}性</span>}
-                  {base && base.senses.length > 0 && (() => {
-                    const zhs = base.senses.map((s) => s.zh).filter(Boolean) as string[];
-                    const CAP = 4;
-                    const shown = zhs.slice(0, CAP).join('；');
-                    return (
-                      <span className="base-senses">
-                        {shown}
-                        {zhs.length > CAP && <span className="base-more">… 共 {zhs.length} 义，点词查看</span>}
+      {/* 词形（2026-12-04，it 美化，照 es/en）：统一外壳「词形」+ 两个槽。
+          逆向「变位形式/参见」= 这个词形属于谁；正向形式意语暂不提供（没有 `forms`）。
+          原来是一个独立的「变位形式」区块，说明行是拼好的字符串（`braccio 的 阳性复数`）、
+          原形不可点。现在服务层同时给结构化的 `inflItems`，这里渲染成 `原形（标签）`。 */}
+      <WordFormsSection
+        base={(entry.inflItems.length > 0 || entry.baseForms.length > 0) ? (
+          <>
+            {entry.baseForms.length > 0 && (
+              <div className="exchange-list form-base-list">
+                {entry.baseForms.map((bw) => {
+                  const base = entry.bases.find((b) => b.word === bw);
+                  const zhs = (base?.senses ?? []).map((s) => s.zh).filter(Boolean) as string[];
+                  const CAP = 4;
+                  const shown = zhs.slice(0, CAP).join('；');
+                  return (
+                    <span className="rel-item" key={bw}>
+                      <a className="rel-link" href={`#${hashFor(bw)}`}
+                        onClick={(e) => { e.preventDefault(); onWord(bw); }}>{bw}</a>
+                      <span className="exchange-label">
+                        （<strong className="form-base-tag">原形</strong>
+                        {base?.pos && <>，{posLabel(base.pos)}</>}
+                        {base?.aux && <>，{IT_AUX_LABELS[base.aux]}</>}
+                        {base?.gender && <>，{GENDER_LABELS[base.gender]}性</>}
+                        {zhs.length > 0 && (
+                          <>，[{shown}
+                            {zhs.length > CAP && <span className="base-more">… 共 {zhs.length} 义</span>}]
+                          </>
+                        )}
+                        ）
                       </span>
-                    );
-                  })()}
+                    </span>
+                  );
+                })}
+              </div>
+            )}
+            {entry.inflItems.length > 0 && (
+              <div className="infl-notes it-infl-notes">
+                {entry.inflItems.map((n, i) => (
+                  <div key={i}>
+                    {n.base ? (
+                      <>
+                        <a className="rel-link" href={`#${hashFor(n.base)}`}
+                          onClick={(e) => { e.preventDefault(); onWord(n.base!); }}>{n.base}</a>
+                        （{n.label}）
+                      </>
+                    ) : n.label}
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
+        ) : undefined}
+        forms={nounBadge && (itPluralForms.length > 0 || entry.numberNote) ? (
+          <>
+            {/* 2026-12-07（用户定）：复数与「数」的信息从词头移到词形区。
+                🔴 意语的双复数装不进单列 —— `braccio` 有 braccia（阴，人的手臂）
+                与 bracci（阳，器物的臂）两个，全库约 2,000 个词这样；只显示一个
+                等于告诉用户另一个不存在。 */}
+            {itPluralForms.length > 0 && (
+              <div className="exchange-list">
+                {itPluralForms.map((p) => (
+                  <span className="exchange-item" key={p.form}>
+                    <a className="rel-link" href={`#${hashFor(p.form)}`}
+                       onClick={(e) => { e.preventDefault(); onWord(p.form); }}>{p.form}</a>
+                    （{p.gender
+                      ? `${GENDER_LABELS[p.gender]}性复数`
+                      : entry.plurals.some((x) => x.gender) && entry.gender
+                        ? `${GENDER_LABELS[entry.gender]}性复数`
+                        : '复数'}）
+                  </span>
+                ))}
+              </div>
+            )}
+            {entry.numberNote && (
+              <div className="exchange-list">
+                <span className="exchange-item">
+                  （{IT_NUMBER_NOTE_LABELS[entry.numberNote] || entry.numberNote}）
+                </span>
+              </div>
+            )}
+            {entry.plurals.some((p) => p.gender) && (() => {
+              const shifted = entry.plurals.find((p) => p.gender)!;
+              const others = entry.plurals.filter((p) => p !== shifted);
+              return (
+                <div className="it-note">
+                  异性复数：单数 <b>{entry.word}</b>（{GENDER_LABELS[entry.gender || 'm']}）→ 复数{' '}
+                  <b>{shifted.form}</b>（{GENDER_LABELS[shifted.gender!]}）
+                  {others.length > 0 && (
+                    <>；另有 <b>{others.map((p) => p.form).join('、')}</b>
+                    （{GENDER_LABELS[entry.gender || 'm']}）</>
+                  )}
                 </div>
               );
-            })}
-          </div>
-        </section>
-      )}
+            })()}
+          </>
+        ) : undefined}
+        formsLabel="变化形式"
+        baseLabel={entry.inflNotes.length > 0 ? '所属词条' : '参见'}
+      />
 
       <CollocationSection items={entry.collocations} lang="it" onColloc={onColloc} />
 
@@ -4826,9 +5075,11 @@ export function ItalianEntryView({ entry, speakLocale, onWord, speak, onColloc }
       )}
 
       {entry.relations.length > 0 && (
-        <section className="entry-section">
-          <h3>相关词</h3>
-          <ItRelationGroups groups={entry.relations} onWord={onWord} />
+        <section className="entry-section it-entry-relations">
+          {/* 2026-12-04（it 美化，照 en/es）：与两门同名「词汇关系」；
+              长列表给「全部 N」的逃生口（`allowAll`）。 */}
+          <h3>词汇关系</h3>
+          <ItRelationGroups groups={entry.relations} onWord={onWord} allowAll />
         </section>
       )}
     </article>
@@ -5043,7 +5294,7 @@ export function FrenchEntryView({ entry, speakLocale, onWord, speak, onColloc }:
       {entry.ipa && (
         <div className="phonetic-row">
           <button className="phonetic-btn" onClick={() => speak(entry.word, speakLocale)}
-                disabled={!canSpeak} title={canSpeak ? '播放语音' : '本机没有该语言的语音，音标照常显示'} type="button">
+                disabled={!canSpeak} title={canSpeak ? '播放语音' : '暂无音源'} type="button">
             <span className="phonetic-value">/{entry.ipa}/</span>
             <SpeakerIcon />
           </button>
@@ -5062,7 +5313,7 @@ export function FrenchEntryView({ entry, speakLocale, onWord, speak, onColloc }:
             .filter((r) => !r.isPrimary && frReadingSlot(r, frGroupPoses) === null)
             .slice(0, 3).map((r) => (
             <span className="phonetic-btn phonetic-alt" key={`${r.ipa}-${r.region ?? ''}`}
-                  title={`另一读音 · 来源 ${r.src ?? '?'}`}>
+                  title="暂无音源">
               <span className="phonetic-value">
                 {r.notation === 'narrow' ? `[${r.ipa}]` : `/${r.ipa}/`}
               </span>
@@ -5435,7 +5686,7 @@ function PtPhonetics({ word, ipaBr, ipaPt, speak }: {
                 disabled={!!langs && !langs.has(r.locale.toLowerCase())}
                 title={!langs || langs.has(r.locale.toLowerCase())
                   ? '播放语音'
-                  : `本机没有${r.name || '该地区'}的语音，音标照常显示`} type="button">
+                  : '暂无音源'} type="button">
           {r.label && <span className="phonetic-label">{r.label}</span>}
           <span className="phonetic-value">/{r.ipa}/</span>
           <SpeakerIcon />
@@ -5927,7 +6178,7 @@ export function GermanEntryView({ entry, speakLocale, onWord, speak, onColloc }:
       {entry.ipa && (
         <div className="phonetic-row">
           <button className="phonetic-btn" onClick={() => speak(entry.word, speakLocale)}
-                disabled={!canSpeak} title={canSpeak ? '播放语音' : '本机没有该语言的语音，音标照常显示'} type="button">
+                disabled={!canSpeak} title={canSpeak ? '播放语音' : '暂无音源'} type="button">
             <span className="phonetic-value">/{entry.ipa}/</span>
             <SpeakerIcon />
           </button>
@@ -6452,8 +6703,8 @@ function JaSenseChips({ s, vclass }: { s: JaSense; vclass: string | null }) {
  * ⚠️ 朗读按钮读的是 `kanaStem`（字音）不是整串：`い-きる` 读 `い`。
  *    读整串等于把送假名也念成字音的一部分。
  */
-function JaKanjiReadings({ items, speak }: {
-  items: JaKanjiReading[]; speak: (w: string) => void;
+function JaKanjiReadings({ items, speak, canSpeak }: {
+  items: JaKanjiReading[]; speak: (w: string) => void; canSpeak: boolean;
 }) {
   if (items.length === 0) return null;
   const groups = JA_KANJI_READING_ORDER
@@ -6472,7 +6723,7 @@ function JaKanjiReadings({ items, speak }: {
           <div className="ja-kr-items">
             {rows.map((r, i) => (
               <button className="ja-kr" key={`${r.kana}-${i}`} type="button"
-                title="播放语音"
+                title={canSpeak ? '播放语音' : '暂无音源'} disabled={!canSpeak}
                 aria-label={`播放合成发音 ${r.kanaStem}`}
                 onClick={() => speak(r.kanaStem)}>
                 <span className="ja-kr-stem">{r.kanaStem}</span>
@@ -6551,8 +6802,8 @@ function dedupeJaReadings(readings: JaReading[]): JaReading[] {
   return out;
 }
 
-function JaReadingRow({ r, speak }: {
-  r: JaReading; speak: (w: string) => void;
+function JaReadingRow({ r, speak, canSpeak }: {
+  r: JaReading; speak: (w: string) => void; canSpeak: boolean;
 }) {
   const type = jaPitchType(r.pitchPos, r.mora ?? 0);
   return (
@@ -6561,7 +6812,8 @@ function JaReadingRow({ r, speak }: {
           2026-12-03（用户定）：悬停提示统一「播放语音」，不再写合成音档次；
           这个按钮具体读哪个字音，写在 `aria-label` 里（闸据此验证读的是字音）。 */}
       {r.kana && (
-        <button className="ja-speak" type="button" title="播放语音"
+        <button className="ja-speak" type="button"
+          title={canSpeak ? '播放语音' : '暂无音源'} disabled={!canSpeak}
           aria-label={`播放合成发音 ${r.kana}`} onClick={() => speak(r.kana!)}>
           <SpeakerIcon />
         </button>
@@ -6975,7 +7227,7 @@ export function JapaneseEntryView({ entry, speakLocale, onWord, speak }: {
               （`DISPLAY_EXTREMES` §四.1：折叠可以，死胡同不行）。 */}
           <h3 className="ja-readings-title">读音</h3>
           {dedupeJaReadings(entry.readings).map((r, i) => (
-            <JaReadingRow key={i} r={r} speak={(w) => speak(w, speakLocale)} />
+            <JaReadingRow key={i} r={r} speak={(w) => speak(w, speakLocale)} canSpeak={canSpeak} />
           ))}
         </section>
       ) : (
@@ -6988,7 +7240,7 @@ export function JapaneseEntryView({ entry, speakLocale, onWord, speak }: {
               而那一行本该回答的是"它怎么念"。没有转写时才退回印词形。 */
         <div className="phonetic-row">
           <button className="phonetic-btn" type="button"
-            title={canSpeak ? '播放语音' : '本机没有该语言的语音，音标照常显示'}
+            title={canSpeak ? '播放语音' : '暂无音源'}
             disabled={!canSpeak}
             onClick={() => speak(entry.word, speakLocale)}>
             <span className="phonetic-value">{formRomaji ?? entry.word}</span>
@@ -7001,7 +7253,7 @@ export function JapaneseEntryView({ entry, speakLocale, onWord, speak }: {
           字音区回答「这个**字**怎么念」。放到词头旁边会和词性/字种等级挤成一排，
           而它有 4–27 条，不是一个徽标的量。 */}
       <JaKanjiReadings items={entry.kanjiReadings}
-        speak={(w) => speak(w, speakLocale)} />
+        speak={(w) => speak(w, speakLocale)} canSpeak={canSpeak} />
 
       {playable.length > 0 && (
         <HumanAudioRow audios={playable} word={entry.word}
@@ -7241,7 +7493,7 @@ function KoReadingRow({ p, showRegion, speak, canSpeak }: {
           词头是「它长什么样」，读音是「它怎么念」。而韩语多一层：
           `읽다` 的实际读音是 `익따`，读词头等于念错。 */}
       <button className="phonetic-btn" type="button"
-        title={canSpeak ? '播放语音' : '本机没有该语言的语音，音标照常显示'}
+        title={canSpeak ? '播放语音' : '暂无音源'}
         onClick={() => speak(p.hangeul ?? '')}
         disabled={!p.hangeul || !canSpeak}>
         <span className="phonetic-value">{koIpaWrap(p.ipa, p.notation)}</span>
@@ -7548,7 +7800,7 @@ export function KoreanEntryView({ entry, speakLocale, onWord, speak }: {
         /* 没有读音行时仍要有朗读入口，否则这些页面再也读不出声（照 ja 的处置）。 */
         <div className="phonetic-row">
           <button className="phonetic-btn" type="button"
-            title={canSpeak ? '播放语音' : '本机没有该语言的语音，音标照常显示'}
+            title={canSpeak ? '播放语音' : '暂无音源'}
             disabled={!canSpeak}
             onClick={() => speak(entry.word, speakLocale)}>
             <span className="phonetic-value">{entry.roman ?? entry.word}</span>
@@ -7933,7 +8185,9 @@ export function VietnameseEntryView({ entry, speakLocale, onWord, speak }: {
     <article className="vi-entry">
       <header className="vi-head">
         <h2 className="vi-word">{entry.word}</h2>
-        <button type="button" className="vi-speak" onClick={() => speak(entry.word, speakLocale)}>🔊</button>
+        <button type="button" className="vi-speak"
+                title={canSpeak ? '播放语音' : '暂无音源'} disabled={!canSpeak}
+                onClick={() => speak(entry.word, speakLocale)}>🔊</button>
         {entry.syllables > 1 ? <span className="vi-syllables">{entry.syllables} 音节</span> : null}
         {!entry.isLemma ? <span className="vi-notlemma">非词元</span> : null}
       </header>
@@ -8520,7 +8774,7 @@ export function RussianEntryView({ entry, speakLocale, onWord, speak }: {
         {/* 2026-11-30：本机没有俄语语音时不给「能读」的假象（同其余八门）。 */}
         <button type="button" className="ru-speak" onClick={() => speak(entry.word, speakLocale)}
                 disabled={!canSpeak}
-                title={canSpeak ? '播放语音' : '本机没有俄语语音，音标照常显示'}>🔊</button>
+                title={canSpeak ? '播放语音' : '暂无音源'}>🔊</button>
         {!entry.isLemma ? <span className="ru-notlemma">变化形式</span> : null}
         {entry.homographs.length > 0 ? (
           <span className="ru-homographs">

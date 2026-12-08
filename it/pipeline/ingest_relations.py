@@ -52,6 +52,9 @@ import paths                                        # noqa: E402
 from build_pronunciation_layer import word_index    # noqa: E402
 from ingest_examples import sense_index             # noqa: E402
 from ipa_variants import SRC_PREFIX, iter_source    # noqa: E402
+# 2026-12-04：目标词的清理判据与 `fixes/clean_relation_targets.py` 共用一份 ——
+# 否则重放会把已清掉的分号/断链接原样灌回来（`replay-scripts-undo-fixes`）。
+from clean_relation_targets import classify_target  # noqa: E402
 
 SOURCES = [("en-edition", paths.KK, None), ("it-edition", paths.EDITION, "it"),
            ("fr-edition", paths.KK_FR, None)]
@@ -77,6 +80,14 @@ def targets_of(node):
         t = (it.get("word") or "").strip()
         if not t:
             continue
+        # 2026-12-04：源头把分隔符/断链接/括号限定也塞在 `word` 里
+        #   （`";"`、`"; legna da ardere."`、`"[maestro]]"`）。清理判据见
+        #   `fixes/clean_relation_targets.py` —— 判据只有那一份。
+        action, new = classify_target(t)
+        if action == "hide":
+            continue
+        if action == "update":
+            t = new
         tags = tuple(it.get("tags") or []) + tuple(it.get("raw_tags") or [])
         out.append((t, tags))
     return out
@@ -150,7 +161,8 @@ def gate(con, anchor=None):
     if anchor is not None:
         have = set()
         for wid, kind, t in con.execute(
-                "SELECT word_id, kind, target FROM sense_relation WHERE kind<>'alt_of'"):
+                "SELECT word_id, kind, target FROM sense_relation "
+                "WHERE kind<>'alt_of' AND COALESCE(hidden,0)=0"):
             have.add((wid, kind, t))
         checks.append(("🔴 ① 表里有、而三版 dump 里查不到的关系", len(have - anchor), 0))
     ok = True
@@ -187,6 +199,14 @@ def mutate():
         ("🔴 空词形不许造词", targets_of([{"word": ""}, {"raw_tags": ["x"]}]), []),
         ("🔴 非 dict 项跳过", targets_of(["autonomo"]), []),
         ("多词短语照收", targets_of([{"word": "amico dell’uomo"}]), [("amico dell’uomo", ())]),
+        # 2026-12-04：源头把列表分隔符/断链接也当成「词」。
+        ("🔴 纯分号不是词", targets_of([{"word": ";"}]), []),
+        ("首尾标点要剥掉", targets_of([{"word": "; realtà oggettiva"}]), [("realtà oggettiva", ())]),
+        ("断掉的 wiki 链接剥边括号", targets_of([{"word": "[maestro]]"}]), [("maestro", ())]),
+        ("🔴 内部分号列表不拆（片段会失真）",
+         targets_of([{"word": "elaborazione; opera d’arte"}]),
+         [("elaborazione; opera d’arte", ())]),
+        ("真符号不是残渣", targets_of([{"word": "♃"}]), [("♃", ())]),
     ]
     ok = True
     for name, got, want in cases:
