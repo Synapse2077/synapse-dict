@@ -28,6 +28,8 @@ export type ItalianSearchItem = {
 };
 
 export type ItalianSense = {
+  /** 义项主键（`sense.id`）。2026-12-09：搭配→义项跳转要按它定位。 */
+  id: number;
   /** 词源号（维基词典的 Etymology 1/2/3…）。没有就 null。
    *  ⭐ 展示层据此断组：**词性相同且词源相同**才合并 —— 否则两个同形异源的词
    *  会被并进同一个词性组（用户 2026-09-12 从 en 的 `gore` 问出来的）。 */
@@ -954,6 +956,7 @@ export class ItalianDictService {
     }
     const relBySense = this.relationsBySense(wordId);
     return rows.map((r) => ({
+      id: r.id,
       etymKey: etymKeyOfEntry((r as { etymSrc?: string | null }).etymSrc,
         (r as { etymNoRaw?: string | null }).etymNoRaw),
       relations: relBySense.get(r.id) ?? [],

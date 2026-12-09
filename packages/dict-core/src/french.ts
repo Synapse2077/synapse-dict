@@ -58,6 +58,9 @@ export type FrenchSense = {
   //    下面那个 `kind === 'region' ? … : null` 直接把它们 `continue` 掉了。
   //    ⚠️ 加了列不改这里 = 白做（it 上栽过，`gatto` 的下位词照样渲染出断括号）。
   topics: string[];
+  /** 2026-12-09：这条义项自己的 `alt_of` 指针（异体/省略形式）。
+   *  原来只在词头汇总印，读者看不出它属于哪条义项（`appareil → appareil photo`）。 */
+  altOf: FrenchAltOf[];
 };
 
 // 一条搜索结果**不是词头本身**时，说明它是从哪儿反查到的。2026-09-12。
@@ -295,6 +298,7 @@ export class FrenchDictService {
   private readonly inflQuery;
   private readonly formsQuery;
   private readonly altQuery;
+  private readonly altSenseQuery;
   private readonly relationQuery;
 
   private readonly visibleSenseIdQuery;
@@ -612,6 +616,11 @@ export class FrenchDictService {
     this.altQuery = this.db.prepare(`
       SELECT DISTINCT target FROM sense_relation WHERE word_id = ? AND kind = 'alt_of'
     `);
+    // 2026-12-09：义项级 alt_of（带 sense_id）—— 不再把整词的异体全堆在词头。
+    this.altSenseQuery = this.db.prepare(`
+      SELECT DISTINCT sense_id, target FROM sense_relation
+      WHERE word_id = ? AND kind = 'alt_of' AND sense_id IS NOT NULL
+    `);
 
     // 语义关系（近义/反义/上下位/整体部分/同级）。
     // 🔴 这段代码上一版写着「fr 的 sense_relation 只有 alt_of 一种，所以不做相关词
@@ -751,11 +760,24 @@ export class FrenchDictService {
       m.set(t.sense_id, arr);
     }
     const relBySense = this.relationsBySense(wordId);
+    const altBySense = new Map<number, FrenchAltOf[]>();
+    for (const a of this.altSenseQuery.all(wordId) as Array<{
+      sense_id: number; target: string;
+    }>) {
+      const arr = altBySense.get(a.sense_id) ?? [];
+      arr.push({
+        target: a.target,
+        zh: (this.altTargetQuery.get(a.target) as { text: string | null } | undefined)?.text ?? null,
+        clickable: this.clickable(a.target),
+      });
+      altBySense.set(a.sense_id, arr);
+    }
     return rows.map((r) => ({
       id: r.id,
       etymKey: etymKeyOfEntry((r as { etymSrc?: string | null }).etymSrc,
         (r as { etymNoRaw?: string | null }).etymNoRaw),
       relations: relBySense.get(r.id) ?? [],
+      altOf: altBySense.get(r.id) ?? [],
       en: r.en,
       zh: r.zh,
       fr: r.fr,

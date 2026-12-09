@@ -8,10 +8,22 @@ export const FR_VGROUP_LABELS: Record<string, string> = {
   '1': '第一组 -er', '2': '第二组 -ir (-iss-)', '3': '第三组（不规则）',
 };
 
-// 形容词位置：前置/后置/两可（BAGS 类前置，颜色国籍等后置，ancien/grand 两可且变义）
+// 形容词位置：用标准术语（adjectif antéposé / postposé）。
+// ⚠️ `both` 只表示两种位置都可能，**不必然「变义」**——旧文案「前/后（位置变义）」
+//    把一部分词的现象说成了全部（用户 2026-12-09 问「这是固有用法还是你造的」）。
 export const FR_ADJPOS_LABELS: Record<string, string> = {
-  pre: '名词前', post: '名词后', both: '前/后（位置变义）',
+  pre: '前置形容词', post: '后置形容词', both: '前置/后置均可',
 };
+
+/** 介词支配的展示文本：把法语词典缩写展开成中文（`qch` 某物 / `qn` 某人 / `inf.` 不定式）。 */
+export function frGovernmentLabel(g: string): string {
+  return g
+    .replace(/\bqch\b/g, '名词')
+    .replace(/\bqn\b/g, '人')
+    .replace(/\binf\./g, '不定式')
+    .replace(/\s*\+\s*/g, ' + ')
+    .trim();
+}
 
 // 法语地区标签（法语专属，不复用 es/it 的地区表）。映射不到回退原文。
 export const FR_REGION_LABELS: Record<string, string> = {

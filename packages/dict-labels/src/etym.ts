@@ -73,6 +73,18 @@ export function etymologyShape(text: string | null | undefined): EtymologyShape 
  *    六门合计：`^([` fr 839 / en 16 / it 16 / es 1；`{{`/`[[` 各几条。
  */
 const WIKI_RESIDUE = /\^\(\[[^\]]*\]\)|\{\{|\}\}|\[\[|\]\]/g;
+/**
+ * 维基**维护模板**被 kaikki 渲染成的文字。2026-12-08（fr 美化，用户报）。
+ *
+ * 法语版词源的源头文本里带着这类编者标记，它们不是词源内容：
+ *   `référence nécessaire (résoudre le problème)`  1,674 条（「需要来源」）
+ *   `(information à préciser ou à vérifier)` / `(fr à préciser…)` / `(date à préciser…)`
+ *   共 142 条（「信息/日期待确认」）
+ * `WIKI_RESIDUE` 只剥符号（`{{`/`}}`），会把这串文字留下 —— 所以单独一条。
+ * ⚠️ 只在**展示层**剥；`etymology.text` 仍存源头原文（`[[source-typo-fix-ours-not-quote]]`）。
+ */
+const TEMPLATE_RESIDUE =
+  /\s*(?:référence nécessaire\s*(?:\([^)]*\))?|\((?:information|fr|date)\s+à préciser ou à vérifier\))\s*/g;
 
 export function etymologyBrief(text: string | null | undefined): string {
   const { prose } = etymologyShape(text);
@@ -89,7 +101,7 @@ export function etymologyBrief(text: string | null | undefined): string {
         && (out.split('“').length <= out.split('”').length)) break;
   }
   // 剥残渣 ⇒ 会留下双空格和「空格+句点」，一并收拾干净。
-  return out.replace(WIKI_RESIDUE, '')
+  return out.replace(WIKI_RESIDUE, '').replace(TEMPLATE_RESIDUE, ' ')
     .replace(/\s{2,}/g, ' ')
     .replace(/\s+([.,;:!?）)])/g, '$1')
     .trim();
@@ -149,7 +161,7 @@ export function etymologyDisplay(text: string | null | undefined): string {
 export function etymologyFull(text: string | null | undefined): string {
   const { prose } = etymologyShape(text);
   if (!prose) return '';
-  return prose.replace(WIKI_RESIDUE, '')
+  return prose.replace(WIKI_RESIDUE, '').replace(TEMPLATE_RESIDUE, ' ')
     .replace(/\s{2,}/g, ' ')
     .replace(/\s+([.,;:!?）)])/g, '$1')
     .trim();

@@ -15,6 +15,25 @@
  * ⚠️ 只排 `ItSense`/`EsSense`/`EnSense` 对象数组；例句、释义、关系、标签
  *    都按 `sense_id` 挂在对象内部，会随对象整体移动，不存在按位置重新配对。
  */
+/** 词源键的版本前缀（`en-edition:0` → `en-edition`）。 */
+export const etymEditionOf = (key: string) => key.slice(0, key.lastIndexOf(':'));
+
+/**
+ * 2026-12-09（用户定 1+2）：有义项的页面只保留**与有义项词源同版本**的无义项词源；
+ * 整页没有义项时全部保留（B4 兜底）。
+ *
+ * 为什么：fr 有 14.3 万个词（35.5%）的 `fr-edition` 词源正文没有对应义项
+ * （义项 entry 来自 `en-edition`），它们会变成大量「词源 ② · 0 条」，
+ * 而两版正文往往讲同一件事（`chien`/`gratis`/`manger`）。
+ */
+export function filterOrphanEtymKeys(
+  keys: string[], senseOrder: Map<string, number>,
+): string[] {
+  if (senseOrder.size === 0) return keys;
+  const eds = new Set([...senseOrder.keys()].map(etymEditionOf));
+  return keys.filter((k) => eds.has(etymEditionOf(k)));
+}
+
 export function sensesByEtymFirstSeen<T extends {
   etymKey?: string | null; pos?: string | null;
 }>(senses: T[]): T[] {

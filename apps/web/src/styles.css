@@ -1008,12 +1008,12 @@ button.brand:focus-visible {
      · 没有词源：什么都不画。
    竖线只保留 12px，不延伸到最后一组义项；词源正文与义项整体右移 18px 给符号让位。
    符号画在标题自己的 `::before/::after` 上，跟着标题那一行居中，不用猜 wrapper 的高度。 */
-:is(.en-senses, .es-senses, .it-senses) .etym-group-labeled { padding-left: 14px; }
-:is(.en-senses, .es-senses, .it-senses) .etym-group-labeled .etym-label,
-:is(.en-senses, .es-senses, .it-senses) .etym-group-labeled .etym-title { position: relative; }
+:is(.en-senses, .es-senses, .it-senses, .fr-senses) .etym-group-labeled { padding-left: 14px; }
+:is(.en-senses, .es-senses, .it-senses, .fr-senses) .etym-group-labeled .etym-label,
+:is(.en-senses, .es-senses, .it-senses, .fr-senses) .etym-group-labeled .etym-title { position: relative; }
 /* 横臂：从左边距（x=0）伸到标题前 */
-:is(.en-senses, .es-senses, .it-senses) .etym-group-labeled .etym-label::before,
-:is(.en-senses, .es-senses, .it-senses) .etym-group-labeled .etym-title::before {
+:is(.en-senses, .es-senses, .it-senses, .fr-senses) .etym-group-labeled .etym-label::before,
+:is(.en-senses, .es-senses, .it-senses, .fr-senses) .etym-group-labeled .etym-title::before {
   content: '';
   position: absolute;
   left: -14px;
@@ -1023,8 +1023,8 @@ button.brand:focus-visible {
   background: var(--text-secondary);
 }
 /* ├：竖线在横臂上下各 14px（只保留一部分，不贯穿义项） */
-:is(.en-senses, .es-senses, .it-senses) .etym-group-mid .etym-label::after,
-:is(.en-senses, .es-senses, .it-senses) .etym-group-mid .etym-title::after {
+:is(.en-senses, .es-senses, .it-senses, .fr-senses) .etym-group-mid .etym-label::after,
+:is(.en-senses, .es-senses, .it-senses, .fr-senses) .etym-group-mid .etym-title::after {
   content: '';
   position: absolute;
   left: -14px;
@@ -1034,8 +1034,8 @@ button.brand:focus-visible {
   background: var(--text-secondary);
 }
 /* └：竖线在横臂上方 16px，不再向下 */
-:is(.en-senses, .es-senses, .it-senses) .etym-group-end .etym-label::after,
-:is(.en-senses, .es-senses, .it-senses) .etym-group-end .etym-title::after {
+:is(.en-senses, .es-senses, .it-senses, .fr-senses) .etym-group-end .etym-label::after,
+:is(.en-senses, .es-senses, .it-senses, .fr-senses) .etym-group-end .etym-title::after {
   content: '';
   position: absolute;
   left: -14px;
@@ -1045,10 +1045,10 @@ button.brand:focus-visible {
   background: var(--text-secondary);
 }
 /* 多词源的分支间距；横虚线由分支符取代，去掉。 */
-:is(.en-multi-etym, .es-multi-etym, .it-multi-etym) .etym-group + .etym-group {
+:is(.en-multi-etym, .es-multi-etym, .it-multi-etym, .fr-multi-etym) .etym-group + .etym-group {
   margin-top: 30px;
 }
-:is(.en-multi-etym, .es-multi-etym, .it-multi-etym) .etym-group .etym-label {
+:is(.en-multi-etym, .es-multi-etym, .it-multi-etym, .fr-multi-etym) .etym-group .etym-label {
   margin-top: 0;
   padding-top: 0;
   border-top: 0;
@@ -1115,34 +1115,29 @@ button.brand:focus-visible {
   font-weight: 500;
   color: var(--text-tertiary);
 }
-/* 2026-12-04（用户定）：未标注词源用**圈起来的 #**，与圈号 ① 视觉同构。 */
+/* 2026-12-04（用户定）：未标注词源用「？」。
+   2026-12-09：① # 改为 ？—— # 更像「井号/编号缺失」，？ 才是「未标注」；
+             ② 去掉圆圈 —— ？在圆里看不清、而且靠左；直接作为与「词源」同字号的标记。 */
 .etym-hash {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 1.15em;
-  height: 1.15em;
-  padding: 0 0.06em;
-  border: 1px solid currentColor;
-  border-radius: 50%;
-  font-size: 0.8em;
-  line-height: 1;
-  vertical-align: 0.06em;
+  font-weight: 600;
+  font-size: 0.95em;
+  line-height: inherit;
+  margin: 0 0.1em;
 }
 .etym-more-body {
   /* 2026-12-01：展开的全文承接默认段、同一文本流，不再另起一段。 */
   display: inline;
 }
 
-/* 2026-11-30（用户定）：词源正文是**源头原文**（引文），英文词源用斜体标出来，
-   默认段与「全文」展开段都斜体。中文词源（ko/vi/ru 等，`lang='zh'`）不斜 ——
-   中文的合成斜体很难看，而且那不是引文的感觉。
-   ⚠️ `EN` 语种徽标保持正体，斜体只作用于正文。 */
-.etym-text[lang='en'],
-.etym-more-body[lang='en'] {
-  /* 2026-11-30（用户定，试做）：英文词源换成**衬线字体 + 斜体** ——
-     英文出版物排引文的标准做法，与页面的无衬线正文形成「引文 vs 正文」的对比。
-     中文词源（`lang='zh'`）不换：中文的衬线（宋体）会与页面风格冲突。 */
+/* 2026-12-08（用户定）：**词源正文不分语种，一律衬线 + 斜体** ——
+   「只要是词源，都应当做成斜体，这块要统一，en/es/it/fr 以及后面的语言」。
+   推翻 2026-11-30 的「只给英文、中文不斜」试做：那条把 `lang='zh'` 排除在外
+   （担心中文合成斜体难看），用户 2026-12-08 明确要求跨语言一致。
+   ⚠️ `EN`/`FR` 语种徽标保持正体，斜体只作用于正文。
+   ⚠️ `.etym-text.etym-unlabeled`（「未标注词源」）不是引文，仍由下面的
+      `font-style: normal` 覆盖。 */
+.etym-text,
+.etym-more-body {
   font-family: Georgia, 'Iowan Old Style', 'Times New Roman', 'SD Rare Han', serif;
   font-style: italic;
 }
@@ -1161,6 +1156,15 @@ button.brand:focus-visible {
 .etym-text-none {
   color: var(--text-tertiary);
   font-style: italic;
+}
+/* 2026-12-08（fr 试做）：无义词源的「暂无对应义项」。**故意不带 `.etym-text`** ——
+   它不是词源正文，契约闸的 H1/H2/H4 数正文时不该把它算进去。 */
+.etym-orphan-note {
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--text-tertiary);
+  font-style: italic;
+  margin: 2px 0 8px;
 }
 /* 2026-12-07：「未标注词源」不是「源头未给出」—— 它是我们建库时的关联缺口
    （`entry_id` 没填上），不套上面那条斜体（斜体表达「源头没写」）。
@@ -1476,6 +1480,9 @@ button.brand:focus-visible {
    diverso 那行正常，divergere 那行前面多一个点）。这里按容器关掉。 */
 .form-base-list .rel-item + .rel-item::before { content: none; }
 .it-infl-notes { padding-left: 0; font-size: 13px; line-height: 1.7; margin: 0; }
+/* 2026-12-08（fr 美化）：与 it 同一套词形排版。 */
+.form-base-list + .fr-infl-notes { margin-top: 8px; }
+.fr-infl-notes { padding-left: 0; font-size: 13px; line-height: 1.7; margin: 0; }
 
 /* ---- Base forms with inline meaning (on inflection pages) ---- */
 .base-list {
@@ -2231,26 +2238,9 @@ button.brand:focus-visible {
   margin-left: 1px;
 }
 
-/* 其他记法／非默认读音：**不是按钮**。
-   🔴 2026-11-25：原来它们继承 `.phonetic-btn` 的胶囊外壳、再加虚线边 ——
-   读者看到一排「长得像按钮但没有扬声器图标」的东西，会问「为什么这些音标没有发音按钮」。
-   真相是：它们是同一个读音的**不同记法**（或另一条读音），TTS 读的是词，
-   根本无法按某一条 IPA 记法发音；给每条挂按钮只会让 N 个按钮发出同一个音，
-   正是 vi 五个方言按钮栽过的那个坑。⇒ 画成**纯文本**，主读音的胶囊按钮才是播放入口。 */
-.phonetic-btn.phonetic-alt {
-  border: 0;
-  background: transparent;
-  padding: 0 2px;
-  border-radius: 0;
-  cursor: default;
-  color: var(--text-secondary);
-  opacity: 1;
-}
-.phonetic-btn.phonetic-alt:hover {
-  border: 0;
-  background: transparent;
-  color: var(--text-secondary);
-}
+/* 2026-12-08：`.phonetic-alt`（纯文本备用读音）已废弃 —— 用户要求与前 3 门
+   一致，行内每条读音都保留胶囊，没有独立播放的用 `.phonetic-btn.is-static`。
+   全仓已无该类名，规则删除（css-audit 逮到的孤儿）。 */
 
 .rel-tag {
   margin-left: 3px;
@@ -3407,9 +3397,19 @@ button.brand:focus-visible {
   font-size: 11px; font-weight: 600; color: var(--ru-accent); background: var(--ru-soft);
   border-radius: 5px; padding: 1px 7px;
 }
+/* 2026-12-09（用户定）：ru 的例句标签也与义项标签同形同色（与 `.ex-chip` 一致）。 */
 .ru-chip {
-  display: inline-block; font-size: 11px; color: var(--text-secondary); border: 1px solid var(--border);
-  border-radius: 4px; padding: 0 5px; margin: 0 4px 0 0; vertical-align: 1px;
+  display: inline-block;
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--tag-register);
+  line-height: 1.5;
+  margin: 0 0 0 6px;
+  vertical-align: 1px;
 }
 /* 重音符是组合字符：字体缺字形时会画成方框 —— 用带完整西里尔扩展的字体栈 */
 .ru-stressed { font-size: 17px; color: var(--text); font-family: 'PT Serif', 'Noto Serif', Georgia, 'SD Rare Han', serif; }
@@ -3454,10 +3454,22 @@ button.brand:focus-visible {
 
 /* B31（2026-11-06）：例句前的源头标签（搭配／谚语／转义…）。跨语种通用类名，
    ru 用的是自己的 `.ru-chip`（先做的模板），之后的语种都用这一个。 */
+/* 2026-12-09（用户定）：例句标签与**义项标签**（`.sense-chip`）同形同色 ——
+   透明底 + 彩色字 + 灰边、圆角胶囊、500 字重。例句标签绝大多数是语域（通俗/讽刺…），
+   所以默认用 `--tag-register`（琥珀）；搭配/谚语等也用这一档，不另造色轴。 */
 .ex-chip {
-  display: inline-block; font-size: 11px; font-weight: 400; color: var(--text-secondary);
-  border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; margin: 0 6px 0 0;
-  vertical-align: 1px; font-style: normal;
+  display: inline-block;
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--tag-register);
+  line-height: 1.5;
+  margin: 0 0 0 6px;
+  vertical-align: 1px;
+  font-style: normal;
 }
 
 /* ============================================================
@@ -3681,6 +3693,17 @@ html.anim-off *::after {
 .it-minimal .it-senses .it-rel-row,
 .it-minimal .it-sense-examples,
 .it-minimal .it-senses .clamp-toggle-src {
+  display: none;
+}
+
+/* 2026-12-08（fr 美化，照 es/it）：仅显示释义（body 类由 `FrenchEntryView` 挂）。
+   只作用于「释义」板块：藏 FR/EN 原文、义项关系、义项例句；保留词头、音标、
+   词性分组、中文释义、徽标、词源、条数，以及词形/搭配/其他例句/词条级关系。 */
+.fr-minimal .fr-senses .sense-src,
+.fr-minimal .fr-senses .sense-rels,
+.fr-minimal .fr-senses .sense-example,
+.fr-minimal .fr-senses .ex-more,
+.fr-minimal .fr-senses .clamp-toggle-src {
   display: none;
 }
 

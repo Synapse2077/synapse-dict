@@ -125,7 +125,9 @@ const CHECKS: Check[] = [
     //    组件漏掉那一行的话（it 2026-08-16 意语原文就是这么漏了 89,531 条）全闸皆绿。
     name: '🔴 源语言行必须带认得出的语种标签（FR/EN）',
     hit: (e, html) => {
-      const rows = [...html.matchAll(/<div class="sense-src" lang="(\w+)">(?:<span class="sense-src-lang">(\w+)<\/span>)?/g)];
+      // 2026-12-08：原文行改用 `ClampText` 后多一个 `is-clamped` 类 ——
+      //   判据认类名不许用精确串（it 2026-12-04 同形的假红）。
+      const rows = [...html.matchAll(/<div class="sense-src[^"]*" lang="(\w+)">(?:<span class="sense-src-lang">(\w+)<\/span>)?/g)];
       const bare = rows.filter((m) => !m[2]);
       if (bare.length) return `${bare.length} 行源语言没有语种标签（lang=${bare[0][1]}）`;
       const wrong = rows.filter((m) => m[2] !== m[1].toUpperCase());
@@ -280,7 +282,10 @@ const CHECKS: Check[] = [
     name: '🔴 异体指针（alt_of）必须渲染出来',
     hit: (e, html) => {
       const t = visibleText(html);
-      const miss = e.altOf.filter((a) => !t.includes(a.target));
+      // 2026-12-09：alt_of 现在挂在**可见义项**上；指向隐藏/无义项的 alt_of
+      //   读者本来就看不到那条义项，不该要求它渲染。
+      const altSenses = e.senses.flatMap((s) => s.altOf ?? []);
+      const miss = altSenses.filter((a) => !t.includes(a.target));
       return miss.length ? `${miss.length} 条 alt_of 没渲染，例：${miss[0].target}` : null;
     },
   },
@@ -445,7 +450,8 @@ const CHECKS: Check[] = [
     // 变形/异体的目标点不点得动，判据必须与 getEntry 的解析路径一致
     name: '🔴 标成可点的目标必须真的查得到',
     hit: (e) => {
-      const bad = [...e.altOf.filter((a) => a.clickable), ...e.inflections.filter((i) => i.clickable)]
+      const bad = [...e.senses.flatMap((s) => s.altOf ?? []).filter((a) => a.clickable),
+        ...e.inflections.filter((i) => i.clickable)]
         .map((x) => ('target' in x ? x.target : x.base))
         .filter((w) => !svc.getEntry(w));
       return bad.length ? `标成可点却查不到：${[...new Set(bad)].slice(0, 3).join('、')}` : null;
@@ -560,7 +566,8 @@ function mutate(words: string[]): void {
       (e) => { e.examples.reverse(); },
       (e) => e.examples.some((x) => !!x.tags) && e.examples.some((x) => !x.tags && x.senseId !== null)],
     ['把 alt_of 标成可点但指向不存在的词',
-      (e) => { e.altOf = [{ target: 'zzzz-nope', zh: null, clickable: true }]; }, () => true],
+      (e) => { if (e.senses[0]) e.senses[0].altOf = [{ target: 'zzzz-nope', zh: null, clickable: true }]; },
+      (e) => e.senses.length > 0],
     ['把第一条变位形式复制一份（模拟展示层漏了判重）',
       (e) => { e.inflections.push({ ...e.inflections[0] }); },
       (e) => e.inflections.length > 0],
@@ -585,7 +592,7 @@ function mutate(words: string[]): void {
       (e) => e.senses.some((s) => !!s.fr || !!s.en)],
     // 模拟组件漏写英文那一行（it 2026-08-16 意语原文漏渲染的同一形状）
     ['把英文对应词那一行整行抹掉',
-      (h) => h.replace(/<div class="sense-src" lang="en">.*?<\/div>/g, ''),
+      (h) => h.replace(/<div class="sense-src[^"]*" lang="en">.*?<\/div>/g, ''),
       (e) => e.senses.some((s) => !!s.en)],
     ['把音标抹掉', (h) => h, (e) => !!e.ipa],
     ['把「连诵」标签抹掉（模拟组件漏读 context 列）',

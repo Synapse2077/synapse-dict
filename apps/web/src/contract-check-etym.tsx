@@ -33,16 +33,16 @@ import {
   KoreanEntryView,
 } from './App';
 import { etymologyDisplay } from '@synapse-dict/dict-labels';
-import { sensesByEtymFirstSeen } from './sense-order';
+import { sensesByEtymFirstSeen, etymEditionOf } from './sense-order';
 
 const mutate = process.argv.includes('--mutate');
 const PER = 24;
 type Lang = 'en' | 'es' | 'it' | 'fr' | 'pt' | 'de' | 'ja' | 'ko';
 const LANGS: Lang[] = ['en', 'es', 'it', 'fr', 'pt', 'de', 'ja', 'ko'];
-// 2026-12-08（用户定 B）：这三门的视图在分组前按词源首次出现聚拢。
+// 2026-12-08（用户定 B）：这几门的视图在分组前按词源首次出现聚拢。
 //   闸的期望序列必须用同一顺序，否则「两个词源 ①」的旧形状会 G1 红/假绿。
-//   其余五门没有接这个聚拢，保持原顺序。
-const ETYM_FIRST_SEEN = new Set<Lang>(['en', 'es', 'it']);
+//   fr 在 2026-12-08 美化释义板块时接入；其余门没有接，保持原顺序。
+const ETYM_FIRST_SEEN = new Set<Lang>(['en', 'es', 'it', 'fr']);
 
 const VIEW: Record<Lang, unknown> = {
   en: EnglishEntryView, es: SpanishEntryView, it: ItalianEntryView,
@@ -103,12 +103,16 @@ type Shape = {
   /** 2026-12-04/07：视图有没有「未标注词源」支（词源 #）。
    *  es/en/it 有；其余门没有 —— 没这一支的门不许被 G5 追着要。 */
   unlabeledBranch?: boolean;
+  /** 2026-12-08（用户定，fr 试做）：无义词的词源正文**并入正常词源编号**
+   *  （「词源 ② · 0 条」+ 正文 +「暂无对应义项」），不再走 `.etym-orphan` 单独块。
+   *  闸的期望序列要把这些键也算进去，否则 G1 会认为页面多印了一个标题。 */
+  orphanAsEtym?: boolean;
 };
 const SHAPE: Record<Lang, Shape> = {
-  en: { etymHeadings: 'always', noteMode: 'multi-or-text', unlabeledBranch: true },
-  es: { etymHeadings: 'always', noteMode: 'multi-or-text', unlabeledBranch: true },
-  it: { etymHeadings: 'always', noteMode: 'multi-or-text', unlabeledBranch: true },
-  fr: { etymHeadings: 'always', noteMode: 'multi-or-text' },
+  en: { etymHeadings: 'always', noteMode: 'multi-or-text', unlabeledBranch: true, orphanAsEtym: true },
+  es: { etymHeadings: 'always', noteMode: 'multi-or-text', unlabeledBranch: true, orphanAsEtym: true },
+  it: { etymHeadings: 'always', noteMode: 'multi-or-text', unlabeledBranch: true, orphanAsEtym: true },
+  fr: { etymHeadings: 'always', noteMode: 'multi-or-text', orphanAsEtym: true },
   pt: { etymHeadings: 'always', noteMode: 'multi-or-text' },
   de: { etymHeadings: 'always', noteMode: 'multi-or-text' },
   ja: { etymHeadings: 'fallback', noteMode: 'group' },
@@ -272,8 +276,12 @@ function sameEtymGroup(prev: string | null, cur: string | null): boolean {
 }
 
 /** 从义项数据算出**应有的**标题序列。与组件同一套规则，但不复刻 it 的 entryId 细分。 */
-function headsExpected(senses: Sense[], shape: Shape): string[] {
-  if (senses.length === 0) return [];
+function headsExpected(senses: Sense[], shape: Shape, texts?: Record<string, string>): string[] {
+  // 2026-12-08（fr 试做）：无义词的词源正文也占一个「词源 N · 0 条」标题。
+  let orphanKeys = shape.orphanAsEtym && texts
+    ? Object.keys(texts).filter((k) => etymologyDisplay(texts[k])).sort()
+    : [];
+  if (senses.length === 0 && orphanKeys.length === 0) return [];
   const groups: Array<{ pos: string | null; etym: string | null }> = [];
   for (const s of senses) {
     const etym = s.etymKey ?? null;
@@ -284,6 +292,15 @@ function headsExpected(senses: Sense[], shape: Shape): string[] {
     }
     groups.push({ pos: s.pos, etym });
   }
+  const known = new Set(groups.map((g) => g.etym).filter((x): x is string => !!x));
+  orphanKeys = orphanKeys.filter((k) => !known.has(k));
+  // 与组件 / etymBlocksOf 同一规则：有义项时只保留同版本 orphan。
+  if (senses.length > 0) {
+    const eds = new Set(senses.map((s) => s.etymKey)
+      .filter((x): x is string => !!x).map(etymEditionOf));
+    orphanKeys = orphanKeys.filter((k) => eds.has(etymEditionOf(k)));
+  }
+  const hasOrphan = orphanKeys.length > 0;
   // 词源序号：**按出场顺序重排**（两个来源的编号不是同一个命名空间，见 etym.ts）
   const order = new Map<string, number>();
   for (const g of groups) if (g.etym && !order.has(g.etym)) order.set(g.etym, order.size + 1);
@@ -292,12 +309,22 @@ function headsExpected(senses: Sense[], shape: Shape): string[] {
   const forced = !!shape.unlabeledBranch && senses.some((s) => !s.etymKey) && order.size === 1;
   const out: string[] = [];
   groups.forEach((g, i) => {
-    if ((order.size > 1 || forced) && g.etym !== null
+    // 2026-12-08：有「无义词源」块时，即使有义项这边只有 1 支也要印序号 ——
+    //   页面上的总编号会变成 ①/②，第一支不能没有 ①。
+    if ((order.size > 1 || forced || hasOrphan) && g.etym !== null
         && (i === 0 || groups[i - 1].etym !== g.etym)) {
       out.push(`E${order.get(g.etym)}`);
     }
     if (g.pos) out.push('P');
   });
+  // 无义词源块排在有义项块之后（组件同一顺序：字典序）。
+  // ⚠️ 整页没有义项、又只有一支词源时，组件不印序号（B18 同一套），
+  //    所以期望里也不加 `E`（否则 G1 会认为页面少印了一个标题）。
+  const singleOrphanNoHead = senses.length === 0 && orphanKeys.length === 1;
+  for (const k of orphanKeys) {
+    if (!order.has(k)) order.set(k, order.size + 1);
+    if (!singleOrphanNoHead) out.push(`E${order.get(k)}`);
+  }
   return out;
 }
 
@@ -314,7 +341,23 @@ function headsExpected(senses: Sense[], shape: Shape): string[] {
 const textsOf = (e: Entry) => (e as { etymologyTexts?: Record<string, string> }).etymologyTexts;
 
 function etymBlocksOf(senses: Sense[], shape: Shape, texts?: Record<string, string>): string[] {
-  if (senses.length === 0) return [];
+  // 2026-12-08（fr 试做）：无义词的词源正文也占一个正常词源块。
+  const orphanKeys = shape.orphanAsEtym && texts
+    ? Object.keys(texts).filter((k) => etymologyDisplay(texts[k])).sort()
+    : [];
+  // 2026-12-09（用户定 1+2）：有义项时只保留与有义项词源**同版本**的 orphan；
+  //   整页无义项时全部保留。与 App.tsx 的 `filterOrphanEtymKeys` 同一规则。
+  const orphanKeep = (() => {
+    if (senses.length === 0) return orphanKeys;
+    const eds = new Set(senses.map((s) => s.etymKey)
+      .filter((x): x is string => !!x).map(etymEditionOf));
+    return orphanKeys.filter((k) => eds.has(etymEditionOf(k)));
+  })();
+  const finish = (out: string[]) => [
+    ...out,
+    ...orphanKeep.filter((k) => !out.includes(k)),
+  ];
+  if (senses.length === 0) return finish([]);
   const groups: Array<{ pos: string | null; etym: string | null }> = [];
   for (const s of senses) {
     const etym = s.etymKey ?? null;
@@ -331,13 +374,13 @@ function etymBlocksOf(senses: Sense[], shape: Shape, texts?: Record<string, stri
   //    `etym` 为 null 的组组件一个字都不印（`EtymologyNote` 第一行就 return null），
   //    所以不计入；ja 实测 `etym_no` 一条 NULL 都没有，这个分支是给将来兜底的。
   if (shape.noteMode === 'group') {
-    return groups.map((g) => g.etym).filter((x): x is string => x !== null);
+    return finish(groups.map((g) => g.etym).filter((x): x is string => x !== null));
   }
   // ko：每**支**词源一条正文（含单词源），一支跨几个词性组只算一条。
   // ⚠️ 与下面六门那条的差别只在**要不要先排掉单词源**，走的都是
   //    「与上一组不同才算一块」——所以这里不能提前 return，得共用下面那段。
   const distinct = new Set(groups.map((g) => g.etym).filter((x) => x !== null));
-  if (shape.noteMode === 'multi-only' && distinct.size <= 1) return [];
+  if (shape.noteMode === 'multi-only' && distinct.size <= 1) return finish([]);
   const out: string[] = [];
   groups.forEach((g, i) => {
     if (g.etym !== null && (i === 0 || groups[i - 1].etym !== g.etym)) out.push(g.etym);
@@ -350,9 +393,13 @@ function etymBlocksOf(senses: Sense[], shape: Shape, texts?: Record<string, stri
     //   「源头未给出」（`EtymologyNote` 的 `quietIfNone=!head` 为假）。所以这一支
     //   要计入期望，不能按“有没有正文”过滤掉。是否真印还要过 H1 的 editions 过滤。
     const forced = !!shape.unlabeledBranch && senses.some((s) => !s.etymKey);
-    return forced ? out : out.filter((k) => etymologyDisplay(texts?.[k]));
+    // 2026-12-08（fr 试做）：有「无义词源」块时，页面会给**有义项但没正文**的
+    // 那一支也印「词源 ① + 源头未给出」（`book`：en 支无正文、fr 支有正文无义项）。
+    // 期望要跟着算，不能再按「有没有正文」把它过滤掉。
+    if (forced || (shape.orphanAsEtym && orphanKeep.length > 0)) return finish(out);
+    return finish(out.filter((k) => etymologyDisplay(texts?.[k])));
   }
-  return out;
+  return finish(out);
 }
 
 /**
@@ -409,9 +456,9 @@ const CHECKS: Array<{
     // ⚠️ it 的分组还多一个 `entryId` 细分 ⇒ 它印的 `P` 可能比这里算的多。
     //    所以比较时**只对齐词源标记**，`P` 的条数不参与 —— 否则 it 会恒红。
     name: '🔴 G1 词源标题的序号或位置与义项数据不符',
-    hit: (senses, h, _e, shape) => {
+    hit: (senses, h, e, shape) => {
       const want = (shape.etymHeadings === 'fallback'
-        ? fallbackHeads(senses) : headsExpected(senses, shape)).filter((x) => x !== 'P');
+        ? fallbackHeads(senses) : headsExpected(senses, shape, textsOf(e))).filter((x) => x !== 'P');
       const got = headsInHtml(h).filter((x) => x !== 'P');
       return want.join(' ') !== got.join(' ')
         ? `应为「${want.join(' ') || '（无）'}」，实为「${got.join(' ') || '（无）'}」` : null;
@@ -424,8 +471,17 @@ const CHECKS: Array<{
     // ⭐ 这条**七门同一个判据**：ja 的回退式标题也不可能出现在单词源的词上
     //    （只有一支词源时，相邻两组的 `key` 不可能相同 —— 相同就已经合并了）。
     //    ⇒ 不给 ja 开分支。少一条分支就少一处会漂移的地方。
-    hit: (senses, h) => {
+    hit: (senses, h, e, shape) => {
       const keys = new Set(senses.map((s) => s.etymKey ?? null).filter((x) => x !== null));
+      // 2026-12-08（fr 试做）：无义词的词源正文也占一个「词源 N」块，
+      //   所以「有没有两个以上词源」要把这些键算进来（`manger`：en 有义项 + fr 无义项）。
+      if (shape.orphanAsEtym) {
+        const texts = textsOf(e) ?? {};
+        const known = new Set(senses.map((s) => s.etymKey).filter((x): x is string => !!x));
+        for (const k of Object.keys(texts)) {
+          if (!known.has(k) && etymologyDisplay(texts[k])) keys.add(k);
+        }
+      }
       // 2026-12-07：有「未标注词源」支时，单词源也印「词源 ①」—— 否则页面上
       // 只有「词源 #」、没有 ①，数字对不上（`forceHead`，用户 2026-12-04 定）。
       const unlabeled = senses.some((s) => !s.etymKey);
@@ -636,7 +692,7 @@ const CHECKS: Array<{
     //    B4 之前：页面只在义项分组下印词源，源头有正文、词条没义项的那批（ja 825 页整页没义项）
     //    **数据在库里、一个字都到不了读者**，而 G/H 组全绿 —— 它们只比「分组下该有几段」。
     name: '🔴 I1 库里有的词源正文，页面上找不到（读者口径）',
-    hit: (_senses, h, e) => {
+    hit: (senses, h, e, shape) => {
       const texts = (e as { etymologyTexts?: Record<string, string> }).etymologyTexts;
       if (!texts) return null;
       const page = [...shownTexts(h), ...koOrphanTexts(h)].join('\n');
@@ -644,7 +700,15 @@ const CHECKS: Array<{
       //    这里必须用同一个函数算期望值，而不是 `etymologyBrief`。两者前 60 字相同
       //    （截断点至少 60 字），所以原来比前 40 字也能过，但那是**碰巧**；
       //    同用一处才是契约（`[[fix-regression-and-gate]]`）。
-      const lost = Object.entries(texts).map(([k, v]) => [k, etymologyDisplay(v)] as const)
+      // 2026-12-09（用户定 1+2）：异版本的 orphan 正文是**有意隐藏**的，
+      //   I1 的「读者口径」只要求页面该显示的那批出现。
+      const eds = shape.orphanAsEtym && senses.length > 0
+        ? new Set(senses.map((s) => s.etymKey)
+          .filter((x): x is string => !!x).map(etymEditionOf))
+        : null;
+      const lost = Object.entries(texts)
+        .filter(([k]) => !eds || eds.has(etymEditionOf(k)))
+        .map(([k, v]) => [k, etymologyDisplay(v)] as const)
         .filter(([, b]) => b && !page.includes(unescape(b).trim().slice(0, 40)));
       return lost.length ? `${lost.length} 段没印出来（如 ${lost[0][0]}「${lost[0][1]!.slice(0, 30)}」）` : null;
     },
@@ -658,7 +722,13 @@ const CHECKS: Array<{
       // 页面用的是 ko 那种「按正文去重」的汇总块 ⇒ 配对契约不同（同正文只印一次），本条不管；I1 照样守「印没印」
       if (h.includes('ko-etym-orphan')) return null;
       const used = new Set(etymBlocksOf(senses, shape, textsOf(e)));
-      const want = Object.keys(texts).filter((k) => !used.has(k) && etymologyDisplay(texts[k])).sort();
+      const eds = shape.orphanAsEtym && senses.length > 0
+        ? new Set(senses.map((s) => s.etymKey)
+          .filter((x): x is string => !!x).map(etymEditionOf))
+        : null;
+      const want = Object.keys(texts)
+        .filter((k) => (!eds || eds.has(etymEditionOf(k)))
+          && !used.has(k) && etymologyDisplay(texts[k])).sort();
       const shown = shownTexts(orphanOf(h));
       if (shown.length !== want.length) return `应单独印 ${want.length} 段，页面上 ${shown.length} 段`;
       for (let k = 0; k < want.length; k += 1) {
