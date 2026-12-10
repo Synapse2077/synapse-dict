@@ -8,7 +8,8 @@ import {
   IT_RELATION_LABELS, itRelationRank,
   itAudioRegion,
   FR_AUX_LABELS, FR_VGROUP_LABELS, FR_ADJPOS_LABELS, FR_REGION_LABELS,
-  FR_REGION_CODE_LABELS, FR_PRON_CONTEXT_LABELS, FR_ARTICLE, FR_EXAMPLE_TAG_LABELS,
+  FR_REGION_CODE_LABELS, FR_PRON_CONTEXT_LABELS, FR_EXAMPLE_TAG_LABELS,
+  FR_RELATION_LABELS, frRelationRank,
   PT_VCONJ_LABELS, PT_REGION_LABELS, PT_ARTICLE, ptInflHeading, PT_EXAMPLE_TAG_LABELS,
   DE_ARTICLE, DE_AUX_LABELS, DE_VCLASS_BASE, DE_REGION_LABELS, relTagLabel, DE_EXAMPLE_TAG_LABELS,
   EN_REGION_LABELS, EN_PRON_TAG_REGION_LABELS, EN_RELATION_LABELS, EN_GRAMMAR_LABELS, enLabel, enSenseTopics, EN_EXAMPLE_TAG_LABELS,
@@ -4698,6 +4699,34 @@ function ItRelationGroups({ groups, onWord, allowAll = false }: {
   );
 }
 
+/**
+ * 法语关系分组（2026-12-10 对齐 en/es/it）。
+ *
+ * 与 en/es/it 同构：组顺序固定（近义→反义→上位→下位→整体→部分→同类），
+ * 标签到目标两列 grid（换行后对齐第一个关系词、分隔点跟在词后），
+ * 词条级传 `allowAll` 给长列表一个「全部 N」的出口。
+ * 🔴 共用 `RelationGroups` 不能改：pt/de/ja/ko/vi/ru 仍在用它，本轮只动 fr。
+ * 🔴 关系名走 `FR_RELATION_LABELS`：共用 `REL_LABELS` 是「近义」不是「近义词」，
+ *    与 en/es/it 的统一用词差一个「词」字（`[[dict-labels-package]]`）。
+ */
+function FrRelationGroups({ groups, onWord, allowAll = false }: {
+  groups: FrRelationGroup[]; onWord: (w: string) => void; allowAll?: boolean;
+}) {
+  if (groups.length === 0) return null;
+  return (
+    <div className="rel-groups">
+      {[...groups].sort((a, b) => frRelationRank(a.kind) - frRelationRank(b.kind)).map((g) => (
+        <div className="rel-group fr-rel-row" key={g.kind}>
+          <span className="rel-kind">{FR_RELATION_LABELS[g.kind] ?? REL_LABELS[g.kind] ?? g.kind}</span>
+          <span className="fr-rel-targets">
+            <RelationTargets targets={g.targets} onWord={onWord} allowAll={allowAll} />
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function ItalianEntryView({ entry, speakLocale, onWord, speak, onColloc }: {
   entry: ItEntry; speakLocale: string; onWord: (w: string) => void;
   onColloc?: (text: string) => void;
@@ -5300,11 +5329,16 @@ export function ItalianEntryView({ entry, speakLocale, onWord, speak, onColloc }
 // 自包含，不复用 es/it 的视图。
 // ============================================================================
 
-function FrSenseChips({ sense, dualGender }: { sense: FrSense; dualGender?: boolean }) {
+function FrSenseChips({ sense, entryGender }: { sense: FrSense; entryGender?: string | null }) {
   const chips: { cls: string; text: string }[] = [];
-  // 仅双性名词逐义项标性别（le 书 / la 斤），单性词与词头徽标重复故略
-  if (dualGender && sense.gender)
-    chips.push({ cls: `g g-${sense.gender}`, text: `${FR_ARTICLE[sense.gender] || ''} ${GENDER_LABELS[sense.gender] || ''}` });
+  // 2026-12-10（对齐 es/it G48）：义项自己的性别在三种情况下显示 ——
+  //   词头是双性（`mf`）、词头没有性别、义项性别与词头不同。单性且与词头相同
+  //   则略（重复）。样式与 es/it 一致：只写「阳/阴」，不带冠词（`le/la` 已在
+  //   「阳/阴」里隐含；FR_ARTICLE 那半截 2026-12-10 去掉）。
+  if (sense.gender && (entryGender == null
+      || entryGender === 'mf' || sense.gender !== entryGender)) {
+    chips.push({ cls: `g g-${sense.gender}`, text: GENDER_LABELS[sense.gender] || sense.gender });
+  }
   // 🔴 族 C（2026-08-27）：领域标签排在地区/语域**前面** —— 「植物学」这类
   //    回答的是「这条义项在说哪一行的事」，比「在哪儿说」「多正式」更先要知道。
   //    ⚠️ class 用 `top` 不是 `topic` —— `styles.css` 里已经有 `.sense-chip.top`
@@ -5357,7 +5391,7 @@ function FrSenseChips({ sense, dualGender }: { sense: FrSense; dualGender?: bool
 //      D 无信息  3,805  义项层没有性别，词头是唯一来源                      ⇒ **印**（删了就什么都没有）
 //    真缺陷 ＝ B + C ＝ **381**，不是 7,460。
 //
-// ⚠️ B 桶不印**不丢信息**：`FrSenseChips` 已经逐义项印性别（`dualGender` 那条线），
+// ⚠️ B 桶不印**不丢信息**：`FrSenseChips` 已经逐义项印性别（`entryGender` 那条线），
 //    读者在义项行上看到「丈夫 阳」「大麻 阴」—— 比在词头印一个两边都不准的「阴阳性」好。
 export function frHeadGender(
   wordGender: string | null, senseGenders: Array<string | null>,
@@ -5423,6 +5457,38 @@ function FrExTags({ tags }: { tags: string | null }) {
   if (!tags) return null;
   return <>{tags.split('|').filter((t) => FR_EXAMPLE_TAG_LABELS[t]).map((t) => (
     <span key={t} className="ex-chip">{FR_EXAMPLE_TAG_LABELS[t]}</span>))}</>;
+}
+
+/**
+ * 例句出处的展示清洗（2026-12-10，出处首次上页面）。
+ *
+ * 全库 229 条 `ref` 带维基标记：`[[w:URL|显示文字]]` 32 条、`^([sic])` 122 条、
+ * `{{{3}}}` 这类模板占位 30 条、`[http://… 文字]` 50 条（有重叠）。
+ * 数据一个字不动，只在渲染前变成读者能读的文字：
+ *   · `[[w:URL|文字]]` → 文字；`^([注])` → 注（FrText 会做成上标）；
+ *   · `{{{3}}}` / `{{…}}` → 去掉（那是维基模板没填的占位）；
+ *   · `[http://… 文字]` → 文字；
+ *   · 清完后把 `dans ,`、`, ,` 这类断裂的标点收干净。
+ * ⚠️ 判据（`contract-check-fr.tsx` 的「例句有出处就必须渲染」）调这个函数，
+ *    不另写一份 —— 组件与闸各写一套清洗，迟早会分叉。
+ */
+export function frRefText(raw: string): string {
+  return raw
+    .replace(WLINK, '$1')
+    // 其他跨维基链接：`[[s:URL|p. 263]]` → `p. 263`
+    .replace(/\[\[[a-z]+:[^|\]]*\|([^\]]*)\]\]/g, '$1')
+    .replace(/\[\[([^\]]*)\]\]/g, '$1')
+    .replace(SUP, '$1')
+    .replace(/\[https?:\/\/[^\s\]]+\s+([^\]]*)\]/g, '$1')
+    // 单层方括号（引用来源的括注）：只去括号、留文字。
+    .replace(/\[([^\]]*)\]/g, '$1')
+    .replace(/\s*,?\s*dans\s*\{\{\{[^}]*\}\}\}/g, '')
+    .replace(/\{\{\{[^}]*\}\}\}/g, '')
+    .replace(/\{\{[^}]*\}\}/g, '')
+    .replace(/\s*,\s*,/g, ',')
+    .replace(/\s+/g, ' ')
+    .replace(/\s+([,.;:])/g, '$1')
+    .trim();
 }
 
 function FrText({ text: raw }: { text: string }) {
@@ -5791,7 +5857,7 @@ export function FrenchEntryView({ entry, speakLocale, onWord, speak, onColloc }:
                   <li className="sense-item" id={s.id != null ? `sense-${s.id}` : undefined} key={s.id ?? i}>
                     <div className="sense-zh">
                       {s.zh || <span className="sense-missing">（待补）</span>}
-                      <FrSenseChips sense={s} dualGender={entry.gender === 'mf'} />
+                      <FrSenseChips sense={s} entryGender={entry.gender} />
                     </div>
                     {/* 法语原文定义 —— 阶段 1.5 裁决收回来的，96.0% 的可见义项有。
                         放在中文之下、英文之上：它是**这门语言自己的说法**，权威性高于英文对应词。 */}
@@ -5841,12 +5907,16 @@ export function FrenchEntryView({ entry, speakLocale, onWord, speak, onColloc }:
                         （it 9,173 组 / fr 7,153 组，见 `relations.ts`）。 */}
                     {s.relations.length > 0 && (
                       <div className="sense-rels">
-                        <RelationGroups groups={s.relations} onWord={onWord} />
+                        <FrRelationGroups groups={s.relations} onWord={onWord} />
                       </div>
                     )}
                     {/* 这条义项下的例句（阶段 5，中文 99.9%）。
-                        🔴 限 3 条：`passer` 有 138 条例句，全铺出来会把释义挤没
-                           —— es 展示层已知的三条线索之一就是「超长内容撑版面」。 */}
+                        🔴 默认 2 条：`passer` 有 138 条例句，全铺出来会把释义挤没
+                           —— es 展示层已知的三条线索之一就是「超长内容撑版面」。
+                        2026-12-10（用户定）：与「其他例句」保持一致 ——
+                        共用 `CollapsibleExamples`：默认 2 条，点一次「再显示 10 条
+                        （剩 M）」追加 10 条，可一路展开；不再用一次展开的
+                        「展开其余 N 条」。出处放最下面、破折号引出。 */}
                     <CollapsibleExamples
                       items={entry.examples.filter((x) => x.senseId === s.id
                         && !WIKI_ONLY.test(x.text) && !isCollocFr(x))}
@@ -5855,15 +5925,22 @@ export function FrenchEntryView({ entry, speakLocale, onWord, speak, onColloc }:
                         <div className="sense-example" key={xi}>
                           <div className="ex-fr" lang="fr"><FrText text={x.text} /><FrExTags tags={x.tags} /></div>
                           {x.zh && <div className="ex-zh"><FrText text={x.zh} /></div>}
+                          {x.ref && <div className="ex-ref"><span className="ex-ref-from">——</span> <FrText text={frRefText(x.ref)} /></div>}
                         </div>
                       )} />
                   </li>
                 ))}
                 {grp.senses.length > SENSE_PREVIEW && (
                   <li className="sense-more-row">
-                    <button className="rel-more" type="button"
+                    {/* 2026-12-10（用户定）：对齐 en/es/it —— 续接编号退到 <ol>
+                        marker 那一列，文案「…展开剩余 N 条义项」，链接用 15px 的
+                        `.sense-more-btn`（不是关系词那套 12.5px 的 `.rel-more`）。 */}
+                    {!openFrGroups[gi] && (
+                      <span className="sense-more-num">{SENSE_PREVIEW + 1}.</span>
+                    )}
+                    <button className="rel-more sense-more-btn" type="button"
                             onClick={() => setOpenFrGroups((v) => ({ ...v, [gi]: !v[gi] }))}>
-                      {openFrGroups[gi] ? '收起' : `展开其余 ${grp.senses.length - SENSE_PREVIEW} 条`}
+                      {openFrGroups[gi] ? '收起' : `…展开剩余 ${grp.senses.length - SENSE_PREVIEW} 条义项`}
                     </button>
                   </li>
                 )}
@@ -5893,17 +5970,21 @@ export function FrenchEntryView({ entry, speakLocale, onWord, speak, onColloc }:
                   const zhs = (base?.senses ?? []).map((s) => s.zh).filter(Boolean) as string[];
                   const CAP = 4;
                   const shown = zhs.slice(0, CAP).join('；');
-                  const bg = base && frHeadGender(base.gender, base.senses.map((s) => s.gender));
                   return (
                     <span className="rel-item" key={bw}>
                       <a className="rel-link" href={`#${hashFor(bw)}`}
                         onClick={(e) => { e.preventDefault(); onWord(bw); }}>{bw}</a>
                       <span className="exchange-label">
                         （<strong className="form-base-tag">原形</strong>
-                        {/* 族 B：原形的 `pos` 是**词形级**合并串，判不出该取哪一支时不印。 */}
+                        {/* 族 B：原形的 `pos` 是**词形级**合并串，判不出该取哪一支时不印。
+                            2026-12-10（用户定）：aux 与性别也**不进词形区** ——
+                            ① 它们不是词形，是词条属性，位置该在词头；
+                            ② `dict.aux` 是豆包词形级值，12,969 条里只有 688 条
+                               能唯一归属到一个动词词条（B49）；
+                            ③ `manger` 的 `dict.gender='m'` 来自名词义，却在
+                               `mangé` 的动词原形行印「阳性」—— 词形级字段串味。
+                            判不出唯一词条时，aux/性别一律不印。 */}
                         {base?.pos && !base.pos.includes('/') && <>，{posLabel(base.pos)}</>}
-                        {base?.aux && <>，{FR_AUX_LABELS[base.aux]}</>}
-                        {bg && <>，{GENDER_LABELS[bg] || bg}性</>}
                         {zhs.length > 0 && (
                           <>，[{shown}
                             {zhs.length > CAP && <span className="base-more">… 共 {zhs.length} 义</span>}]
@@ -6017,19 +6098,21 @@ export function FrenchEntryView({ entry, speakLocale, onWord, speak, onColloc }:
               <div className="sense-example" key={i}>
                 <div className="ex-fr" lang="fr"><FrText text={x.text} /><FrExTags tags={x.tags} /></div>
                 {x.zh && <div className="ex-zh"><FrText text={x.zh} /></div>}
+                {x.ref && <div className="ex-ref"><span className="ex-ref-from">——</span> <FrText text={frRefText(x.ref)} /></div>}
               </div>
             )} />
         </section>
       )}
 
-      {/* 相关词（阶段 5 补做，2026-08-27：+300,611 行）。
+      {/* 词汇关系（阶段 5 补做，2026-08-27：+300,611 行）。
           🔴 数据层建完不接这里 = 白做 —— `[[it-display-layer-stage8]]` 那轮
              「关系例句录音三张表从没人看」就是这么发生的。
-          ⚠️ 与 it 共用 `RelationGroups`（纯展示、语言无关），不抄第二份。 */}
+          2026-12-10（对齐 en/es/it）：标题「相关词」→「词汇关系」；
+          组顺序固定、关系名带「词」、两列 grid、词条级长列表给「全部 N」。 */}
       {entry.relations.length > 0 && (
-        <section className="entry-section">
-          <h3>相关词</h3>
-          <RelationGroups groups={entry.relations} onWord={onWord} />
+        <section className="entry-section fr-entry-relations">
+          <h3>词汇关系</h3>
+          <FrRelationGroups groups={entry.relations} onWord={onWord} allowAll />
         </section>
       )}
 

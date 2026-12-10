@@ -27,9 +27,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { getService, type FrenchEntry } from '@synapse-dict/dict-core';
 import {
   POS_LABELS, FR_REGION_LABELS, FR_REGION_CODE_LABELS, REGISTER_LABELS, TOPIC_LABELS,
-  FR_EXAMPLE_TAG_LABELS,
+  FR_EXAMPLE_TAG_LABELS, FR_RELATION_LABELS,
 } from '@synapse-dict/dict-labels';
-import { FrenchEntryView, groupFrSenses, frReadingSlot, frHeadGender} from './App';
+import { FrenchEntryView, groupFrSenses, frReadingSlot, frHeadGender, frRefText} from './App';
 
 // 🔴 走 `getService('fr')` —— 与 API **同一条代码路径、同一个数据目录推算逻辑**。
 const svc = getService('fr') as unknown as {
@@ -84,6 +84,21 @@ function visibleText(html: string): string {
   return html.replace(/<[^>]*>/g, ' ').replace(/&#x27;/g, "'")
     .replace(/&quot;/g, '"').replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ');
+}
+
+/**
+ * 页面上**真的会渲染出来**的、带出处的例句。2026-12-10。
+ *
+ * ⚠️ 不能拿 `e.examples` 全量当期望：挂在隐藏义项上的例句本来就不渲染
+ * （`sept` 前 5 条都挂在 hidden=1 的义项下，报 25 条假红）；
+ * 带 `collocation` 标签的已拆进「搭配」区，也不走例句的出处行。
+ * 判据必须与组件的两条过滤一致：可见义项 + 非搭配。
+ */
+function refExamples(e: FrenchEntry) {
+  const visible = new Set(e.senses.map((s) => s.id));
+  return (e.examples ?? []).filter((x) => x.ref
+    && (x.senseId === null || visible.has(x.senseId))
+    && !(x.tags ?? '').split('|').includes('collocation'));
 }
 
 const CHECKS: Check[] = [
@@ -141,14 +156,43 @@ const CHECKS: Check[] = [
     //    `french.ts` 里原来有一句「fr 的 sense_relation 只有 alt_of 一种，所以不做
     //    相关词分组」—— 数据补完之后那句话就成了错的。这条闸盯住的正是
     //    `[[it-display-layer-stage8]]` 那个形状：**数据层全绿，而没人读它**。
-    name: '🔴 接口给了语义关系，页面就必须渲染出「相关词」',
+    // 2026-12-10：标题与 en/es/it 统一为「词汇关系」（原为「相关词」）。
+    name: '🔴 接口给了语义关系，页面就必须渲染出「词汇关系」',
     hit: (e, html) => {
       if (e.relations.length === 0) return null;
       const t = visibleText(html);
-      if (!html.includes('相关词')) return `有 ${e.relations.length} 组关系却没有相关词区块`;
+      if (!html.includes('词汇关系')) return `有 ${e.relations.length} 组关系却没有词汇关系区块`;
       const first = e.relations[0].targets[0];
       return first && !t.includes(first.word)
         ? `第一组第一个目标词 ${first.word} 没渲染出来` : null;
+    },
+  },
+  {
+    // 2026-12-10（对齐 en/es/it）：关系名统一带「词」（近义词/反义词…），
+    //    且不许把 `synonym` 这类英文原串甩给读者。
+    name: '🔴 关系分组名必须是带「词」的中文',
+    hit: (e, html) => {
+      const kinds = [
+        ...e.relations.map((g) => g.kind),
+        ...e.senses.flatMap((s) => s.relations.map((g) => g.kind)),
+      ];
+      const missing = [...new Set(kinds)].filter((k) => !FR_RELATION_LABELS[k]);
+      if (missing.length) return `关系 kind 没有中文名：${missing.join('、')}`;
+      const labels = new Set(Object.values(FR_RELATION_LABELS));
+      const shown = [...html.matchAll(/class="rel-kind">([^<]*)</g)].map((m) => m[1]);
+      const bad = shown.filter((x) => !labels.has(x));
+      return bad.length ? `页面出现非统一关系名：${[...new Set(bad)].join('、')}` : null;
+    },
+  },
+  {
+    // 2026-12-10（对齐 es/it G48）：义项自己的性别在三种情况下必须显示 ——
+    //    词头无性别 / 词头 `mf` / 与词头不同。样式只用「阳/阴」，不带冠词。
+    name: '🔴 该显示的义项性别必须显示（词头无性别 / mf / 不同）',
+    hit: (e, html) => {
+      const want = e.senses.filter((s) => s.gender && (e.gender == null
+        || e.gender === 'mf' || s.gender !== e.gender)).length;
+      const got = [...html.matchAll(/<span class="sense-chip g g-[a-z]+">/g)].length;
+      return got !== want ? `应有 ${want} 个义项性别胶囊，页面只有 ${got} 个` : null;
     },
   },
   {
@@ -175,6 +219,18 @@ const CHECKS: Check[] = [
         seen.add(k);
       }
       return null;
+    },
+  },
+  {
+    // 2026-12-10（用户定，B49）：词形区只放形式 —— 「所属词条」行不许印
+    //    助动词（豆包词形级值、非词形）和性别（`mangé` 会串出名词义的「阳性」）。
+    //    只查方括号里的释义之前那一段，避免释义正文里恰好出现「阳性」。
+    name: '🔴 词形·所属词条行不许印助动词/性别（B49）',
+    hit: (_e, html) => {
+      const blocks = [...html.matchAll(/<div class="exchange-list form-base-list">([\s\S]*?)<\/div>/g)]
+        .map((m) => visibleText(m[1]).replace(/\[[^\]]*\]/g, ''));
+      const bad = blocks.filter((t) => t.includes('助动词') || /，[阳阴]性/.test(t));
+      return bad.length ? `所属词条行仍在印助动词/性别：${bad[0].trim().slice(0, 60)}` : null;
     },
   },
   {
@@ -276,6 +332,17 @@ const CHECKS: Check[] = [
       const noZhInData = e.examples.filter((x) => !x.zh).length;
       return noZh.length > noZhInData
         ? `${noZh.length} 个例句块没有中文块，而数据里只有 ${noZhInData} 条没中文` : null;
+    },
+  },
+  {
+    // 2026-12-10（对齐 en/es/it）：fr 库 `example.ref` 非空 611,143 条（82.6%），
+    //    视图原来一条都不印。闸是 expandAll 模式 ⇒ 每条例句的出处都该在页面上。
+    name: '🔴 例句有出处就必须渲染出来',
+    hit: (e, html) => {
+      const t = visibleText(html);
+      // 判据与组件共用 `frRefText`（维基链接/上标/模板占位的显示清洗）。
+      const miss = refExamples(e).filter((x) => !t.includes(frRefText(x.ref!).slice(0, 24)));
+      return miss.length ? `${miss.length} 条例句的出处没渲染，如「${miss[0].ref?.slice(0, 30)}」` : null;
     },
   },
   {
@@ -498,6 +565,11 @@ function run(words: string[], quiet = false): number {
     .flatMap((r) => r.tags.split('|')));
   const nolab = [...keys].filter((k) => !FR_EXAMPLE_TAG_LABELS[k]);
   if (nolab.length) fails.set('🔴 例句标签值域里有键没有中文名（全库）', nolab);
+  // 2026-12-10：关系 kind 同样全值域查漏 —— 页面不允许出现英文原串。
+  const relKinds = (db.prepare("SELECT DISTINCT kind FROM sense_relation WHERE kind<>'alt_of'").all() as Array<{ kind: string }>)
+    .map((r) => r.kind);
+  const relNolab = relKinds.filter((k) => !FR_RELATION_LABELS[k]);
+  if (relNolab.length) fails.set('🔴 关系值域里有 kind 没有中文名（全库）', relNolab);
   for (const w of words) {
     const entry = svc.getEntry(w) as FrenchEntry | null;
     if (!entry) continue;
@@ -599,8 +671,24 @@ function mutate(words: string[]): void {
       (h) => h.replace(/连诵/g, ''),
       (e) => e.readings.some((r) => r.context === 'liaison')],
     // 🔴 关系层的变异在 HTML 层做 —— 要模拟的是「组件少写了那一段」，不是数据脏
-    ['把「相关词」区块整块抹掉', (h) => h.replace(/相关词/g, ''),
+    ['把「词汇关系」区块整块抹掉', (h) => h.replace(/词汇关系/g, ''),
       (e) => e.relations.length > 0],
+    // 2026-12-10：模拟组件没走 FR_RELATION_LABELS，退回共用的「近义」。
+    ['把关系名退回不带「词」的共用文案', (h) => h.replace(/近义词/g, '近义'),
+      (e) => e.relations.some((g) => g.kind === 'synonym')],
+    // 2026-12-10：模拟组件漏写例句下面那行出处。
+    ['把例句出处行抹掉', (h) => h.replace(/<div class="ex-ref">[\s\S]*?<\/div>/g, ''),
+      (e) => refExamples(e).length > 0],
+    // 2026-12-10：模拟 B49 回退 —— 所属词条行又把助动词印回来。
+    ['往所属词条行塞回「助动词 avoir」',
+      (h) => h.replace('<div class="exchange-list form-base-list">',
+        '<div class="exchange-list form-base-list">（助动词 avoir）'),
+      (e) => e.baseForms.length > 0],
+    // 2026-12-10：模拟组件漏写义项性别胶囊。
+    ['把义项性别胶囊抹掉',
+      (h) => h.replace(/<span class="sense-chip g g-[a-z]+">[^<]*<\/span>/g, ''),
+      (e) => e.senses.some((s) => !!s.gender && (e.gender == null
+        || e.gender === 'mf' || s.gender !== e.gender))],
     // 🔴 A2 的变异**必须在 HTML 层做**。第一版写成数据变异（把义项改成一 m 一 f）——
     //    **61 个词都没逮住**，因为那样组件就正确地不印徽标了，检查在构造上不可能红。
     //    要模拟的是「组件又跟着词形级 `entry.gender` 走」，也就是修之前的状态。

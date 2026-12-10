@@ -195,8 +195,11 @@ DONE = {
     # C29：法语原文行必须带 FR 徽标，且契约闸里那条断言还在
     "C29": _both(_has("apps/web/src/App.tsx", '<span className="sense-src-lang">FR</span>'),
                  _has("apps/web/src/contract-check-fr.tsx", "源语言行必须带认得出的语种标签")),
-    # C30：变位形式必须用带原形的 `inflections`，不是只有标签的 `inflNotes`
-    "C30": _has("apps/web/src/App.tsx", "entry.inflections.length > 0", "的{x.label}"),
+    # C30：变位形式必须用带原形的 `inflections`，不是只有标签的 `inflNotes`。
+    # 2026-12-10：语法从「的{x.label}」改成统一词形板块的「（{x.label}）」——
+    #   旧断言在 G51（2026-12-08）改版后一直红，只因之后没写过库没被触发。
+    "C30": _has("apps/web/src/App.tsx", "entry.inflections.length > 0",
+                "{x.base}", "（{x.label}）"),
     # C31：日语版的对译格子已隐
     "C31": _both(_has("fr/fixes/hide_ja_translation_cells.py", "is_cell"),
                  _sql("SELECT COUNT(*) FROM example WHERE COALESCE(hidden,0)=0 "

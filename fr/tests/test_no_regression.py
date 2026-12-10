@@ -400,6 +400,16 @@ def special(con, trace=False):
         n = 1                       # 表都没有 ＝ 阶段 9 没做
     one("F8", "build_search_prefix", "08-28", "🔴 搜索前缀预计算表陈旧（dict 变了没重算）", n, n)
 
+    # F9：`inflection.base_id` 的大小写折叠错位（G65，2026-12-10）。
+    #    `base` 存的是源头原样（`Blanc`），`base_id` 必须指向**同一个拼写**的词条；
+    #    拿 `word_norm` 折叠键解析会把 `Blanc`（白人/布朗）的变位挂到 `blanc`（白色）下
+    #    ——`blanc` 页于是冒出 `Blancs`/`Blanches`。
+    #    ⚠️ 允许的例外：库里确实没有精确大小写的词条时，退回折叠键是兜底（9 行）。
+    n = q("SELECT COUNT(*) FROM inflection i JOIN dict d ON d.id=i.base_id "
+          "WHERE i.base<>d.word AND EXISTS (SELECT 1 FROM dict x WHERE x.word=i.base)")
+    one("F9", "fix_inflection_base_case", "12-10",
+        "🔴 变形 base_id 指向大小写不同的词条（G65）", n, n)
+
     # ── L 组：读取路径 ────────────────────────────────────────────────
     # 🔴 2026-08-26 阶段 8 完成后**重写**。
     #    第一版查的是数据库（「老列没音标而音标层有」「例句共 740,366 条」），
@@ -565,6 +575,10 @@ MUTATIONS = [
     ("F7", "UPDATE pronunciation SET ipa='yn '||ipa WHERE id="
            "(SELECT p.id FROM pronunciation p JOIN dict d ON d.id=p.word_id "
            " WHERE p.is_primary=0 AND instr(p.ipa,' ')=0 AND d.word='photographie' LIMIT 1)"),
+    # F9：把 `Blancs` 的 base_id 改回小写 `blanc` —— G65 修之前的状态。
+    ("F9", "UPDATE inflection SET base_id=(SELECT id FROM dict WHERE word='blanc') "
+           "WHERE id=(SELECT i.id FROM inflection i JOIN dict d ON d.id=i.base_id "
+           " WHERE i.base='Blanc' AND d.word='Blanc' LIMIT 1)"),
 ]
 
 

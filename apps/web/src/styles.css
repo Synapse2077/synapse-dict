@@ -2105,6 +2105,31 @@ button.brand:focus-visible {
 }
 .it-rel-targets .rel-item:last-of-type::after { content: none; }
 
+/* 2026-12-10（fr 对齐 en/es/it）：关系行两列 grid，换行后对齐第一个关系词，
+   分隔点跟在词后而不是行首。只作用于 fr 的 `.fr-rel-row`，共用 `.rel-group` 不动。 */
+.fr-rel-row {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+}
+.fr-rel-row > .fr-rel-targets { display: block; }
+.fr-rel-targets .rel-item + .rel-item::before { content: none; }
+.fr-rel-targets .rel-item::after {
+  content: '·';
+  margin-left: 4px;
+  color: var(--text-tertiary);
+}
+.fr-rel-targets .rel-item:last-of-type::after { content: none; }
+
+/* 2026-12-10（fr 对齐 en/es/it）：义项里「原文定义 → 关系」的空隙收紧。 */
+.fr-senses .sense-list .rel-groups {
+  margin-top: 2px;
+  gap: 2px;
+}
+.fr-senses .sense-list .rel-group {
+  line-height: 1.5;
+}
+
 /* 2026-12-02（用户定）：**词条级**（词汇关系）标签到内容的距离与「词形」板块对齐 ——
    义项里 6px 用户判定刚好，词条级单独放到 10px。 */
 .en-entry-relations .rel-kind { margin-right: 10px; }
@@ -2112,6 +2137,8 @@ button.brand:focus-visible {
 .es-entry-relations .rel-kind { margin-right: 10px; }
 /* it 同款（2026-12-04）。 */
 .it-entry-relations .rel-kind { margin-right: 10px; }
+/* fr 同款（2026-12-10）：词条级标签到内容的距离与「词形」板块对齐。 */
+.fr-entry-relations .rel-kind { margin-right: 10px; }
 
 .sense-example .ex-es,
 .sense-example .ex-it,

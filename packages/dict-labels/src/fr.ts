@@ -303,6 +303,39 @@ export const FR_PRON_CONTEXT_LABELS: Record<string, string> = {
   liaison: '连诵',
 };
 
+/**
+ * 关系分组名（2026-12-10，与 en/es/it 统一）。
+ *
+ * 🔴 共用 `REL_LABELS` 是「近义 / 反义 / 上位…」，而 en/es/it 已按用户决定
+ *    统一成「近义**词** / 反义**词**」；fr 之前走共用表，是四门里唯一没跟上的。
+ *    fr 全库实测的语义关系是 7 种（synonym / antonym / hyponym / hypernym /
+ *    meronym / holonym / coordinate）；`alt_of` 由义项上的「异体」那条线单独
+ *    承担，这里仍保留名字，防止将来混进关系分组时印英文原串。
+ *    `expression` / `proverb`（习语/谚语）不是「词」，与 es/it 一样不列。
+ */
+export const FR_RELATION_LABELS: Record<string, string> = {
+  synonym: '近义词', antonym: '反义词',
+  hypernym: '上位词', hyponym: '下位词',
+  holonym: '整体词', meronym: '部分词',
+  coordinate: '同类词', alt_of: '异体',
+  related: '相关词', derived: '派生词',
+};
+
+/**
+ * 关系组的显示顺序（2026-12-10，照 en/es/it）：近义/反义在前，没列的 kind 排最后。
+ * 只影响展示，不丢关系；fr 原来按源头出现顺序，读者找近义要先扫过几十个下位词。
+ */
+export const FR_RELATION_ORDER: Record<string, number> = {
+  synonym: 0, antonym: 1,
+  hypernym: 2, hyponym: 3,
+  holonym: 4, meronym: 5, coordinate: 6,
+  alt_of: 7, derived: 8, related: 9,
+};
+
+export function frRelationRank(kind: string): number {
+  return FR_RELATION_ORDER[kind] ?? 99;
+}
+
 /** 例句标签（B31，2026-11-06）：`example.tags` 的受控值域（`fr/pipeline/example_tags.EXAMPLE_TAG_ORDER`）。
  *  用字随 B32（两字）：与共用 REGISTER_LABELS 同一个键印同一个中文。
  *  ⚠️ 键没映射就不印（不拿英文键兜底）—— 契约闸按库里全值域查漏。 */
