@@ -189,6 +189,13 @@ def build(con):
            "OR label_zh LIKE '%陈述式/条件式%')"))
     add("B", "B7 🔴 假词 `metaphonic` 又回来了（阶段 3 漏网，已删）",
         q1("SELECT COUNT(*) FROM dict WHERE word='metaphonic'"))
+    # B9（2026-12-10，G66）：`inflection.base_id` 大小写折叠错位。
+    #    `base` 原样存（`Dom`），base_id 必须指向同一拼写的词条；折叠键会把
+    #    `Dom`（神父/阁下）的变位挂到 `dom`（感叹词）下 —— `dom` 页冒出 `Dons`/`Dona`。
+    #    库里确实没有精确词条时退回折叠键是兜底，不算。
+    add("B", "B9 🔴 变形 base_id 指向大小写不同的词条（G66）",
+        q1("SELECT COUNT(DISTINCT i.id) FROM inflection i JOIN dict d ON d.id=i.base_id "
+           "JOIN dict x ON x.word=i.base WHERE i.base<>d.word"))
 
     # ── C 组：阶段 4 音标层（存裸约定 + X-SAMPA 排除）───────────
     add("C", "C1 🔴 `dict` 的音标列里又出现粘连的两个音标（`split_ipa`）",
@@ -451,7 +458,7 @@ def run(trace=False):
 
 # 🔴 变异条数**独立声明**（原来写死在 `print` 和 `return` 里两处）。加一条 `check()` 就改这里 ——
 #    pt 账的闸 2026-10-27 栽过同一个形状：写死 `== 6` 而变异是 8 条 ⇒ 全过也永远退 1。
-N_MUT = 16   # +2 B31 例句标签（值域外的键、标签被清）
+N_MUT = 17   # +2 B31 例句标签（值域外的键、标签被清）；+1 B9 base_id 大小写（G66）
 
 
 def mutate():
@@ -542,6 +549,11 @@ def mutate():
         check("B31 清掉一条例句的标签",
               "UPDATE example SET tags=NULL WHERE id=(SELECT MAX(id) FROM example WHERE tags IS NOT NULL)",
               "F11 例句标签少了（B31，少于 example_tags.EXPECT_TAGGED）")
+        check("把 `Dons` 的 base_id 改回小写 `dom`（G66 修之前的状态）",
+              "UPDATE inflection SET base_id=(SELECT id FROM dict WHERE word='dom') "
+              "WHERE id=(SELECT i.id FROM inflection i JOIN dict d ON d.id=i.base_id "
+              " WHERE i.base='Dom' AND d.word='Dom' LIMIT 1)",
+              "B9 🔴 变形 base_id 指向大小写不同的词条（G66）")
         check("把 `北里奥格兰德` 的「北」抹掉",
               "UPDATE sense_gloss SET text=REPLACE(text,'北里奥格兰德','里奥格兰德') "
               "WHERE lang='zh' AND sense_id=(SELECT s.id FROM sense s "

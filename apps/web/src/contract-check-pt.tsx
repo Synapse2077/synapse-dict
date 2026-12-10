@@ -30,8 +30,8 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 (globalThis as { __EXPAND_ALL__?: boolean }).__EXPAND_ALL__ = true;   // 折叠默认展开：闸验证完整内容（见 App.tsx expandAll）
 import { getService } from '@synapse-dict/dict-core';
-import { PT_EXAMPLE_TAG_LABELS } from '@synapse-dict/dict-labels';
-import { PortugueseEntryView, capAudios, HUMAN_AUDIO_ENABLED } from './App';
+import { PT_EXAMPLE_TAG_LABELS, PT_RELATION_LABELS } from '@synapse-dict/dict-labels';
+import { PortugueseEntryView, capAudios, HUMAN_AUDIO_ENABLED, headGenderOf } from './App';
 
 const svc = getService('pt') as unknown as {
   getEntry(w: string): unknown;
@@ -93,11 +93,68 @@ const CHECKS: Check[] = [
     },
   },
   {
+    // 2026-12-10（pt 词头，对齐 es/it/fr A2/G48）：词头性别读义项层；
+    //    义项分别是 m/f 时不印「阴阳性」。
+    name: '🔴 词头性别徽标必须等于 headGenderOf 算出来的',
+    hit: (e, h) => {
+      const want = headGenderOf(e.gender, e.senses.map((s: Entry) => s.gender));
+      const m = /<span class="badge g g-(mf|m|f)">/.exec(h);
+      if (!m) return null;
+      return m[1] === want ? null
+        : `词头印的是 ${m[1]}，判据算出来是 ${want ?? 'null（不该印）'}`;
+    },
+  },
+  {
+    // 2026-12-10（pt 义项，G48）：词头无性别 / mf / 与词头不同 → 必须显示；只用「阳/阴」。
+    name: '🔴 该显示的义项性别必须显示（词头无性别 / mf / 不同）',
+    hit: (e, h) => {
+      const want = e.senses.filter((s: Entry) => s.gender && (e.gender == null
+        || e.gender === 'mf' || s.gender !== e.gender)).length;
+      const got = count(h, /<span class="sense-chip g g-[a-z]+">/g);
+      return got !== want ? `应有 ${want} 个义项性别胶囊，页面只有 ${got} 个` : null;
+    },
+  },
+  {
+    // 2026-12-10（pt 释义板块）：标题必须报条数/词源统计，不是裸「释义」。
+    name: '🔴 释义标题必须报「共 N 条」',
+    hit: (e, h) => (e.senses.length > 0
+      && !/class="section-count">（共 \d+ 条/.test(h))
+      ? `有 ${e.senses.length} 条义项，标题却没报条数` : null,
+  },
+  {
+    // 2026-12-10（pt 释义板块）：多词源必须有 ├/└ 分组；否则同形异源会糊成一块。
+    name: '🔴 多词源必须有 ├/└ 分组',
+    hit: (e, h) => {
+      const keys = new Set(e.senses.map((s: Entry) => s.etymKey).filter(Boolean));
+      if (keys.size < 2) return null;
+      return /etym-group-mid|etym-group-end/.test(h) ? null
+        : `${keys.size} 支词源，页面没有分支符`;
+    },
+  },
+  {
+    // 2026-12-10（用户报 `vimos`）：整页无义项时，0 条词源块也必须挂在「释义」标题下。
+    name: '🔴 无义项页必须有「释义」标题',
+    hit: (e, h) => (e.senses.length === 0
+      && Object.keys(e.etymologyTexts ?? {}).length > 0
+      && !/<h3>释义(?:<|\s)/.test(h))
+      ? '整页无义项，却没有「释义」板块标题' : null,
+  },
+  {
+    // 2026-12-10（pt 释义板块）：整页无义项、但有词源正文时，B4 兜底必须看得见。
+    name: '🔴 无义词源必须渲染「0 条」块',
+    hit: (e, h) => {
+      if (e.senses.length > 0) return null;
+      const n = Object.keys(e.etymologyTexts ?? {}).length;
+      if (n === 0) return null;
+      return /etym-orphan-note/.test(h) ? null : `${n} 条词源正文，页面没有「0 条」块`;
+    },
+  },
+  {
     name: '🔴 葡语原文定义没渲染（it 漏了 89,531 条那个形状）',
     hit: (e, h) => {
       const want = e.senses.filter((s: Entry) => s.pt).length;
-      return want > 0 && count(h, /class="sense-src" lang="pt"/g) < want
-        ? `有葡语原文的义项 ${want}，渲染 ${count(h, /class="sense-src" lang="pt"/g)}` : null;
+      return want > 0 && count(h, /class="sense-src[^"]*" lang="pt"/g) < want
+        ? `有葡语原文的义项 ${want}，渲染 ${count(h, /class="sense-src[^"]*" lang="pt"/g)}` : null;
     },
   },
   {
@@ -109,7 +166,7 @@ const CHECKS: Check[] = [
     //    （`[[criteria-from-meaning-not-form]]`；本轮第四次同一个形状）。
     name: '🔴 源语言行没有语种标签（fr 收尾单 C29 那个形状）',
     hit: (e, h) => {
-      const rows = [...h.matchAll(/<div class="sense-src"[^>]*>([\s\S]*?)<\/div>/g)];
+      const rows = [...h.matchAll(/<div class="sense-src[^"]*"[^>]*>([\s\S]*?)<\/div>/g)];
       const bare = rows.filter((m) => !m[1].includes('class="sense-src-lang"'));
       return bare.length
         ? `${rows.length} 条源语言行里有 ${bare.length} 条没有语种标签` : null;
@@ -132,7 +189,7 @@ const CHECKS: Check[] = [
   },
   {
     name: '🔴 ② 变形没渲染（走 entry 会丢 132,660 条，页面只是空一块）',
-    hit: (e, h) => (e.inflections.length > 0 && !/class="infl-notes"/.test(h))
+    hit: (e, h) => (e.inflections.length > 0 && !/class="infl-notes[^"]*"/.test(h))
       ? `${e.inflections.length} 条变形，HTML 里没有 .infl-notes` : null,
   },
   {
@@ -141,9 +198,11 @@ const CHECKS: Check[] = [
     //    例句一条没丢，`agro` 的那条就画在它的义项下面。
     //    ⇒ 数类名的断言**跟着布局漂**；改成问「**该出现的那句话，页面上有没有**」。
     name: '🔴 例句没渲染',
-    hit: (e, h) => (e.examples.length > 0
-      && !/class="sense-example"/.test(h))
-      ? `${e.examples.length} 条例句，HTML 里一条都没有` : null,
+    hit: (e, h) => {
+      const n = e.examples.filter((x: Entry) => !(x.tags ?? '').split('|').includes('collocation')).length;
+      return n > 0 && !/class="sense-example"/.test(h)
+        ? `${n} 条例句，HTML 里一条都没有` : null;
+    },
   },
   {
     // 布局的规矩：每条义项下最多 3 条、页尾的无归属例句最多 12 条。
@@ -153,13 +212,25 @@ const CHECKS: Check[] = [
       const t = text(h);
       const shown: Entry[] = [];
       for (const s of e.senses) {
-        shown.push(...e.examples.filter((x: Entry) => x.senseId === s.id).slice(0, 3));
+        shown.push(...e.examples.filter((x: Entry) => x.senseId === s.id
+          && !(x.tags ?? '').split('|').includes('collocation')).slice(0, 3));
       }
-      shown.push(...e.examples.filter((x: Entry) => x.senseId === null).slice(0, 12));
+      shown.push(...e.examples.filter((x: Entry) => x.senseId === null
+        && !(x.tags ?? '').split('|').includes('collocation')).slice(0, 12));
       const miss = shown.filter((x) => x.zh && !t.includes(norm(x.zh).slice(0, 24)));
       return miss.length
         ? `该显示的 ${shown.length} 条里，有中文却没出现在页面上的 ${miss.length}（如「${miss[0].zh.slice(0, 20)}」）`
         : null;
+    },
+  },
+  {
+    // 2026-12-10（pt / B42）：源头标 `collocation` 的例句已拆进「搭配」区；
+    //    有这类例句就必须真的渲染出搭配块（不能只从例句里过滤掉、然后什么都不显示）。
+    name: '🔴 从例句剥离的搭配必须渲染',
+    hit: (e, h) => {
+      const n = e.examples.filter((x: Entry) => (x.tags ?? '').split('|').includes('collocation')).length;
+      return n > 0 && !/class="colloc-item"/.test(h)
+        ? `${n} 条搭配例句，页面没有搭配块` : null;
     },
   },
   {
@@ -208,8 +279,24 @@ const CHECKS: Check[] = [
   },
   {
     name: '🔴 语义关系没渲染',
-    hit: (e, h) => (e.relations.length > 0 && !/class="rel-group"/.test(h))
+    hit: (e, h) => (e.relations.length > 0 && !/class="rel-group[^"]*"/.test(h))
       ? `${e.relations.length} 组关系，HTML 里没有 .rel-group` : null,
+  },
+  {
+    // 2026-12-10（pt 对齐 en/es/it/fr）：关系名统一带「词」，不许印英文原串。
+    name: '🔴 关系分组名必须是带「词」的中文',
+    hit: (e, h) => {
+      const kinds = [
+        ...e.relations.map((g: Entry) => g.kind),
+        ...e.senses.flatMap((s: Entry) => (s.relations ?? []).map((g: Entry) => g.kind)),
+      ];
+      const missing = [...new Set(kinds)].filter((k) => !PT_RELATION_LABELS[k as string]);
+      if (missing.length) return `关系 kind 没有中文名：${missing.join('、')}`;
+      const labels = new Set(Object.values(PT_RELATION_LABELS));
+      const shown = [...h.matchAll(/class="rel-kind">([^<]*)</g)].map((m) => m[1]);
+      const bad = shown.filter((x) => !labels.has(x));
+      return bad.length ? `页面出现非统一关系名：${[...new Set(bad)].join('、')}` : null;
+    },
   },
   {
     // 🔴 2026-08-31 接义项级关系时加的。库里 153,452 条关系有 71,017 条带 `sense_id`，
@@ -251,14 +338,14 @@ const CHECKS: Check[] = [
     //    当场报 4 个假红（`por` 想 27 得 28、`a` 想 12 得 16）：**异体指针和变形形
     //    用的是同一个 `.rel-link`**。又一次判据比它要描述的东西宽
     //    （`[[criteria-narrower-than-you-think]]`，今天第三次）。
-    // ⇒ 只在**关系组自己的容器**里数：从每个 `class="rel-targets">` 切到它后面第一个
+    // ⇒ 只在**关系组自己的容器**里数：从每个 `class="pt-rel-targets">` 切到它后面第一个
     //    `</span></div>`（= 该容器的收尾；组件里只有这一处是「span 紧跟 div 闭合」）。
     name: '🔴 关系不许截断：每个目标都要渲染出来',
     hit: (e, h) => {
       const want = [...e.relations, ...e.senses.flatMap((x: Entry) => x.relations)]
         .reduce((n: number, g: Entry) => n + g.targets.length, 0);
       let got = 0;
-      for (const m of h.matchAll(/class="rel-targets">/g)) {
+      for (const m of h.matchAll(/class="(?:rel-targets|pt-rel-targets)">/g)) {
         const from = m.index! + m[0].length;
         const end = h.indexOf('</span></div>', from);
         const block = h.slice(from, end < 0 ? h.length : end);
@@ -273,8 +360,9 @@ const CHECKS: Check[] = [
       // 🔴 2026-08-31：出处行的类名从 `.example-ref` 换成了共用的 `.ex-ref`
       //    （pt 的例句块统一到五门通用标记）。查旧类名 ⇒ **这条断言从此永远绿**。
       //    今天第四次撞「换了标记、断言还查旧类名」——所以两个都认。
-      const m = h.match(/class="(?:example-ref|ex-ref)">([^<]*)</g) ?? [];
-      const bad = m.filter((x) => x.replace(/.*>/, '').trim().length < 2);
+      const m = [...h.matchAll(/class="(?:example-ref|ex-ref)">([\s\S]*?)<\/div>/g)]
+        .map((x) => text(x[1]).trim());
+      const bad = m.filter((x) => x.length < 2);
       return bad.length ? `${bad.length} 条出处只剩标点` : null;
     },
   },
@@ -360,7 +448,7 @@ for (const w of words) {
     //    ⚠️ 不能直接 `replace(/class="rel-link"/, …)` —— 全页第一个 `.rel-link`
     //    很可能是异体指针或变形形（断言那边刚因为同一个原因报过 4 条假红）。
     //    必须先定位到 `.rel-targets` 容器里面，再动它的第一个目标。
-    const rt = html.indexOf('class="rel-targets">');
+    const rt = html.indexOf('class="pt-rel-targets">');
     if (rt >= 0) {
       const head = html.slice(0, rt);
       const tail = html.slice(rt).replace(/class="rel-(?:link|plain)"/, 'class="x"');

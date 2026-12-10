@@ -73,6 +73,10 @@ export function etymologyShape(text: string | null | undefined): EtymologyShape 
  *    六门合计：`^([` fr 839 / en 16 / it 16 / es 1；`{{`/`[[` 各几条。
  */
 const WIKI_RESIDUE = /\^\(\[[^\]]*\]\)|\{\{|\}\}|\[\[|\]\]/g;
+// 2026-12-10（pt 数据残渣）：`[esmola]]` / `[[|Serra…]]` 这类**单/双**方括号链接。
+//    `WIKI_RESIDUE` 只剥成对的 `[[`/`]]`，会留下 `[esmola` / `|Serra…`；
+//    先把链接内容取出来再剥符号（只在展示层，源头一字不动）。
+const WIKI_LINK = /\[\[?\|?([^\[\]]+)\]\]?/g;
 /**
  * 维基**维护模板**被 kaikki 渲染成的文字。2026-12-08（fr 美化，用户报）。
  *
@@ -101,7 +105,7 @@ export function etymologyBrief(text: string | null | undefined): string {
         && (out.split('“').length <= out.split('”').length)) break;
   }
   // 剥残渣 ⇒ 会留下双空格和「空格+句点」，一并收拾干净。
-  return out.replace(WIKI_RESIDUE, '').replace(TEMPLATE_RESIDUE, ' ')
+  return out.replace(WIKI_LINK, '$1').replace(WIKI_RESIDUE, '').replace(TEMPLATE_RESIDUE, ' ')
     .replace(/\s{2,}/g, ' ')
     .replace(/\s+([.,;:!?）)])/g, '$1')
     .trim();
@@ -161,7 +165,7 @@ export function etymologyDisplay(text: string | null | undefined): string {
 export function etymologyFull(text: string | null | undefined): string {
   const { prose } = etymologyShape(text);
   if (!prose) return '';
-  return prose.replace(WIKI_RESIDUE, '').replace(TEMPLATE_RESIDUE, ' ')
+  return prose.replace(WIKI_LINK, '$1').replace(WIKI_RESIDUE, '').replace(TEMPLATE_RESIDUE, ' ')
     .replace(/\s{2,}/g, ' ')
     .replace(/\s+([.,;:!?）)])/g, '$1')
     .trim();

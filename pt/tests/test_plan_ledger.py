@@ -339,8 +339,10 @@ DONE = {
     # 2026-12-07：默认条数 2026-11-26 全门从 12 改成 2（用户定），判据同步 ——
     #   锁的是「义项归属过滤 + 分页组件」，不是那个数字。数字变了而这里不改，
     #   账的闸就会把一次**有意的全局决定**报成缺陷。
+    # 2026-12-10（G70）：搭配标签例句拆去「搭配」区，词条级例句多一个过滤；
+    # 判据仍锁「义项归属过滤 + 分页组件」。
     "C47": _has("apps/web/src/App.tsx",
-                "items={entry.examples.filter((x) => x.senseId === null)} limit={2}"),
+                "items={entry.examples.filter((x) => x.senseId === null && !isCollocPt(x))} limit={2}"),
     # C49 自指：P3 这套机制自己在跑，就是它的交付物
     "C49": lambda _c: (len(DONE) >= 16 and bool(claims()),
                        "DONE %d 条 / 收尾单自称已做 %d 条" % (len(DONE), len(claims()))),

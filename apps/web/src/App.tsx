@@ -3,14 +3,14 @@ import type { ReactNode } from 'react';
 import {
   GENDER_LABELS, POS_LABELS, REGISTER_LABELS, NUMBER_LABELS, TOPIC_LABELS,
   REL_LABELS, EXCHANGE_LABELS, TRANS_LABELS,
-  ES_REGION_LABELS, ES_COMPASS_TAGS, ES_ARTICLE, ES_CONJ_LABELS, ES_EXAMPLE_TAG_LABELS, ES_RELATION_LABELS, esRelTagLabel, esRelationRank,
+  ES_REGION_LABELS, ES_COMPASS_TAGS, ES_CONJ_LABELS, ES_EXAMPLE_TAG_LABELS, ES_RELATION_LABELS, esRelTagLabel, esRelationRank,
   IT_REGION_LABELS, IT_GRAMMAR_LABELS, IT_AUX_LABELS, IT_CONJ_LABELS, IT_NUMBER_NOTE_LABELS, IT_EXAMPLE_TAG_LABELS,
   IT_RELATION_LABELS, itRelationRank,
   itAudioRegion,
-  FR_AUX_LABELS, FR_VGROUP_LABELS, FR_ADJPOS_LABELS, FR_REGION_LABELS,
+  FR_AUX_LABELS, FR_VGROUP_LABELS, FR_REGION_LABELS,
   FR_REGION_CODE_LABELS, FR_PRON_CONTEXT_LABELS, FR_EXAMPLE_TAG_LABELS,
   FR_RELATION_LABELS, frRelationRank,
-  PT_VCONJ_LABELS, PT_REGION_LABELS, PT_ARTICLE, ptInflHeading, PT_EXAMPLE_TAG_LABELS,
+  PT_VCONJ_LABELS, PT_REGION_LABELS, PT_EXAMPLE_TAG_LABELS, PT_RELATION_LABELS, ptRelationRank,
   DE_ARTICLE, DE_AUX_LABELS, DE_VCLASS_BASE, DE_REGION_LABELS, relTagLabel, DE_EXAMPLE_TAG_LABELS,
   EN_REGION_LABELS, EN_PRON_TAG_REGION_LABELS, EN_RELATION_LABELS, EN_GRAMMAR_LABELS, enLabel, enSenseTopics, EN_EXAMPLE_TAG_LABELS,
   EN_COMPASS_TAGS, EN_REGION_NON_PLACE,
@@ -1039,7 +1039,7 @@ function CollocationSection({ items, lang, onColloc, onJumpSense, className = ''
   lang: string;
   onColloc?: (text: string) => void;
   /** 2026-12-01：搭配挂在具体义项上时，给一个「↗」跳回那条义项。
-   *  只有 en 传（其余门没有 sense_id 归属）。 */
+   *  2026-12-10：en/es/it/fr/pt 都接了（pt 从例句标签剥离后带 senseId）。 */
   onJumpSense?: (id: number) => void;
   /** 2026-12-02：en 的「仅释义」模式要整块藏起来，挂在 section 上才好选。 */
   className?: string;
@@ -1059,12 +1059,16 @@ function CollocationSection({ items, lang, onColloc, onJumpSense, className = ''
           2026-12-03（用户定）：es 跟上，文字样式与 en 一致。
           2026-12-04（用户定）：it 也走文本流；其余门保持整块换行。 */}
       {/* 2026-12-08（fr 美化，照 it G38）：中文紧跟原文、自然折行。 */}
-      <ul className={`colloc-list${['en', 'es', 'it', 'fr'].includes(lang) ? ' colloc-flow' : ''}`}>
+      <ul className={`colloc-list${['en', 'es', 'it', 'fr', 'pt'].includes(lang) ? ' colloc-flow' : ''}`}>
         {items.map((c, i) => (
             <li className="colloc-item" key={`${c.text}-${i}`}>
               {/* 2026-12-01（用户选 A）：搭配文字**本身**就是跳转入口 —— 悬停变蓝下划线，
                   点击跳到它所属的义项。不再额外放一个 ↗ 符号。 */}
-              {onColloc
+              {/* 2026-12-10（用户报 `boa parte` 点进去是空页）：
+                  详情页只对**搭配表里有行**的（`src != null`：LLM / kaikki）成立；
+                  从例句标签剥离出来的 `src == null`，若带义项就跳义项，
+                  没有义项归属（`boa parte`）就只能是纯文本 —— 不给死链接。 */}
+              {c.src != null && onColloc
                 ? (
                   <a
                     className="colloc-text colloc-link"
@@ -2970,7 +2974,8 @@ export function EnglishEntryView({ entry, speakLocale, onWord, speak }: {
       {/* 2026-12-01（用户定）：只剩 ECDICT 占位符的词条（`paternate` 等 10 个）——
           以前会印「释义（共 1 条）」+「暂无对应参考释义」。现在占位符不算义项，
           这一行把 2026-11-17 定的「页面上明说」真正落下来，而不是留一片空白。 */}
-      {readableSenses.length === 0 && (!entry.legacy || enIsPlaceholderGloss(entry.legacy.text)) && (
+      {readableSenses.length === 0 && enOrphanEtymKeys.length === 0
+        && (!entry.legacy || enIsPlaceholderGloss(entry.legacy.text)) && (
         <p className="detail-blank">暂无可发布的释义</p>
       )}
 
@@ -3432,6 +3437,7 @@ export function EnglishEntryView({ entry, speakLocale, onWord, speak }: {
       {/* 整页没有义项时，词源正文也按「词源 N · 0 条」显示，不再走独立 OrphanEtym。 */}
       {readableSenses.length === 0 && enOrphanEtymKeys.length > 0 && (
         <section className="entry-section en-senses">
+          <h3>释义<span className="section-count">（{etymologySummary}）</span></h3>
           {enOrphanEtymKeys.map((k, i) => (
             <div className={`etym-group${(enOrphanEtymKeys.length > 1
               || !!entry.etymologyTexts?.[k])
@@ -4016,8 +4022,10 @@ export function SpanishEntryView({ entry, speakLocale, onWord, speak, onColloc }
           <span className={`badge cefr cefr-${entry.level[0]}`}>CEFR {entry.level}</span>
         )}
         {esNounBadge && headGender && (
-          <span className={`badge g g-${g0}`}>
-            {ES_ARTICLE[headGender] || ''} · {GENDER_LABELS[headGender] || headGender}
+          <span className={`badge g g-${g0}`}
+                title={headGender === 'mf' ? '可作阳性或阴性（el/la）'
+                  : headGender === 'm' ? '阳性（el）' : headGender === 'f' ? '阴性（la）' : undefined}>
+            {GENDER_LABELS[headGender] || headGender}性
           </span>
         )}
         {esVerbBadge && entry.conjugation && (
@@ -4043,9 +4051,9 @@ export function SpanishEntryView({ entry, speakLocale, onWord, speak, onColloc }
       {/* 2026-12-03（用户定）：无释义的词条，提示放在**释义模块** ——
           原来那句提示挤在词形区块里，读者找不到释义区。
           文案与主视图 blank 分支、en 视图统一：「暂无可发布的释义」。 */}
-      {entry.unifiedSenses.length === 0 && (
+      {entry.unifiedSenses.length === 0 && esOrphanEtymKeys.length === 0 && (
         <section className="entry-section es-senses">
-          <h3>释义</h3>
+          <h3>释义<span className="section-count">（{esEtymologySummary}）</span></h3>
           <p className="detail-blank">暂无可发布的释义</p>
         </section>
       )}
@@ -4201,6 +4209,7 @@ export function SpanishEntryView({ entry, speakLocale, onWord, speak, onColloc }
       {/* 整页没有义项时，词源正文也按「词源 N · 0 条」显示，不再走独立 OrphanEtym。 */}
       {entry.unifiedSenses.length === 0 && esOrphanEtymKeys.length > 0 && (
         <section className="entry-section es-senses">
+          <h3>释义<span className="section-count">（{esEtymologySummary}）</span></h3>
           {esOrphanEtymKeys.map((k, i) => (
             <div className={`etym-group${(esOrphanEtymKeys.length > 1
               || !!entry.etymologyTexts?.[k])
@@ -4895,6 +4904,8 @@ export function ItalianEntryView({ entry, speakLocale, onWord, speak, onColloc }
   // 保持原行为，别把「不知道」当成「有歧义」。
   const nounBadge = posScope.length === 0 ? isNoun : posScope.every((p) => NOMINAL.has(p));
   const verbBadge = posScope.length === 0 ? isVerb : posScope.includes('verb');
+  // 2026-12-10（用户定）：与 es/fr/pt 统一读义项层；义项 m/f 冲突时不印「阴阳性」。
+  const headGender = headGenderOf(entry.gender, entry.senses.map((s) => s.gender));
   return (
     <article className="entry-detail">
       <header ref={headerRef}
@@ -4964,8 +4975,11 @@ export function ItalianEntryView({ entry, speakLocale, onWord, speak, onColloc }
       <div className="entry-meta-row entry-badges">
         {/* 2026-12-04（it 美化，照 es 2026-12-03）：CEFR 加前缀 —— 读者不知道 `A1` 是什么。 */}
         {entry.level && <span className={`badge cefr cefr-${entry.level[0]}`}>CEFR {entry.level}</span>}
-        {nounBadge && entry.gender && (
-          <span className={`badge g g-${entry.gender}`}>{GENDER_LABELS[entry.gender] || entry.gender}性</span>
+        {nounBadge && headGender && (
+          <span className={`badge g g-${headGender}`}
+                title={headGender === 'mf' ? '可作阳性或阴性' : undefined}>
+            {GENDER_LABELS[headGender] || headGender}性
+          </span>
         )}
         {verbBadge && entry.aux && (
           <span className={`badge aux aux-${entry.aux}`}>{IT_AUX_LABELS[entry.aux]}</span>
@@ -4992,9 +5006,9 @@ export function ItalianEntryView({ entry, speakLocale, onWord, speak, onColloc }
           fr/pt/de 三个渲染器仍留着老条件，记在 `it-CONVENTIONS` 待办，本轮不越界。 */}
       {/* 2026-12-04（it 美化，照 es）：无释义的词条把提示放进释义模块，
           不再让读者看到一个没有释义的页面、也不知道是坏事还是没发布。 */}
-      {entry.senses.length === 0 && (
+      {entry.senses.length === 0 && itOrphanEtymKeys.length === 0 && (
         <section className="entry-section it-senses">
-          <h3>释义</h3>
+          <h3>释义<span className="section-count">（{itEtymologySummary}）</span></h3>
           <p className="detail-blank">暂无可发布的释义</p>
         </section>
       )}
@@ -5179,6 +5193,7 @@ export function ItalianEntryView({ entry, speakLocale, onWord, speak, onColloc }
       {/* 整页没有义项时，词源正文也按「词源 N · 0 条」显示，不再走独立 OrphanEtym。 */}
       {entry.senses.length === 0 && itOrphanEtymKeys.length > 0 && (
         <section className="entry-section it-senses">
+          <h3>释义<span className="section-count">（{itEtymologySummary}）</span></h3>
           {itOrphanEtymKeys.map((k, i) => (
             <div className={`etym-group${(itOrphanEtymKeys.length > 1
               || !!entry.etymologyTexts?.[k])
@@ -5393,7 +5408,7 @@ function FrSenseChips({ sense, entryGender }: { sense: FrSense; entryGender?: st
 //
 // ⚠️ B 桶不印**不丢信息**：`FrSenseChips` 已经逐义项印性别（`entryGender` 那条线），
 //    读者在义项行上看到「丈夫 阳」「大麻 阴」—— 比在词头印一个两边都不准的「阴阳性」好。
-export function frHeadGender(
+export function headGenderOf(
   wordGender: string | null, senseGenders: Array<string | null>,
 ): string | null {
   const gs = [...new Set(senseGenders.filter((g): g is string => !!g))];
@@ -5401,6 +5416,13 @@ export function frHeadGender(
   if (gs.length === 1) return gs[0];                       // A（['mf']）与 C（['m']）
   if (gs.includes('m') && gs.includes('f')) return null;    // B：压平的 ⇒ 不印
   return wordGender;
+}
+
+/** @deprecated 用 `headGenderOf`；保留别名给既有闸。 */
+export function frHeadGender(
+  wordGender: string | null, senseGenders: Array<string | null>,
+): string | null {
+  return headGenderOf(wordGender, senseGenders);
 }
 
 export function frReadingSlot(
@@ -5763,7 +5785,10 @@ export function FrenchEntryView({ entry, speakLocale, onWord, speak, onColloc }:
         {/* 🔴 性别徽标读 `frHeadGender` 不读 `entry.gender`（收尾单 A2）——
             后者是**词形级**的压平值，`mari` 的「阴阳性」就是两条义项的性合并出来的。 */}
         {isNoun && headGender && (
-          <span className={`badge g g-${headGender}`}>{GENDER_LABELS[headGender] || headGender}性</span>
+          <span className={`badge g g-${headGender}`}
+                title={headGender === 'mf' ? '可作阳性或阴性' : undefined}>
+            {GENDER_LABELS[headGender] || headGender}性
+          </span>
         )}
         {/* 2026-12-08（fr 美化，照 es/it）：复数/阴性形/不变形/比较级/过去分词
             移进「词形 → 变化形式」，词头只留对整词成立的属性。 */}
@@ -5955,7 +5980,10 @@ export function FrenchEntryView({ entry, speakLocale, onWord, speak, onColloc }:
       )}
       {/* 整页没有义项时（B4），无义词的词源仍要看得见 —— 同一套「词源 N · 0 条」。 */}
       {entry.senses.length === 0 && frOrphanBlocks.length > 0 && (
-        <section className="entry-section fr-senses">{frOrphanBlocks}</section>
+        <section className="entry-section fr-senses">
+          <h3>释义<span className="section-count">（{frEtymologySummary}）</span></h3>
+          {frOrphanBlocks}
+        </section>
       )}
 
       {/* 2026-12-08（fr 美化，照 es/it）：统一「词形」板块 —— 逆向（所属词条）
@@ -6126,11 +6154,14 @@ export function FrenchEntryView({ entry, speakLocale, onWord, speak, onColloc }:
 // 自包含，不复用 es/it/fr 的视图。
 // ============================================================================
 
-function PtSenseChips({ sense, dualGender }: { sense: PtSense; dualGender?: boolean }) {
+function PtSenseChips({ sense, entryGender }: { sense: PtSense; entryGender?: string | null }) {
   const chips: { cls: string; text: string }[] = [];
-  // 仅双性名词逐义项标性别（o 收音机 / a 镭），单性词与词头徽标重复故略
-  if (dualGender && sense.gender)
-    chips.push({ cls: `g g-${sense.gender}`, text: `${PT_ARTICLE[sense.gender] || ''} ${GENDER_LABELS[sense.gender] || ''}` });
+  // 2026-12-10（对齐 es/it/fr G48）：词头无性别 / mf / 与词头不同 → 显示；
+  // 只用「阳/阴」，不带冠词（`o/a` 不单独印 —— 性别本身已隐含常规冠词）。
+  if (sense.gender && (entryGender == null
+      || entryGender === 'mf' || sense.gender !== entryGender)) {
+    chips.push({ cls: `g g-${sense.gender}`, text: GENDER_LABELS[sense.gender] || sense.gender });
+  }
   for (const r of sense.regions) chips.push({ cls: 'reg', text: PT_REGION_LABELS[r] || r });
   for (const r of sense.registers) chips.push({ cls: 'lex', text: REGISTER_LABELS[r] || r });
   const shown = dedupeChips(chips);
@@ -6172,14 +6203,14 @@ function PtPhonetics({ word, ipaBr, ipaPt, speak }: {
   // 2026-11-30：本机没有那个地区的语音时，按钮置为不可用（`null` = 首帧，按有处理）。
   const langs = useVoiceLocales();
   const same = ipaBr && ipaPt && ipaBr === ipaPt;
-  // 格式同英语 英/美、西语 西/拉美——单字标签 + 音标同在一个 .phonetic-btn 标签内，同一排。
-  // label 短(巴/葡)供显示，name 全称供 hover；两地同音时不带标签只显示一个音标（同英语单音）。
+  // 2026-12-10（用户定）：地区名**显示全称**，与 es 的「西班牙 / 拉丁美洲」一致；
+  // 原来写「巴 / 葡」，同一排里只有这一门是缩写。两地同音时不带标签只显示一个音标。
   const rows: { label: string; name: string; ipa: string; locale: string }[] = [];
   if (same) {
     rows.push({ label: '', name: '', ipa: ipaBr as string, locale: 'pt-BR' });
   } else {
-    if (ipaBr) rows.push({ label: '巴', name: '巴西', ipa: ipaBr, locale: 'pt-BR' });
-    if (ipaPt) rows.push({ label: '葡', name: '葡萄牙', ipa: ipaPt, locale: 'pt-PT' });
+    if (ipaBr) rows.push({ label: '巴西', name: '巴西', ipa: ipaBr, locale: 'pt-BR' });
+    if (ipaPt) rows.push({ label: '葡萄牙', name: '葡萄牙', ipa: ipaPt, locale: 'pt-PT' });
   }
   return (
     <div className="phonetic-row">
@@ -6232,16 +6263,114 @@ export function PortugueseEntryView({ entry, onWord, speak, onColloc }: {
   speak: (word: string, locale: string) => void;
 }) {
   const [openPtGroups, setOpenPtGroups] = useState<Record<number, boolean>>({});
-  // 分组结果在两处用到（渲染、以及算词源序号），先算一次。
-  const ptGroups = groupPtSenses(entry.senses);
+  // 2026-12-10（pt 美化，照 es/it/fr）：仅显示释义。只作用于释义板块。
+  const [minimal, setMinimal] = useState(() => {
+    try { return localStorage.getItem('dict-pt-minimal') === '1'; } catch { return false; }
+  });
+  const applyMinimal = minimal && entry.senses.length > 0;
+  useEffect(() => {
+    document.body.classList.toggle('pt-minimal', applyMinimal);
+    try { localStorage.setItem('dict-pt-minimal', minimal ? '1' : '0'); } catch { /* 隐私模式 */ }
+    return () => document.body.classList.remove('pt-minimal');
+  }, [applyMinimal, minimal]);
+  // 2026-12-10（用户定 B）：分组前按词源首次出现聚拢，同一支词源不再被别的词源切成两块。
+  const ptGroups = groupPtSenses(sensesByEtymFirstSeen(entry.senses));
   const ptEtymOrder = etymOrder(ptGroups);
+  // 2026-12-10（B42 pt 先行）：源头标 `collocation` 的例句是**真搭配**，
+  // 从普通例句里拆出来单独成「搭配」区；LLM 生成的 `entry.collocations`
+  // 先不显示（B41 方向，其余门后续统一）。
+  const isCollocPt = (x: PtExample) => (x.tags ?? '').split('|').includes('collocation');
+  const ptCollocationItems = [...new Map(
+    entry.examples.filter(isCollocPt).flatMap((x) =>
+      splitColloc(x.text, x.zh).map((c) => [c.text, { ...c, src: null, senseId: x.senseId }] as const)),
+  ).values()];
+  const jumpToSense = useSenseJump(ptGroups, setOpenPtGroups);
   const posParts = entry.pos ? entry.pos.split('/') : [];
   // 🔴 2026-11-26：例句不再限量（见 `deShownExamples` 注释）—— 全部进
   //    `CollapsibleExamples`，默认 2 条，其余「再显示 N 条」可展开。
   const isVerb = posParts.includes('v');
   const isNoun = posParts.some((p) => p === 'n' || p === 'name');
   const isAdj = posParts.includes('adj');
+  // 2026-12-10（对齐 es/it/fr）：词头性别读义项层；m/f 两边都有时不印「阴阳性」。
+  const headGender = headGenderOf(entry.gender, entry.senses.map((s) => s.gender));
   const showStubPos = entry.isLemma && !!entry.pos && !entry.senses.some((s) => s.pos);
+  // 2026-12-10（pt 美化，照 es/it/fr）：标题报「共 N 条 · 词源 ① N」；
+  //   无词源的义项单独成「词源 ？」一支。
+  const ptSenseCountByEtym = new Map<string, number>();
+  for (const g of ptGroups) {
+    if (g.etym) ptSenseCountByEtym.set(g.etym, (ptSenseCountByEtym.get(g.etym) ?? 0) + g.senses.length);
+  }
+  const ptOrphanEtymKeys = filterOrphanEtymKeys(
+    Object.keys(entry.etymologyTexts ?? {})
+      .filter((k) => !ptSenseCountByEtym.has(k)
+        && !!etymologyDisplay(entry.etymologyTexts?.[k])).sort(), ptEtymOrder);
+  for (const k of ptOrphanEtymKeys) ptSenseCountByEtym.set(k, 0);
+  const ptEtymOrderAll = new Map(ptEtymOrder);
+  for (const k of ptOrphanEtymKeys) ptEtymOrderAll.set(k, ptEtymOrderAll.size + 1);
+  const ptUnlabeled = entry.senses.filter((s) => !s.etymKey).length;
+  const ptHasUnlabeled = ptUnlabeled > 0 && ptUnlabeled < entry.senses.length;
+  const ptEtymologySummary = (() => {
+    const n = entry.senses.length;
+    const parts = [...ptSenseCountByEtym.entries()]
+      .sort((a, b) => (ptEtymOrderAll.get(a[0]) ?? 99) - (ptEtymOrderAll.get(b[0]) ?? 99));
+    const hash = <span className="etym-hash">？</span>;
+    const tail = (ptUnlabeled > 0 && ptSenseCountByEtym.size > 0)
+      ? <> · 词源 {hash} {ptUnlabeled}</> : null;
+    if (parts.length <= 1 && !tail) return `共 ${n} 条`;
+    if (parts.length <= 3) {
+      return (
+        <>
+          共 {n} 条 ·{' '}
+          {parts.map(([k, c], i) => (
+            <Fragment key={k}>
+              {i > 0 ? ' · ' : ''}
+              {etymLabel(ptEtymOrderAll.get(k) ?? 0)} {c}
+            </Fragment>
+          ))}
+          {tail}
+        </>
+      );
+    }
+    return <>共 {n} 条 · {parts.length} 支词源{tail}</>;
+  })();
+  const ptEtymRuns: {
+    start: number; key: string | null;
+    groups: { grp: (typeof ptGroups)[number]; gi: number }[];
+  }[] = [];
+  ptGroups.forEach((grp, gi) => {
+    const last = ptEtymRuns[ptEtymRuns.length - 1];
+    if (!last || last.key !== grp.etym) ptEtymRuns.push({ start: gi, key: grp.etym, groups: [] });
+    ptEtymRuns[ptEtymRuns.length - 1].groups.push({ grp, gi });
+  });
+  const ptOrphanStarts = ptOrphanEtymKeys.map((_, i) => ptGroups.length + i);
+  const ptAllRunCount = ptEtymRuns.length + ptOrphanEtymKeys.length;
+  const ptConnectorStarts = new Set(ptEtymRuns
+    .filter((r) => (ptAllRunCount > 1 ? true : !!r.key && !!entry.etymologyTexts?.[r.key]))
+    .map((r) => r.start));
+  if (ptAllRunCount > 1) for (const s of ptOrphanStarts) ptConnectorStarts.add(s);
+  const ptLastConnectorStart = ptConnectorStarts.size ? Math.max(...ptConnectorStarts) : -1;
+  const ptOrphanBlocks = ptOrphanEtymKeys.map((k, i) => {
+    const start = ptGroups.length + i;
+    return (
+      <div className={`etym-group${ptConnectorStarts.has(start)
+        ? ` etym-group-labeled${start === ptLastConnectorStart ? ' etym-group-end' : ' etym-group-mid'}`
+        : ''}`} key={k}>
+        <EtymBlock groups={[{ etym: k }]} i={0} order={ptEtymOrderAll}
+            texts={entry.etymologyTexts} editions={entry.etymologyEditions}
+            countByEtym={ptSenseCountByEtym}
+            forceHead={!(ptEtymOrder.size === 0 && ptOrphanEtymKeys.length === 1)} />
+        <div className="etym-orphan-note">暂无对应义项</div>
+      </div>
+    );
+  });
+  const ptOrphanRuns: typeof ptEtymRuns = ptOrphanEtymKeys.map((k, i) => ({
+    start: ptGroups.length + i, key: k, groups: [],
+  }));
+  const ptEtymRunsAll = [
+    ...ptEtymRuns.filter((r) => r.key !== null),
+    ...ptOrphanRuns,
+    ...ptEtymRuns.filter((r) => r.key === null),
+  ];
   return (
     <article className="entry-detail">
       <header className="entry-header">
@@ -6274,9 +6403,11 @@ export function PortugueseEntryView({ entry, onWord, speak, onColloc }: {
           判据由契约闸守（`altOf` 非空就必须出现 `.alt-of`）。 */}
       {entry.altOf.length > 0 && (
         <div className="alt-of-row">
+          {/* 2026-12-10（用户定）：与义项级、与 fr/es/it 统一写「异体：」，
+              不再用「异体 →」/裸箭头两种写法混用。 */}
+          <span className="alt-of">异体：</span>
           {entry.altOf.map((a) => (
             <span className="alt-of" key={a.target}>
-              异体 →{' '}
               {a.clickable
                 ? <a className="rel-link" href={`#${hashFor(a.target)}`}
                      onClick={(e) => { e.preventDefault(); onWord(a.target); }}>{a.target}</a>
@@ -6289,28 +6420,20 @@ export function PortugueseEntryView({ entry, onWord, speak, onColloc }: {
 
       {/* 葡语本质徽标：动词看变位类/过去分词/及物性，名词看性别/复数，形容词看阴性形；CEFR 贯穿 */}
       <div className="entry-meta-row entry-badges">
-        {entry.level && <span className={`badge cefr cefr-${entry.level[0]}`}>{entry.level}</span>}
-        {isNoun && entry.gender && (
-          <span className={`badge g g-${entry.gender}`}>{GENDER_LABELS[entry.gender] || entry.gender}性</span>
-        )}
-        {isNoun && entry.plural && <span className="badge plural">复数 {entry.plural}</span>}
-        {(isAdj || isNoun) && entry.feminine && <span className="badge fem">阴性形 {entry.feminine}</span>}
-        {(isAdj || isVerb) && entry.comparative && <span className="badge cmp">比较级 {entry.comparative}</span>}
-        {isAdj && entry.adjPos && (
-          <span className="badge apos">{FR_ADJPOS_LABELS[entry.adjPos] || entry.adjPos}</span>
+        {entry.level && <span className={`badge cefr cefr-${entry.level[0]}`}>CEFR {entry.level}</span>}
+        {isNoun && headGender && (
+          <span className={`badge g g-${headGender}`}
+                title={headGender === 'mf' ? '可作阳性或阴性' : undefined}>
+            {GENDER_LABELS[headGender] || headGender}性
+          </span>
         )}
         {isVerb && entry.vconj && (
           <span className="badge conj">{PT_VCONJ_LABELS[entry.vconj] || entry.vconj}</span>
         )}
-        {isVerb && entry.pp && <span className="badge pp">过去分词 {entry.pp}</span>}
-        {isVerb && entry.ppShort && <span className="badge pp">短分词 {entry.ppShort}</span>}
-        {(isVerb || isAdj) && entry.government && (
-          <span className="badge gov">＋{entry.government}</span>
-        )}
         {isVerb && entry.transitivity && (
-          <span className="badge tag">{TRANS_LABELS[entry.transitivity] || entry.transitivity}</span>
+          <span className="badge tag trans">{TRANS_LABELS[entry.transitivity] || entry.transitivity}</span>
         )}
-        {entry.pronominal && <span className="badge tag">代动词 pron.</span>}
+        {entry.pronominal && <span className="badge tag refl">代动词</span>}
         {showStubPos && <span className="badge pos">{posLabel(entry.pos)}</span>}
       </div>
 
@@ -6321,42 +6444,75 @@ export function PortugueseEntryView({ entry, onWord, speak, onColloc }: {
           ⇒ 判据只问「**有没有义项**」，不问「是不是词元」。
           契约闸 `contract-check-pt.tsx` 第一条守着它，改回去会立刻红。 */}
       {entry.senses.length > 0 && (
-        <section className="entry-section">
-          <h3>释义<ExamplesToggle /></h3>
-          {ptGroups.map((grp, gi) => (
-            <div className="pos-group" key={gi}>
-              {/* 词源分块（2026-09-12）。只在**真有多个词源**时出现；序号按出场顺序，
-                  不回显源头编号（两个来源的编号不是同一个命名空间，见 etymOrder）。
-                  ⚠️ 只印序号不印词源正文 —— kaikki 给了 etymology_text，建库时没收，
-                     编一句「源自拉丁语」是造假。已记账，要补得回源重抽。 */}
-              {/* 词源（2026-09-14 接上正文；2026-10-27 B18 单词源也印，见 `EtymBlock`）。 */}
-              <EtymBlock groups={ptGroups} i={gi} order={ptEtymOrder}
-                  texts={entry.etymologyTexts} editions={entry.etymologyEditions} />
+        <section className={`entry-section pt-senses${ptEtymRuns.length > 1 ? ' pt-multi-etym' : ''}`}>
+          <h3>释义<span className="section-count">（{ptEtymologySummary}）</span>
+            <button className="examples-toggle" type="button"
+                    aria-pressed={minimal} onClick={() => setMinimal((v) => !v)}>
+              {minimal ? '全部信息' : '仅显示释义'}
+            </button>
+            <ExamplesToggle />
+          </h3>
+          {ptEtymRunsAll.map((run, runIdx) => (
+            <div className={`etym-group${(ptEtymRunsAll.length > 1
+              || (!!run.key && !!entry.etymologyTexts?.[run.key]))
+              ? ` etym-group-labeled${(ptEtymRunsAll.length > 1
+                ? runIdx === ptEtymRunsAll.length - 1 : true) ? ' etym-group-end' : ' etym-group-mid'}`
+              : ''}`} key={run.start}>
+              {run.groups.length === 0 ? (
+                <>
+                  {/* 无义词源：作为正常一支编号（「词源 ② · 0 条」），下面写「暂无对应义项」。 */}
+                  <EtymBlock groups={[{ etym: run.key }]} i={0} order={ptEtymOrderAll}
+                      texts={entry.etymologyTexts} editions={entry.etymologyEditions}
+                      countByEtym={ptSenseCountByEtym}
+                      forceHead={!(ptEtymOrder.size === 0 && ptOrphanEtymKeys.length === 1)} />
+                  <div className="etym-orphan-note">暂无对应义项</div>
+                </>
+              ) : (
+                <>
+              <EtymBlock groups={ptGroups} i={run.start} order={ptEtymOrderAll}
+                  texts={entry.etymologyTexts} editions={entry.etymologyEditions}
+                  countByEtym={ptSenseCountByEtym} forceHead={ptHasUnlabeled} />
+              {run.key === null && ptSenseCountByEtym.size > 0 && (() => {
+                const n = run.groups.reduce((acc, { grp }) => acc + grp.senses.length, 0);
+                return (
+                  <>
+                    <div className="etym-label etym-unlabeled">
+                      词源 <span className="etym-hash">？</span>
+                      <span className="etym-count"> · {n} 条</span>
+                    </div>
+                    <div className="etym-text etym-text-none etym-unlabeled">未标注词源</div>
+                  </>
+                );
+              })()}
+              {run.groups.map(({ grp, gi }) => (
+                <div className="pos-group" key={gi}>
               {grp.pos && <div className="pos-group-label">{posLabel(grp.pos)}</div>}
               <ol className="sense-list">
                 {(openPtGroups[gi] || expandAll() ? grp.senses : grp.senses.slice(0, SENSE_PREVIEW)).map((s, i) => (
-                  <li className="sense-item" key={i}>
+                  <li className="sense-item" id={s.id != null ? `sense-${s.id}` : undefined} key={s.id ?? i}>
                     <div className="sense-zh">
                       {s.zh || <span className="sense-missing">（待补）</span>}
-                      <PtSenseChips sense={s} dualGender={entry.gender === 'mf'} />
+                      <PtSenseChips sense={s} entryGender={entry.gender} />
                     </div>
                     {/* 🔴 源语言行必须带认得出的语种标签 —— fr 收尾单 C29 记的就是
-                        「pt/de 的源语言行没有标记」。这里一次做对，判据由契约闸守。 */}
+                        「pt/de 的源语言行没有标记」。这里一次做对，判据由契约闸守。
+                        2026-12-10（pt 美化）：原文默认压 3 行 +「全文」。 */}
                     {s.pt && (
-                      <div className="sense-src" lang="pt">
+                      <ClampText className="sense-src" lang="pt" toggleClass="clamp-toggle-src">
                         <span className="sense-src-lang">PT</span>{s.pt}
-                      </div>
+                      </ClampText>
                     )}
                     {s.en && (
-                      <div className="sense-src" lang="en">
+                      <ClampText className="sense-src" lang="en" toggleClass="clamp-toggle-src">
                         <span className="sense-src-lang">EN</span>{s.en}
-                      </div>
+                      </ClampText>
                     )}
                     {s.altOf.length > 0 && (
                       <div className="sense-altof">
-                        {s.altOf.map((a) => (
+                        {/* 2026-12-10（用户定）：与词条级、与 fr/es/it 统一「异体：」，不用裸箭头。 */}
+                        异体：{s.altOf.map((a) => (
                           <span className="alt-of" key={a.target}>
-                            → {a.clickable
+                            {a.clickable
                               ? <a className="rel-link" href={`#${hashFor(a.target)}`}
                                    onClick={(e) => { e.preventDefault(); onWord(a.target); }}>{a.target}</a>
                               : <span className="alt-of-plain">{a.target}</span>}
@@ -6365,91 +6521,160 @@ export function PortugueseEntryView({ entry, onWord, speak, onColloc }: {
                         ))}
                       </div>
                     )}
-                    {/* 🔴 这条义项下的例句。限 3 条 —— 照 fr 的先例：`banco` 有 14 条例句，
-                        全铺在页尾会把六条义项挤没，读者也分不清哪句配哪义
-                        （用户 2026-08-31 看 `banco` 的原话：「这个页面排版很奇怪」）。 */}
                     {s.relations.length > 0 && (
                       <div className="sense-rels">
                         <PtRelationGroups groups={s.relations} onWord={onWord} />
                       </div>
                     )}
                     <CollapsibleExamples
-                      items={entry.examples.filter((x) => x.senseId === s.id)}
+                      items={entry.examples.filter((x) => x.senseId === s.id && !isCollocPt(x))}
                       limit={2}
                       render={(x, xi) => (
                         <div className="sense-example" key={xi}>
                           <div className="ex-pt" lang="pt">{x.text}<PtExTags tags={x.tags} /></div>
                           {x.zh && <div className="ex-zh">{x.zh}</div>}
                           {!x.zh && x.en && <div className="ex-zh">{x.en}</div>}
-                          {ptCleanRef(x.ref) && <div className="ex-ref">{ptCleanRef(x.ref)}</div>}
+                          {ptCleanRef(x.ref) && <div className="ex-ref"><span className="ex-ref-from">——</span> {ptCleanRef(x.ref)}</div>}
                         </div>
                       )} />
                   </li>
                 ))}
                 {grp.senses.length > SENSE_PREVIEW && (
                   <li className="sense-more-row">
-                    <button className="rel-more" type="button"
+                    {!openPtGroups[gi] && (
+                      <span className="sense-more-num">{SENSE_PREVIEW + 1}.</span>
+                    )}
+                    <button className="rel-more sense-more-btn" type="button"
                             onClick={() => setOpenPtGroups((v) => ({ ...v, [gi]: !v[gi] }))}>
-                      {openPtGroups[gi] ? '收起' : `展开其余 ${grp.senses.length - SENSE_PREVIEW} 条`}
+                      {openPtGroups[gi] ? '收起' : `…展开剩余 ${grp.senses.length - SENSE_PREVIEW} 条义项`}
                     </button>
                   </li>
                 )}
               </ol>
+                </div>
+              ))}
+                </>
+              )}
             </div>
           ))}
         </section>
       )}
-      <OrphanEtym used={ptGroups.map((g) => g.etym)} texts={entry.etymologyTexts}
-          editions={entry.etymologyEditions} />
-
-      {/* 变形区块：指回原形（含人称不定式等葡语专属变位）；原形连带性别显示。
-          🔴 标题不写死 —— `gamão → gamões`（名词复数）和 `acérrimo → acérrima`（形容词阴性）
-             顶着「变位形式」是错的（外审两家四版都点了）。判据在 `ptInflHeading` **一处**，
-             和标签去重共用同一张语法成分表，不在这里再抄一份词表。 */}
-      {entry.baseForms.length > 0 && (
-        <section className="entry-section">
-          <h3>{ptInflHeading(entry.inflections.map((x) => x.label))}</h3>
-          {/* v3 之后变形说明由 `inflections[].label` 承担，`dict.infl` 那列已废 */}
-          {entry.inflections.length > 0 && (
-            <ul className="infl-notes">
-              {/* ⚠️ 「的」两边不留空格：中文里 `bancar 的 陈述式现在时第一人称单数`
-                  读起来是断开的两截，`bancar 的陈述式现在时第一人称单数` 才是一句话。
-                  （原形是拉丁字母，它**前面**那个空格要留。） */}
-              {entry.inflections.map((x, k) => (
-                <li key={k}>{x.base} 的{x.label ?? '变位形式'}</li>
-              ))}
-            </ul>
-          )}
-          <div className="base-list">
-            {entry.baseForms.map((bw) => {
-              const base = entry.bases.find((b) => b.word === bw);
-              return (
-                <div className="base-item" key={bw}>
-                  <a className="base-word" href={`#${hashFor(bw)}`}
-                    onClick={(e) => { e.preventDefault(); onWord(bw); }}>
-                    {bw}
-                  </a>
-                  {base?.pos && <span className="base-pos">{posLabel(base.pos)}</span>}
-                  {base?.gender && <span className="base-pos">{GENDER_LABELS[base.gender]}性</span>}
-                  {base && base.senses.length > 0 && (() => {
-                    const zhs = base.senses.map((s) => s.zh).filter(Boolean) as string[];
-                    const CAP = 4;
-                    const shown = zhs.slice(0, CAP).join('；');
-                    return (
-                      <span className="base-senses">
-                        {shown}
-                        {zhs.length > CAP && <span className="base-more">… 共 {zhs.length} 义，点词查看</span>}
-                      </span>
-                    );
-                  })()}
-                </div>
-              );
-            })}
-          </div>
+      {entry.senses.length === 0 && ptOrphanBlocks.length > 0 && (
+        <section className={`entry-section pt-senses${ptOrphanEtymKeys.length > 1 ? ' pt-multi-etym' : ''}`}>
+          {/* 2026-12-10（用户报 `vimos`）：无义词源块也是「释义」板块的一部分，
+              不能只剩「词源 ① · 0 条」而没有板块标题；条数也要报。 */}
+          <h3>释义<span className="section-count">（{ptEtymologySummary}）</span></h3>
+          {ptOrphanBlocks}
         </section>
       )}
 
-      <CollocationSection items={entry.collocations} lang="pt" onColloc={onColloc} />
+      {/* 2026-12-10（pt 美化，照 es/it/fr）：统一「词形」板块 —— 逆向（所属词条）
+          与正向（变化形式）两个槽。复数/阴性形/比较级/过去分词/短分词从词头移到这里。 */}
+      <WordFormsSection
+        base={(entry.inflections.length > 0 || entry.baseForms.length > 0) ? (
+          <>
+            {entry.baseForms.length > 0 && (
+              <div className="exchange-list form-base-list">
+                {entry.baseForms.map((bw) => {
+                  const base = entry.bases.find((b) => b.word === bw);
+                  const zhs = (base?.senses ?? []).map((s) => s.zh).filter(Boolean) as string[];
+                  const CAP = 4;
+                  const shown = zhs.slice(0, CAP).join('；');
+                  return (
+                    <span className="rel-item" key={bw}>
+                      <a className="rel-link" href={`#${hashFor(bw)}`}
+                        onClick={(e) => { e.preventDefault(); onWord(bw); }}>{bw}</a>
+                      <span className="exchange-label">
+                        （<strong className="form-base-tag">原形</strong>
+                        {/* 族 B：原形的 `pos` 是词形级合并串，判不出该取哪一支时不印。
+                            2026-12-10（B49）：性别/助动词不进词形区。 */}
+                        {base?.pos && !base.pos.includes('/') && <>，{posLabel(base.pos)}</>}
+                        {zhs.length > 0 && (
+                          <>，[{shown}
+                            {zhs.length > CAP && <span className="base-more">… 共 {zhs.length} 义</span>}]
+                          </>
+                        )}
+                        ）
+                      </span>
+                    </span>
+                  );
+                })}
+              </div>
+            )}
+            {entry.inflections.length > 0 && (
+              <div className="infl-notes pt-infl-notes">
+                {[...new Map(entry.inflections
+                  .filter((x) => x.label)
+                  .map((x) => [`${x.base}\u0000${x.label}`, x])).values()]
+                  .map((x, k) => (
+                    <div key={k}>
+                      {x.clickable
+                        ? <a className="rel-link" href={`#${hashFor(x.base)}`}
+                             onClick={(e) => { e.preventDefault(); onWord(x.base); }}>{x.base}</a>
+                        : x.base}
+                      （{x.label}）
+                    </div>
+                  ))}
+              </div>
+            )}
+          </>
+        ) : undefined}
+        forms={(() => {
+          // 有释义的词只列**短形式**（复数/性数/比较级/过去分词/短分词）；完整变位表
+          // 留给无释义的变形页。
+          const dedupe = (xs: { form: string; label: string | null }[]) => {
+            const by = new Map<string, string[]>();
+            for (const x of xs) {
+              const labels = by.get(x.form) ?? [];
+              if (x.label && !labels.includes(x.label)) labels.push(x.label);
+              by.set(x.form, labels);
+            }
+            return [...by.entries()];
+          };
+          if (entry.senses.length === 0 && entry.forms.length > 0) {
+            return (
+              <ul className="form-list">
+                <CollapsibleSenses
+                  senses={dedupe(entry.forms).map(([form, labels]) => ({ form, label: labels.join('、') }))}
+                  limit={40} render={(f: { form: string; label: string }) => (
+                    <li className="form-item" key={`${f.form}-${f.label}`}>
+                      <a className="rel-link" href={`#${hashFor(f.form)}`}
+                         onClick={(e) => { e.preventDefault(); onWord(f.form); }}>{f.form}</a>
+                      {f.label && <span className="form-label">{f.label}</span>}
+                    </li>
+                  )} />
+              </ul>
+            );
+          }
+          const SHORT = new Set(['复数', '阳性复数', '阴性单数', '阴性复数', '过去分词', '分词']);
+          const rows = dedupe(entry.forms.filter((f) => f.label && SHORT.has(f.label)));
+          const seen = new Set(rows.map(([f]) => f));
+          const add = (form: string | null, label: string) => {
+            if (form && !seen.has(form)) { seen.add(form); rows.push([form, [label]]); }
+          };
+          add(entry.plural, '复数');
+          add(entry.feminine, '阴性形');
+          add(entry.comparative, '比较级');
+          add(entry.pp, '过去分词');
+          add(entry.ppShort, '短分词');
+          if (rows.length === 0) return undefined;
+          return (
+            <div className="exchange-list">
+              {rows.map(([form, labels]) => (
+                <span className="exchange-item" key={form}>
+                  <a className="rel-link" href={`#${hashFor(form)}`}
+                    onClick={(e) => { e.preventDefault(); onWord(form); }}>{form}</a>
+                  （{labels.join('、')}）
+                </span>
+              ))}
+            </div>
+          );
+        })()}
+        formsLabel={entry.senses.length > 0 ? '变化形式' : '词形变化'}
+        baseLabel={entry.inflections.length > 0 ? '所属词条' : '参见'}
+      />
+
+      <CollocationSection items={ptCollocationItems} lang="pt" onColloc={onColloc} onJumpSense={jumpToSense} />
 
       {/* 🔴 真人录音。fr 那轮的头号事故就在这里：库里 39 万条 URL，
           而 `french.ts` 里 `FROM audio` 出现 **0 次** —— 一个用户都看不见。
@@ -6466,72 +6691,48 @@ export function PortugueseEntryView({ entry, onWord, speak, onColloc }: {
               这块原来用的是 `.example-list`/`.example-item`/`.example-text`——**全项目独一份**，
               而 es/it/fr **以及 pt 自己的义项内例句**用的都是 `.sense-example`/`.ex-*`。
               后果是同一页上两种例句样式并存。 */}
-          <CollapsibleExamples items={entry.examples.filter((x) => x.senseId === null)} limit={2}
+          <CollapsibleExamples items={entry.examples.filter((x) => x.senseId === null && !isCollocPt(x))} limit={2}
             render={(x, i) => (
               <div className="sense-example" key={i}>
                 <div className="ex-pt" lang="pt">{x.text}<PtExTags tags={x.tags} /></div>
                 {x.zh && <div className="ex-zh">{x.zh}</div>}
                 {!x.zh && x.en && <div className="ex-zh">{x.en}</div>}
-                {ptCleanRef(x.ref) && <div className="ex-ref">{ptCleanRef(x.ref)}</div>}
+                {ptCleanRef(x.ref) && <div className="ex-ref"><span className="ex-ref-from">——</span> {ptCleanRef(x.ref)}</div>}
               </div>
             )} />
         </section>
       )}
 
       {entry.relations.length > 0 && (
-        <section className="entry-section">
-          {/* ⚠️ 标题说清这里是**没有义项归属**的那一批（库里 82,435 条），
-              有归属的 71,017 条已经画在各自义项下面了。 */}
-          <h3>语义关系（未标注义项）</h3>
-          <PtRelationGroups groups={entry.relations} onWord={onWord} />
+        <section className="entry-section pt-entry-relations">
+          {/* 2026-12-10（对齐 en/es/it/fr）：与 en 同名「词汇关系」；这里只放
+              **没有义项归属**的那一批，有归属的已画在各自义项下面。 */}
+          <h3>词汇关系</h3>
+          <PtRelationGroups groups={entry.relations} onWord={onWord} allowAll />
         </section>
       )}
     </article>
   );
 }
 
-// 关系组的渲染**只有这一份**，词条级与义项级共用（两处各抄一遍＝迟早分叉）。
-function PtRelationGroups(
-  { groups, onWord }: { groups: PtRelationGroup[]; onWord: (w: string) => void },
-) {
-  // 2026-11-17：长关系组默认 20 个，其余可展开。2026-11-23：每次 +100。
-  const [shownCounts, setShownCounts] = useState<Record<string, number>>({});
+// 关系组的渲染只有这一份，词条级与义项级共用（两处各抄一遍＝迟早分叉）。
+// 2026-12-10（对齐 en/es/it/fr）：固定顺序、关系名带「词」、两列 grid、
+// 词条级长列表给「全部 N」。
+function PtRelationGroups({ groups, onWord, allowAll = false }: {
+  groups: PtRelationGroup[]; onWord: (w: string) => void; allowAll?: boolean;
+}) {
+  if (groups.length === 0) return null;
   return (
-    <>
-      {groups.map((g) => {
-        const limit = expandAll() ? g.targets.length : Math.max(REL_PREVIEW, shownCounts[g.kind] ?? 0);
-        const shown = g.targets.slice(0, limit);
-        const rest = g.targets.length - limit;
-        return (
-          <div className="rel-group" key={g.kind}>
-            <span className="rel-kind">{REL_LABELS[g.kind] || g.kind}</span>
-            <span className="rel-targets">
-              {shown.map((t, i) => (
-                <span key={i}>
-                  {i > 0 && '、'}
-                  {t.clickable
-                    ? <a className="rel-link" href={`#${hashFor(t.word)}`}
-                        onClick={(e) => { e.preventDefault(); onWord(t.word); }}>{t.word}</a>
-                    : <span className="rel-plain">{t.word}</span>}
-                </span>
-              ))}
-            </span>
-            {rest > 0 && (
-              <button className="rel-more" type="button"
-                      onClick={() => setShownCounts((v) => ({
-                        ...v, [g.kind]: Math.min((v[g.kind] ?? REL_PREVIEW) + REL_PAGE, g.targets.length),
-                      }))}>
-                还有 {rest} 个
-              </button>
-            )}
-            {!expandAll() && limit > REL_PREVIEW && (
-              <button className="rel-more" type="button"
-                      onClick={() => setShownCounts((v) => ({ ...v, [g.kind]: 0 }))}>收起</button>
-            )}
-          </div>
-        );
-      })}
-    </>
+    <div className="rel-groups">
+      {[...groups].sort((a, b) => ptRelationRank(a.kind) - ptRelationRank(b.kind)).map((g) => (
+        <div className="rel-group pt-rel-row" key={g.kind}>
+          <span className="rel-kind">{PT_RELATION_LABELS[g.kind] ?? REL_LABELS[g.kind] ?? g.kind}</span>
+          <span className="pt-rel-targets">
+            <RelationTargets targets={g.targets} onWord={onWord} allowAll={allowAll} />
+          </span>
+        </div>
+      ))}
+    </div>
   );
 }
 

@@ -405,8 +405,8 @@ def special(con, trace=False):
     #    拿 `word_norm` 折叠键解析会把 `Blanc`（白人/布朗）的变位挂到 `blanc`（白色）下
     #    ——`blanc` 页于是冒出 `Blancs`/`Blanches`。
     #    ⚠️ 允许的例外：库里确实没有精确大小写的词条时，退回折叠键是兜底（9 行）。
-    n = q("SELECT COUNT(*) FROM inflection i JOIN dict d ON d.id=i.base_id "
-          "WHERE i.base<>d.word AND EXISTS (SELECT 1 FROM dict x WHERE x.word=i.base)")
+    n = q("SELECT COUNT(DISTINCT i.id) FROM inflection i JOIN dict d ON d.id=i.base_id "
+          "JOIN dict x ON x.word=i.base WHERE i.base<>d.word")
     one("F9", "fix_inflection_base_case", "12-10",
         "🔴 变形 base_id 指向大小写不同的词条（G65）", n, n)
 

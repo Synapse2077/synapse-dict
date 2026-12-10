@@ -42,7 +42,7 @@ const LANGS: Lang[] = ['en', 'es', 'it', 'fr', 'pt', 'de', 'ja', 'ko'];
 // 2026-12-08（用户定 B）：这几门的视图在分组前按词源首次出现聚拢。
 //   闸的期望序列必须用同一顺序，否则「两个词源 ①」的旧形状会 G1 红/假绿。
 //   fr 在 2026-12-08 美化释义板块时接入；其余门没有接，保持原顺序。
-const ETYM_FIRST_SEEN = new Set<Lang>(['en', 'es', 'it', 'fr']);
+const ETYM_FIRST_SEEN = new Set<Lang>(['en', 'es', 'it', 'fr', 'pt']);
 
 const VIEW: Record<Lang, unknown> = {
   en: EnglishEntryView, es: SpanishEntryView, it: ItalianEntryView,
@@ -113,7 +113,7 @@ const SHAPE: Record<Lang, Shape> = {
   es: { etymHeadings: 'always', noteMode: 'multi-or-text', unlabeledBranch: true, orphanAsEtym: true },
   it: { etymHeadings: 'always', noteMode: 'multi-or-text', unlabeledBranch: true, orphanAsEtym: true },
   fr: { etymHeadings: 'always', noteMode: 'multi-or-text', orphanAsEtym: true },
-  pt: { etymHeadings: 'always', noteMode: 'multi-or-text' },
+  pt: { etymHeadings: 'always', noteMode: 'multi-or-text', unlabeledBranch: true, orphanAsEtym: true },
   de: { etymHeadings: 'always', noteMode: 'multi-or-text' },
   ja: { etymHeadings: 'fallback', noteMode: 'group' },
   // 🔴🔴 **ko 2026-09-26 才登记进来（K26），而登记之前它的词源层对读者完全不可见。**
@@ -645,6 +645,17 @@ const CHECKS: Array<{
         }
       }
       return null;
+    },
+  },
+  {
+    // 2026-12-10（用户报 `vimos`）：整页 0 义项时，0 条词源块也必须挂在「释义」标题下。
+    name: '🔴 无义项页的 0 条词源块必须有「释义」标题',
+    hit: (senses, h, _e, shape) => {
+      if (!shape.orphanAsEtym) return null;
+      if (senses.length > 0) return null;             // 有义项的页面本来就有释义标题
+      if (!/etym-orphan-note/.test(h)) return null;   // 没渲染 0 条块就不用标题
+      return /<h3>释义(?:<|\s)/.test(h) ? null
+        : `${senses.length} 条义项，0 条词源块没有「释义」标题`;
     },
   },
   {

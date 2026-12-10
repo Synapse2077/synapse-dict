@@ -227,7 +227,11 @@ def main():
     a = ap.parse_args()
 
     con = sqlite3.connect("file:%s?mode=ro" % paths.DB, uri=True)
+    # ⚠️ `words` 折叠大小写，只用于「变形词形」那一侧；解析 base_id 必须精确优先。
+    #    `Dom`（神父/阁下）与 `dom`（感叹词）是两个词条，折叠会把大写专名的变位
+    #    挂到小写词条下（2026-12-10 G66：全库 102 行）。
     words = {r[1].lower(): r[0] for r in con.execute("SELECT id, word FROM dict")}
+    exact = {r[1]: r[0] for r in con.execute("SELECT id, word FROM dict")}
     if a.verify:
         n = con.execute("SELECT count(*) FROM inflection").fetchone()[0]
         return 0 if gate2(con, {"n": n}) else 1
@@ -255,7 +259,9 @@ def main():
         for is_fo, base, label, gloss, tags, ent_ref, src_ref in items:
             if not is_fo:
                 continue
-            out.append((words[w], eid.get(ent_ref), base, words.get(base.lower()),
+            # 精确大小写优先；只有库里确实没有那个拼写时才退回折叠键。
+            base_id = exact.get(base) or words.get(base.lower())
+            out.append((words[w], eid.get(ent_ref), base, base_id,
                         label, gloss, json.dumps(tags, ensure_ascii=False), SRC, src_ref))
     dangling = sum(1 for r in out if r[3] is None)
     print("   悬空原形（base 不在库里，阶段 3 收词后回填）：%s" % f"{dangling:,}")

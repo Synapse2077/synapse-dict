@@ -623,6 +623,10 @@ button.brand:focus-visible {
   font-size: 12px;
   font-weight: 600;
 }
+/* 2026-12-10（用户问「hover 提示需要手的标识吗」）：**不可点击的说明徽标不用 pointer** ——
+   pointer 是「点得动」的承诺。带 title 的徽标（性别、来源注、汉字表记…）用 `cursor: help`，
+   与 `.ru-tilde` 同一套语言；纯展示、没有 title 的徽标保持默认箭头。 */
+.badge[title] { cursor: help; }
 
 /* 角色：地区徽标（de 读音区的「奥地利」）—— 有意**用中性底色**，
    不跟学科标签抢颜色。写出来是为了「类名存在但没有规则」这件事不再发生，
@@ -1008,12 +1012,12 @@ button.brand:focus-visible {
      · 没有词源：什么都不画。
    竖线只保留 12px，不延伸到最后一组义项；词源正文与义项整体右移 18px 给符号让位。
    符号画在标题自己的 `::before/::after` 上，跟着标题那一行居中，不用猜 wrapper 的高度。 */
-:is(.en-senses, .es-senses, .it-senses, .fr-senses) .etym-group-labeled { padding-left: 14px; }
-:is(.en-senses, .es-senses, .it-senses, .fr-senses) .etym-group-labeled .etym-label,
-:is(.en-senses, .es-senses, .it-senses, .fr-senses) .etym-group-labeled .etym-title { position: relative; }
+:is(.en-senses, .es-senses, .it-senses, .fr-senses, .pt-senses) .etym-group-labeled { padding-left: 14px; }
+:is(.en-senses, .es-senses, .it-senses, .fr-senses, .pt-senses) .etym-group-labeled .etym-label,
+:is(.en-senses, .es-senses, .it-senses, .fr-senses, .pt-senses) .etym-group-labeled .etym-title { position: relative; }
 /* 横臂：从左边距（x=0）伸到标题前 */
-:is(.en-senses, .es-senses, .it-senses, .fr-senses) .etym-group-labeled .etym-label::before,
-:is(.en-senses, .es-senses, .it-senses, .fr-senses) .etym-group-labeled .etym-title::before {
+:is(.en-senses, .es-senses, .it-senses, .fr-senses, .pt-senses) .etym-group-labeled .etym-label::before,
+:is(.en-senses, .es-senses, .it-senses, .fr-senses, .pt-senses) .etym-group-labeled .etym-title::before {
   content: '';
   position: absolute;
   left: -14px;
@@ -1023,8 +1027,8 @@ button.brand:focus-visible {
   background: var(--text-secondary);
 }
 /* ├：竖线在横臂上下各 14px（只保留一部分，不贯穿义项） */
-:is(.en-senses, .es-senses, .it-senses, .fr-senses) .etym-group-mid .etym-label::after,
-:is(.en-senses, .es-senses, .it-senses, .fr-senses) .etym-group-mid .etym-title::after {
+:is(.en-senses, .es-senses, .it-senses, .fr-senses, .pt-senses) .etym-group-mid .etym-label::after,
+:is(.en-senses, .es-senses, .it-senses, .fr-senses, .pt-senses) .etym-group-mid .etym-title::after {
   content: '';
   position: absolute;
   left: -14px;
@@ -1034,8 +1038,8 @@ button.brand:focus-visible {
   background: var(--text-secondary);
 }
 /* └：竖线在横臂上方 16px，不再向下 */
-:is(.en-senses, .es-senses, .it-senses, .fr-senses) .etym-group-end .etym-label::after,
-:is(.en-senses, .es-senses, .it-senses, .fr-senses) .etym-group-end .etym-title::after {
+:is(.en-senses, .es-senses, .it-senses, .fr-senses, .pt-senses) .etym-group-end .etym-label::after,
+:is(.en-senses, .es-senses, .it-senses, .fr-senses, .pt-senses) .etym-group-end .etym-title::after {
   content: '';
   position: absolute;
   left: -14px;
@@ -1045,10 +1049,10 @@ button.brand:focus-visible {
   background: var(--text-secondary);
 }
 /* 多词源的分支间距；横虚线由分支符取代，去掉。 */
-:is(.en-multi-etym, .es-multi-etym, .it-multi-etym, .fr-multi-etym) .etym-group + .etym-group {
+:is(.en-multi-etym, .es-multi-etym, .it-multi-etym, .fr-multi-etym, .pt-multi-etym) .etym-group + .etym-group {
   margin-top: 30px;
 }
-:is(.en-multi-etym, .es-multi-etym, .it-multi-etym, .fr-multi-etym) .etym-group .etym-label {
+:is(.en-multi-etym, .es-multi-etym, .it-multi-etym, .fr-multi-etym, .pt-multi-etym) .etym-group .etym-label {
   margin-top: 0;
   padding-top: 0;
   border-top: 0;
@@ -1175,6 +1179,15 @@ button.brand:focus-visible {
    🔴 B16（2026-10-31）：原来写的是 `.pos-group:first-child` —— 而十门的 `.pos-group` 前面都有 `<h3>释义</h3>`，
       第一组**永远不是 first-child** ⇒ 这条规则从写下起一个元素都没匹配到过，多词源页面上标题下面一直多一条线。
       类名全在、`css-audit` 照样绿 —— 正是 B16 说的那种；渲染测量（469 页 × 491 条选择器）逮到的。 */
+/* 2026-12-10（用户报 `vimos`）：零义项页的第一支词源直接跟在 h3 后，
+   不在 `.pos-group` 里；原来只有 `.pos-group` 那条去上边框，所以每个 0 条块
+   都顶着一条虚线。补上 `.etym-group` 同款。 */
+.entry-section > h3 + .etym-group > .etym-label,
+.entry-section > h3 + .etym-group > .etym-title {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
 .entry-section > h3 + .pos-group .etym-label {
   margin-top: 0;
   padding-top: 0;
@@ -1479,10 +1492,23 @@ button.brand:focus-visible {
    全局 `.rel-item + .rel-item::before` 的 `·` 会跑到第二行行首（`diversi`：
    diverso 那行正常，divergere 那行前面多一个点）。这里按容器关掉。 */
 .form-base-list .rel-item + .rel-item::before { content: none; }
+/* 2026-12-10（用户问「什么时候换行」）：**所属词条的原形行与「变化形式」同一条规则** ——
+   每个「原形（标签）」是原子单元，能并排就并排，放不下整项换到下一行；
+   不在项内部把标签拆开。原来这里是 `.rel-item`（inline-block，没有 flex:0 0 auto），
+   长释义会被压缩、在项内部断行，与 `.exchange-item` 不一致。
+   间距交给 `.exchange-list` 的 gap（原来的 margin-right:8px 会叠加成 32px）。 */
+.form-base-list .rel-item {
+  flex: 0 0 auto;
+  max-width: 100%;
+  margin-right: 0;
+}
 .it-infl-notes { padding-left: 0; font-size: 13px; line-height: 1.7; margin: 0; }
 /* 2026-12-08（fr 美化）：与 it 同一套词形排版。 */
 .form-base-list + .fr-infl-notes { margin-top: 8px; }
 .fr-infl-notes { padding-left: 0; font-size: 13px; line-height: 1.7; margin: 0; }
+/* 2026-12-10（pt 美化，照 fr）：词形「所属词条」说明行与上面的原形列表同字号。 */
+.form-base-list + .pt-infl-notes { margin-top: 8px; }
+.pt-infl-notes { padding-left: 0; font-size: 13px; line-height: 1.7; margin: 0; }
 
 /* ---- Base forms with inline meaning (on inflection pages) ---- */
 .base-list {
@@ -1782,22 +1808,6 @@ button.brand:focus-visible {
 .badge.aux-avoir { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); }
 .badge.aux-être { background: color-mix(in srgb, var(--gender-f) 16%, transparent); color: var(--gender-f); }
 /* 法语过去分词 / 形容词阴性形 */
-.badge.pp {
-  background: var(--surface-soft);
-  color: var(--text-secondary);
-  border: 1px solid var(--border);
-}
-.badge.fem {
-  background: color-mix(in srgb, var(--gender-f) 12%, transparent);
-  color: var(--gender-f);
-  border: 1px solid color-mix(in srgb, var(--gender-f) 26%, transparent);
-}
-/* 形容词位置 / 比较级：中性描述性徽标 */
-.badge.apos, .badge.cmp {
-  background: var(--surface-soft);
-  color: var(--text-secondary);
-  border: 1px solid var(--border);
-}
 /* 固定介词支配（动词/形容词刚需）：用强调色，学习者一眼看到 */
 .badge.gov {
   background: color-mix(in srgb, var(--accent) 12%, transparent);
@@ -1817,11 +1827,6 @@ button.brand:focus-visible {
 .badge.tag.refl { color: var(--tag-usage); }
 /* 2026-12-04（用户定）：词干变化从变位类里拆回来 —— 两者同属动词形态轴，同用青色。 */
 .badge.stem { color: var(--tag-conj); }
-.badge.plural {
-  background: var(--surface-soft);
-  color: var(--text-secondary);
-  border: 1px solid var(--border);
-}
 .badge.num {
   background: var(--surface-soft);
   color: var(--text-secondary);
@@ -2020,8 +2025,7 @@ button.brand:focus-visible {
    🔴 `.rel-kind` / `.rel-item` / `.rel-more` 早就有规则，**唯独承载布局的容器没有**
       —— en 和 de 的关系行因此没有换行、没有间距、没有上下留白。 */
 .rel-row,
-.sense-relations,
-.rel-targets {
+.sense-relations {
   /* 2026-11-30（用户定）：**改成文本流，不用 flex** —— flex 容器里的「还有 N 个」
      按钮空间不够时会自己折到下一行，读者看到的是「词一行、按钮又一行的孤行」。
      文本流里按钮紧跟在最后一个词后面，换行由文字自然决定。 */
@@ -2121,6 +2125,31 @@ button.brand:focus-visible {
 }
 .fr-rel-targets .rel-item:last-of-type::after { content: none; }
 
+/* 2026-12-10（pt 对齐 en/es/it/fr）：关系行两列 grid，换行后对齐第一个关系词，
+   分隔点跟在词后而不是行首。只作用于 pt 的 `.pt-rel-row`，共用 `.rel-group` 不动。 */
+.pt-rel-row {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+}
+.pt-rel-row > .pt-rel-targets { display: block; }
+.pt-rel-targets .rel-item + .rel-item::before { content: none; }
+.pt-rel-targets .rel-item::after {
+  content: '·';
+  margin-left: 4px;
+  color: var(--text-tertiary);
+}
+.pt-rel-targets .rel-item:last-of-type::after { content: none; }
+
+/* 2026-12-10（pt 对齐 en/es/it/fr）：义项里「原文定义 → 关系」的空隙收紧。 */
+.pt-senses .sense-list .rel-groups {
+  margin-top: 2px;
+  gap: 2px;
+}
+.pt-senses .sense-list .rel-group {
+  line-height: 1.5;
+}
+
 /* 2026-12-10（fr 对齐 en/es/it）：义项里「原文定义 → 关系」的空隙收紧。 */
 .fr-senses .sense-list .rel-groups {
   margin-top: 2px;
@@ -2139,6 +2168,8 @@ button.brand:focus-visible {
 .it-entry-relations .rel-kind { margin-right: 10px; }
 /* fr 同款（2026-12-10）：词条级标签到内容的距离与「词形」板块对齐。 */
 .fr-entry-relations .rel-kind { margin-right: 10px; }
+/* pt 同款（2026-12-10）：词条级标签到内容的距离与「词形」板块对齐。 */
+.pt-entry-relations .rel-kind { margin-right: 10px; }
 
 .sense-example .ex-es,
 .sense-example .ex-it,
@@ -3731,6 +3762,18 @@ html.anim-off *::after {
 .fr-minimal .fr-senses .sense-example,
 .fr-minimal .fr-senses .ex-more,
 .fr-minimal .fr-senses .clamp-toggle-src {
+  display: none;
+}
+
+/* 2026-12-10（pt 美化，照 fr）：仅显示释义（body 类由 `PortugueseEntryView` 挂）。
+   只作用于「释义」板块：藏 PT/EN 原文、义项关系、义项例句；保留词头、音标、
+   词性分组、中文释义、徽标、词源、条数，以及词形/搭配/其他例句/词条级关系。 */
+.pt-minimal .pt-senses .sense-src,
+.pt-minimal .pt-senses .sense-altof,
+.pt-minimal .pt-senses .sense-rels,
+.pt-minimal .pt-senses .sense-example,
+.pt-minimal .pt-senses .ex-more,
+.pt-minimal .pt-senses .clamp-toggle-src {
   display: none;
 }
 

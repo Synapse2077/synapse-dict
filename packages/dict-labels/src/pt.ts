@@ -58,6 +58,29 @@ export function ptInflHeading(labels: (string | null)[]): string {
     ? '变位形式' : '词形变化';
 }
 
+/** 关系分组名（2026-12-10，与 en/es/it/fr 统一带「词」）。
+ *  pt 全库 7 种语义关系（synonym/antonym/coordinate/hypernym/hyponym/meronym/holonym）；
+ *  `alt_of` 走另一条线，保留名字防止将来混进来时印英文原串。 */
+export const PT_RELATION_LABELS: Record<string, string> = {
+  synonym: '近义词', antonym: '反义词',
+  hypernym: '上位词', hyponym: '下位词',
+  holonym: '整体词', meronym: '部分词',
+  coordinate: '同类词', alt_of: '异体',
+  related: '相关词', derived: '派生词',
+};
+
+/** 关系组显示顺序（2026-12-10，照 en/es/it/fr）：近义/反义在前，没列的排最后。 */
+export const PT_RELATION_ORDER: Record<string, number> = {
+  synonym: 0, antonym: 1,
+  hypernym: 2, hyponym: 3,
+  holonym: 4, meronym: 5, coordinate: 6,
+  alt_of: 7, derived: 8, related: 9,
+};
+
+export function ptRelationRank(kind: string): number {
+  return PT_RELATION_ORDER[kind] ?? 99;
+}
+
 /** 例句标签（B31，2026-11-07）：`example.tags` 的受控值域（`pt/pipeline/example_tags.EXAMPLE_TAG_ORDER`）。
  *  ⚠️ 键没映射就不印（不拿英文键兜底）—— 契约闸按库里全值域查漏。 */
 export const PT_EXAMPLE_TAG_LABELS: Record<string, string> = {
