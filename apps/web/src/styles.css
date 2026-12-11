@@ -1509,48 +1509,9 @@ button.brand:focus-visible {
 /* 2026-12-10（pt 美化，照 fr）：词形「所属词条」说明行与上面的原形列表同字号。 */
 .form-base-list + .pt-infl-notes { margin-top: 8px; }
 .pt-infl-notes { padding-left: 0; font-size: 13px; line-height: 1.7; margin: 0; }
-
-/* ---- Base forms with inline meaning (on inflection pages) ---- */
-.base-list {
-  display: grid;
-  gap: 10px;
-}
-
-.base-item {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding: 10px 14px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface-soft);
-}
-
-.base-word {
-  font-size: 16px;
-  font-weight: 700;
-  color: var(--accent);
-  text-decoration: none;
-}
-
-.base-word:hover {
-  text-decoration: underline;
-}
-
-.base-pos {
-  /* 🔴 2026-08-31：原本没有左边距 ⇒ `bancar动词` 粘成一坨（四门语言共用这个类）。 */
-  margin-left: 6px;
-  font-size: 12px;
-  color: var(--text-tertiary);
-  font-family: 'Noto Sans', 'SD Rare Han', sans-serif;
-}
-
-.base-senses {
-  font-size: 14.5px;
-  color: var(--text);
-  flex: 1 1 200px;
-}
+/* 2026-12-10（de 美化，照 pt）：de 的「所属词条」也是 div 列表，去掉为 ul 预留的缩进。 */
+.form-base-list + .de-infl-notes { margin-top: 8px; }
+.de-infl-notes { padding-left: 0; font-size: 13px; line-height: 1.7; margin: 0; }
 
 .base-more {
   color: var(--text-tertiary);
@@ -1808,14 +1769,6 @@ button.brand:focus-visible {
 .badge.aux-avoir { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); }
 .badge.aux-être { background: color-mix(in srgb, var(--gender-f) 16%, transparent); color: var(--gender-f); }
 /* 法语过去分词 / 形容词阴性形 */
-/* 固定介词支配（动词/形容词刚需）：用强调色，学习者一眼看到 */
-.badge.gov {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  color: var(--accent);
-  border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
-  font-weight: 600;
-}
-
 .badge.conj {
   background: var(--surface-soft);
   color: var(--tag-conj);
@@ -1859,28 +1812,14 @@ button.brand:focus-visible {
 .de-article.g-f { color: var(--gender-f); }
 .de-article.g-n { color: var(--text-secondary); }
 
-/* 名词著录（属格/复数）、动词三基本形式、形容词三级 —— 一行灰底小卡 */
-.de-forms {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 6px 0 14px;
-}
-.de-form {
-  padding: 4px 10px;
-  border-radius: 9px;
-  background: var(--surface-soft);
-  border: 1px solid var(--border);
-  font-size: 14px;
-  color: var(--text-primary);
-}
+/* 属格/复数/过去式/过去分词/比较级 —— 2026-12-10 移进统一的「词形」板块
+   （`WordFormsSection` 的「变化形式」槽），词头下方那排灰底小卡已删除。
+   `.de-form-k` 仍用于多性别名词范式束里的「属格」「复数」小标。 */
 .de-form-k {
   color: var(--text-secondary);
   font-size: 12px;
   margin-right: 2px;
 }
-.de-stammformen .de-form { font-variant-numeric: tabular-nums; }
-
 /* 多性别名词逐性别范式束（der Band(Bandes/Bände) 卷 vs die Band(–/Bands) 乐队）——每性别一行 */
 .de-noun-variants {
   display: flex;
@@ -2014,7 +1953,6 @@ button.brand:focus-visible {
 /* 角色：例句/读音/词形的列表容器 —— 去掉浏览器默认的项目符号与 40px 缩进。 */
 .sense-example-list,
 .example-list,
-.de-readings,
 .form-list {
   list-style: none;
   margin: 0;
@@ -2170,6 +2108,34 @@ button.brand:focus-visible {
 .fr-entry-relations .rel-kind { margin-right: 10px; }
 /* pt 同款（2026-12-10）：词条级标签到内容的距离与「词形」板块对齐。 */
 .pt-entry-relations .rel-kind { margin-right: 10px; }
+/* de 同款（2026-12-10）。 */
+.de-entry-relations .rel-kind,
+.de-idiom-relations .rel-kind { margin-right: 10px; }
+
+/* 2026-12-10（de 对齐 pt）：关系行两列 grid，换行后对齐第一个关系词，
+   分隔点跟在词后而不是行首。只作用于 `.de-rel-row`，共用 `.rel-group` 不动。 */
+.de-rel-row {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+}
+.de-rel-row > .de-rel-targets { display: block; }
+.de-rel-targets .rel-item + .rel-item::before { content: none; }
+.de-rel-targets .rel-item::after {
+  content: '·';
+  margin-left: 4px;
+  color: var(--text-tertiary);
+}
+.de-rel-targets .rel-item:last-of-type::after { content: none; }
+
+/* 2026-12-10（de 对齐 pt）：义项里「原文定义 → 关系」的空隙收紧。 */
+.de-senses .sense-list .rel-groups {
+  margin-top: 2px;
+  gap: 2px;
+}
+.de-senses .sense-list .rel-group {
+  line-height: 1.5;
+}
 
 .sense-example .ex-es,
 .sense-example .ex-it,
@@ -2181,8 +2147,11 @@ button.brand:focus-visible {
    这是本表第三次「类名加了、样式没跟上」—— 上面那条注释记的是 fr/pt 那次。 */
 .sense-example .ex-en,
 .sense-example .ex-pt,
-/* 🔴 de 的例句正文/译文/出处三个名字在本文件里一个都没有 ⇒ 三行同字号同颜色。 */
-.example-de {
+/* 🔴 2026-12-10：de 的例句正文类名从 `.example-de` 换成与其余九门共用的 `.ex-de`
+   （出处改用 `—— ref`、标签句末，都跟 pt/fr 同一套）。旧名字同时删掉，
+   否则 css-audit 会把它报成孤儿规则。 */
+.sense-example .ex-de,
+.ex-de {
   font-size: 13.5px;
   line-height: 1.5;
   color: var(--text-secondary);
@@ -2283,7 +2252,9 @@ button.brand:focus-visible {
 /* 角色：弱色小字附注 —— 「… 共 N 种」「（中文）」。
    B16（2026-10-31）：原来这组里还有 `.rel-more`（关系截断提示，关系已按项目决定不封顶）和
    `.section-count`（标题旁的条数，用户 2026-09-12 要求去掉）—— 源码里早就不用了，规则删掉。 */
-.alt-zh, .phonetic-context, .phonetic-region {
+.phonetic-context, .phonetic-region,
+/* 2026-12-10：`.alt-zh` 随 de 的旧义项异体写法一起删掉；异体中文现在走 `.alt-of-zh`。 */
+.alt-of-zh {
   font-size: 11.5px;
   color: var(--text-tertiary);
   white-space: nowrap;
@@ -3774,6 +3745,18 @@ html.anim-off *::after {
 .pt-minimal .pt-senses .sense-example,
 .pt-minimal .pt-senses .ex-more,
 .pt-minimal .pt-senses .clamp-toggle-src {
+  display: none;
+}
+
+/* 2026-12-10（de 美化，照 pt）：仅显示释义（body 类由 `GermanEntryView` 挂）。
+   只作用于「释义」板块：藏 DE/EN 原文、义项关系、义项例句；保留词头、音标、
+   词性分组、中文释义、徽标、词源、条数，以及词形/构词/其他例句/词条级关系。 */
+.de-minimal .de-senses .sense-src,
+.de-minimal .de-senses .sense-altof,
+.de-minimal .de-senses .sense-rels,
+.de-minimal .de-senses .sense-example,
+.de-minimal .de-senses .ex-more,
+.de-minimal .de-senses .clamp-toggle-src {
   display: none;
 }
 

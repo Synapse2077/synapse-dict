@@ -1,32 +1,25 @@
 /**
  * 德语展示层契约闸：把真实数据喂进 React 组件、渲染成 HTML，再断言。2026-09-04（阶段 8）。
+ * 2026-12-10 de 美化：整套按 `docs/DISPLAY_STANDARD.md` 重写（释义统计/词源分支/
+ * ClampText/仅显示释义/词形 WordFormsSection/出处 `——`/词汇关系两列 grid/习语分区）。
  *
  * ═══ 为什么数据层的回归闸不够 ═══
  * `de/tests/test_no_regression.py` 的 L 组守的是「`german.ts` 里有没有 `FROM sense`」——
  * 那只能证明**代码里写了**，证明不了**渲染出来有**。这两件事差着一个组件。
  *
- * 已知四个真实案例，全是「库里全对、接口全对、页面上没有」：
+ * 已知真实案例，全是「库里全对、接口全对、页面上没有」：
  *   · it `TVTB` 有两条义项却整块不渲染 —— 组件里一个 `entry.isLemma &&` 挡住 8,552 个词形；
  *   · it 意语原文导了 89,531 条、接口一直在返回，**组件那一行漏了写**，用户问了才发现；
  *   · fr 库里 39 万条录音 URL，而 `french.ts` 里 `FROM audio` 出现 **0 次**；
- *   · pt 契约闸建出来第一次跑就逮到 `entry.isLemma &&` 挡住 6,520 个词形。
+ *   · **de 是其中最严重的**：同一个 `entry.isLemma &&` 挡住 **124,291 个词形**。
  *
- * 🔴🔴 **de 是这四个里最严重的**：同一个 `entry.isLemma &&` 挡住 **124,291 个词形**
- *      （pt 的 19 倍）——`'Ndrangheta` 恩德朗盖塔、`'n Abend` 晚上好都有中文，
- *      页面上一个字不显示。2026-09-04 接线时读代码发现并修掉；
- *      **本闸存在的意义是「下次没人会再读一遍」**。
- *
- * ⇒ 本闸的每一条都断言 **HTML 里有没有**，不是数据库里有没有。
- *
- * ═══ de 独有、别的语种的闸够不到的三条 ═══
- *   ① **释义不许被 `is_lemma` 挡住** —— 124,291 个有义项的词形 `is_lemma=0`。
- *      `is_lemma` 是我们自己打的标，拿它决定"要不要显示释义"就是
- *      `[[llm-as-evaluator-discipline]]` ⑫「用自己的分类限制自己的输出」。
- *   ② **构词必须与变形分区** —— `kind='derivation'` 7,156 行（收尾单 C13，外审两家一致）：
- *      `Häuslein ← Haus 指小词` 混进变形区，读者会以为它是格形式。
- *   ③ **`alt_of` 只许出现在义项里** —— de 的 8,917 条全部挂在义项上（词条级 0 条）。
- *      pt 那轮把义项级的话按词条级渲染，在 `banco`（银行）页顶印出「异体 → banco de dados」，
- *      **那句话本身是错的**。
+ * ═══ de 独有、别的语种的闸够不到的四条 ═══
+ *   ① **释义不许被 `is_lemma` 挡住**（124,291 个有义项的词形 `is_lemma=0`）；
+ *   ② **构词必须与变形分区**（`kind='derivation'`，收尾单 C13）：
+ *      `Häuslein ← Haus 指小词` 混进变形区，读者会以为它是格形式；
+ *   ③ **`alt_of` 只许出现在义项里**（de 的 8,917 条全部挂在义项上）；
+ *   ④ **习语/谚语不进词汇关系表**（标准 §7.1）—— de 的关系边里有
+ *      `expression` 13,262 / `proverb` 1,095，单独成「习语与谚语」区。
  *
  * ═══ 用法（仓库根目录）═══
  *     npx tsx --tsconfig apps/web/tsconfig.json apps/web/src/contract-check-de.tsx
@@ -39,8 +32,13 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 (globalThis as { __EXPAND_ALL__?: boolean }).__EXPAND_ALL__ = true;   // 折叠默认展开：闸验证完整内容（见 App.tsx expandAll）
 import { getService } from '@synapse-dict/dict-core';
-import { DE_EXAMPLE_TAG_LABELS } from '@synapse-dict/dict-labels';
-import { GermanEntryView, capAudios, deShownExamples, HUMAN_AUDIO_ENABLED } from './App';
+import {
+  DE_EXAMPLE_TAG_LABELS, DE_RELATION_LABELS, DE_REGION_LABELS, REGISTER_LABELS,
+  deGenderKey, DE_IDIOM_RELATION_KINDS,
+} from '@synapse-dict/dict-labels';
+import {
+  GermanEntryView, capAudios, HUMAN_AUDIO_ENABLED, headGenderOf, deDistinctReadings, deRefText,
+} from './App';
 
 const svc = getService('de') as unknown as {
   getEntry(w: string): unknown;
@@ -66,16 +64,27 @@ const text = (h: string) => norm(h.replace(/<[^>]*>/g, ' '));
 const count = (h: string, re: RegExp) => (h.match(re) ?? []).length;
 
 const EX_CHIP = /<span class="ex-chip">([^<]*)<\/span>/g;
+const isColloc = (x: Entry) => (x.tags ?? '').split('|').includes('collocation');
+/** 页面上「词形」板块那一段。 */
+const formsSection = (h: string) => /<section class="entry-section entry-forms[\s\S]*?<\/section>/.exec(h)?.[0] ?? '';
+
 const CHECKS: Check[] = [
   {
-    // B31（2026-11-07）：源头例句标签（de 只有「转义」）。按**块**对（fr／en 同款）：
-    //    每个 `example-de` 块剥掉 chip 后的原句 ↔ 接口里同一句的 tags，chip 必须逐个一致。
+    // B31（2026-11-07）：源头例句标签（de 只有「转义」）。按**块**对（fr/pt 同款）：
+    //    每个 `ex-de` 块剥掉 chip 后的原句 ↔ 接口里同一句的 tags，chip 必须逐个一致。
     name: '🔴 例句块的标签胶囊与该句源头标签不一致（B31）',
     hit: (e, h) => {
       const exs = e.examples as Array<{ text: string; tags: string | null }>;
       const nolab = exs.flatMap((x) => (x.tags ?? '').split('|').filter((k) => k && !DE_EXAMPLE_TAG_LABELS[k]));
       if (nolab.length) return `例句标签键没有中文名：${[...new Set(nolab)].join('、')}`;
-      for (const m of h.matchAll(/<div class="example-de">([\s\S]*?)<\/div>/g)) {
+      // 🔴 先按**数量**问一遍（变异会抹掉 `ex-de` 类名，下面的逐块比对就找不到块了）：
+      //    有标签例句却一个胶囊都没有，一定是 `<DeExTags>` 那行漏了。
+      const tagged = exs.filter((x) => (x.tags ?? '').split('|').some((k) => DE_EXAMPLE_TAG_LABELS[k]));
+      const chipsAll = count(h, /<span class="ex-chip">/g);
+      if (tagged.length > 0 && chipsAll === 0) {
+        return `${tagged.length} 条带标签例句，页面一个标签胶囊都没有`;
+      }
+      for (const m of h.matchAll(/<div class="ex-de" lang="de">([\s\S]*?)<\/div>/g)) {
         const chips = [...m[1].matchAll(EX_CHIP)].map((c) => c[1]);
         const body = text(m[1].replace(EX_CHIP, ''));
         const x = exs.find((y) => norm(y.text) === body);
@@ -103,58 +112,129 @@ const CHECKS: Check[] = [
     },
   },
   {
-    name: '🔴 德语原文释义没渲染（it 漏了 89,531 条那个形状）',
+    // 2026-12-10（de 词头，对齐 es/it/fr/pt）：性别读义项层；组合码 `f/m` 先归一，
+    //    页面上不许印原码「f/m性」（全库 1,879 个词条、38 种写法）。
+    name: '🔴 词头性别徽标必须等于 deGenderKey(headGenderOf(…))',
     hit: (e, h) => {
-      const want = e.senses.filter((s: Entry) => s.de).length;
-      // 🔴 2026-09-09 类名从 `.sense-src-de` 换成共用的 `.sense-src[lang="de"]`
-      //    （补语种徽标那次）。判据跟着换 —— 不换的话这条闸恒红，
-      //    而**一条永远红的闸等于没有闸**（`[[fix-regression-and-gate]]`）。
-      const got = count(h, /class="sense-src" lang="de"/g);
-      return want > 0 && got < want ? `有德语原文的义项 ${want}，渲染 ${got}` : null;
-    },
-  },
-  {
-    // 🔴 2026-09-09 加。fr 2026-08-29 就有这条，de 一直没有 ——
-    //    于是「德语原文那行认不出是德语」这个缺陷在 de 这边**没有任何闸看得见**：
-    //    上面那条只问「渲染出来没有」，答案一直是"有"。
-    //    ⇒ 这一条问的是**不同的问题：渲染出来的那行，认不认得出是哪种语言**。
-    name: '🔴 源语言行必须带认得出的语种徽标（EN/DE）',
-    hit: (e, h) => {
-      const rows = [...h.matchAll(
-        /<div class="sense-src" lang="(\w+)">(?:<span class="sense-src-lang">(\w+)<\/span>)?/g)];
-      const bare = rows.filter((m) => !m[2]);
-      if (bare.length) return `${bare.length} 行源语言没有语种徽标（lang=${bare[0][1]}）`;
-      const wrong = rows.filter((m) => m[2] !== m[1].toUpperCase());
-      if (wrong.length) return `语种徽标与 lang 不符：lang=${wrong[0][1]} 徽标=${wrong[0][2]}`;
+      const want = deGenderKey(headGenderOf(e.gender, e.senses.map((s: Entry) => s.gender)));
+      const m = /<span class="badge g g-([a-z/]+)"/.exec(h);
+      const raw = /<span class="badge g g-([^"]*)">([^<]*)性</.exec(h);
+      if (!m) return null;
+      if (m[1] !== want) return `词头印的是 ${m[1]}，判据算出来是 ${want ?? 'null（不该印）'}`;
+      // 可见文字必须全是中文（「阴阳性」）；出现 ASCII 字母 = 把 `f/m` 这类原码甩给了读者。
+      if (raw && /[A-Za-z]/.test(raw[2])) return `词头性别徽标印了原始代码「${raw[2]}」`;
       return null;
     },
   },
   {
-    name: '🔴 音标没渲染',
-    hit: (e, h) => (e.readings.length > 0 && !text(h).includes(e.readings[0].ipa))
-      ? `主读音 /${e.readings[0].ipa}/ 不在页面上` : null,
-  },
-  {
-    name: '🔴 多读音只渲染了一个（读者看不到另一读）',
+    // 2026-12-10（de 义项，G48）：词头无性别 / mf / 与词头不同 → 必须显示。
+    // ⚠️ de 的 `sense.gender` 目前全库 0 行 ⇒ 期望值恒 0；判据仍按标准写。
+    name: '🔴 该显示的义项性别必须显示（词头无性别 / mf / 不同）',
     hit: (e, h) => {
-      const uniq = [...new Set(e.readings.map((r: Entry) => r.ipa))] as string[];
-      if (uniq.length < 2) return null;
-      const t = text(h);
-      const miss = uniq.slice(0, 4).filter((x) => !t.includes(x));
-      return miss.length ? `${uniq.length} 个不同读音，页面上缺 ${miss.join(' / ')}` : null;
+      const want = e.senses.filter((s: Entry) => s.gender && (e.gender == null
+        || e.gender === 'mf' || s.gender !== e.gender)).length;
+      const got = count(h, /<span class="sense-chip g g-[a-z/]+">/g);
+      return got !== want ? `应有 ${want} 个义项性别胶囊，页面只有 ${got} 个` : null;
     },
   },
   {
-    // ⚠️ 期望值**必须走展示层自己那份限量规则**，不在这里重算一套 ——
-    //    pt 那轮就是因为闸自己算了一份，展示层加「每地区最多 2 条」后当场报 4 条假红。
-    // 🔴 2026-09-10 判据跟着组件换：de 从自建的 `.de-audio-row`/`.audio-btn`
-    //    换成共用的 `HumanAudioRow`（`.audio-chip`），限量由 `capAudios` 一处说了算。
-    //    旧判据 `e.audio.length` 是**没限过量的原始条数**，不换就会报一批假红。
+    name: '🔴 释义标题必须报「共 N 条」',
+    hit: (e, h) => (e.senses.length > 0
+      && !/class="section-count">（共 \d+ 条/.test(h))
+      ? `有 ${e.senses.length} 条义项，标题却没报条数` : null,
+  },
+  {
+    // 2026-12-10：多词源必须有 ├/└ 分组；否则同形异源会糊成一块（de 实测 2,131 个词）。
+    name: '🔴 多词源必须有 ├/└ 分组',
+    hit: (e, h) => {
+      const keys = new Set(e.senses.map((s: Entry) => s.etymKey).filter(Boolean));
+      if (keys.size < 2) return null;
+      return /etym-group-mid|etym-group-end/.test(h) ? null
+        : `${keys.size} 支词源，页面没有分支符`;
+    },
+  },
+  {
+    name: '🔴 无义项页必须有「释义」标题',
+    hit: (e, h) => (e.senses.length === 0
+      && Object.keys(e.etymologyTexts ?? {}).length > 0
+      && /etym-orphan-note/.test(h)
+      && !/<h3>释义(?:<|\s)/.test(h))
+      ? '整页无义项，却没有「释义」板块标题' : null,
+  },
+  {
+    name: '🔴 无义词源必须渲染「0 条」块',
+    hit: (e, h) => {
+      if (e.senses.length > 0) return null;
+      const n = Object.keys(e.etymologyTexts ?? {}).length;
+      if (n === 0) return null;
+      return /etym-orphan-note/.test(h) ? null : `${n} 条词源正文，页面没有「0 条」块`;
+    },
+  },
+  {
+    name: '🔴 德语原文释义没渲染（it 漏了 89,531 条那个形状）',
+    hit: (e, h) => {
+      const want = e.senses.filter((s: Entry) => s.de).length;
+      const got = count(h, /class="sense-src[^"]*" lang="de"/g);
+      return want > 0 && got < want ? `有德语原文的义项 ${want}，渲染 ${got}` : null;
+    },
+  },
+  {
+    name: '🔴 英文对应词没渲染',
+    hit: (e, h) => {
+      const want = e.senses.filter((s: Entry) => s.en).length;
+      const got = count(h, /class="sense-src[^"]*" lang="en"/g);
+      return want > 0 && got < want ? `有英文的义项 ${want}，渲染 ${got}` : null;
+    },
+  },
+  {
+    // 收窄成**逐行查**：词源正文也复用 `.sense-src-lang`（同一个东西就该长同一个样），
+    // 全页计数会把词源行算进来（pt 那轮报过「19 条源语言行、23 个语种标签」）。
+    name: '🔴 源语言行没有语种标签（fr 收尾单 C29 那个形状）',
+    hit: (e, h) => {
+      const rows = [...h.matchAll(/<div class="sense-src[^"]*"[^>]*>([\s\S]*?)<\/div>/g)];
+      const want = e.senses.filter((s: Entry) => s.de || s.en).length;
+      if (rows.length < want) return `应有 ${want} 条源语言行，页面只有 ${rows.length} 条`;
+      const bare = rows.filter((m) => !m[1].includes('class="sense-src-lang"'));
+      return bare.length
+        ? `${rows.length} 条源语言行里有 ${bare.length} 条没有语种标签` : null;
+    },
+  },
+  {
+    // 2026-12-10：读音区合并进词头行（原来是一块独立的「读音」），
+    //    判据按**去重后的读音**算 —— 12,872 个词按词性分出多行，其中读音真的不同的只有 1,215 个。
+    name: '🔴 音标没渲染 / 去重后的读音条数对不上',
+    hit: (e, h) => {
+      const uniq = deDistinctReadings(e.readings as Array<{ ipa: string; region: string | null }>);
+      if (uniq.length === 0) return null;
+      const got = count(h, /class="phonetic-value"/g);
+      if (got !== uniq.length) return `${uniq.length} 条去重读音，页面上 ${got} 个音标`;
+      const t = text(h);
+      const miss = uniq.filter((r) => !t.includes(r.ipa)).map((r) => r.ipa);
+      return miss.length ? `页面缺读音 ${miss.slice(0, 3).join(' / ')}` : null;
+    },
+  },
+  {
+    // 带地区的读音必须标出地区（读者要能分清哪条是奥地利/瑞士读音）。
+    name: '🔴 带地区的读音没标地区',
+    hit: (e, h) => {
+      const uniq = deDistinctReadings(e.readings as Array<{ ipa: string; region: string | null }>);
+      const withRegion = uniq.filter((r) => r.region);
+      if (withRegion.length === 0) return null;
+      // 判据按**元素**数（`.phonetic-label` 主/前二 + `.phonetic-region` 展开后的其余），
+      // 不按文字查 —— 文字版对变异结构性失明（标签还在，只是没挂在读音上）。
+      const got = count(h, /class="phonetic-(?:label|region)"/g);
+      return got !== withRegion.length
+        ? `带地区的读音 ${withRegion.length} 条，页面只有 ${got} 个地区标签` : null;
+    },
+  },
+  {
+    // 期望值走展示层那份唯一的限量规则（`capAudios`），不在这里重算 ——
+    // pt 那轮就是因为闸自己算了一份，「每地区最多 2 条」加进来后当场报假红。
     name: '🔴 录音没渲染 / 数量对不上（fr 那次 39 万条一个用户看不见）',
     hit: (e, h) => {
       const want = capAudios(e.audio as Array<{ url: string | null; region?: string | null }>).length;
       const got = count(h, /class="audio-chip"/g);
-      // 🔴 2026-11-26：总开关关着时这条**翻面**成「一个都不许有」，不是跳过。
+      // 2026-11-26：总开关关着时这条**翻面**成「一个都不许有」，不是跳过。
       if (!HUMAN_AUDIO_ENABLED) {
         return got === 0 ? null : `真人录音开关已关，页面却还渲染了 ${got} 个播放按钮`;
       }
@@ -162,61 +242,145 @@ const CHECKS: Check[] = [
     },
   },
   {
-    // 🔴 2026-09-10 例句改成**两处渲染**（挂义项的嵌在义项下 `.sense-example`，
-    //    `senseId` 为空的进词条级 `.example-item`）⇒ 判据只查一个类名会报假红：
-    //    全部例句都挂在义项上的词，HTML 里一条 `.example-item` 都没有。
+    // 2026-12-10：例句两块（义项级 / 「其他例句」）都用 `CollapsibleExamples`，
+    //    判据只问「该出现的那句话，页面上有没有」，不数会随布局漂的类名。
     name: '🔴 例句没渲染',
-    hit: (e, h) => (e.examples.length > 0
-      && !/class="example-item"/.test(h) && !/class="sense-example"/.test(h))
-      ? `${e.examples.length} 条例句，HTML 里一条都没有` : null,
+    hit: (e, h) => {
+      const n = e.examples.filter((x: Entry) => !isColloc(x)).length;
+      return n > 0 && !/class="sense-example"/.test(h)
+        ? `${n} 条例句，HTML 里一条都没有` : null;
+    },
   },
   {
-    // ⚠️ 期望值走**组件自己那份限量规则**（`deShownExamples`），不在这里重算 ——
-    //    原来写死 `slice(0, 12)`，改成按义项归位（每义项 ≤3 + 词条级 ≤12）后
-    //    当场报 11 条假红。**同一天 `capAudios` 已经踩过一次同样的坑。**
     name: '🔴 例句有中文却没渲染出来',
     hit: (e, h) => {
       const t = text(h);
-      const shown = [...deShownExamples(e.senses, e.examples)] as unknown as Entry[];
-      const miss = shown.filter((x) => x.zh && !t.includes(norm(x.zh).slice(0, 20)));
+      const shown = e.examples.filter((x: Entry) => !isColloc(x));
+      const miss = shown.filter((x: Entry) => x.zh && !t.includes(norm(x.zh).slice(0, 20)));
       return miss.length
         ? `该显示的 ${shown.length} 条里，有中文却没出现在页面上的 ${miss.length}（如「${miss[0].zh.slice(0, 18)}」）`
         : null;
     },
   },
   {
-    // 🔴🔴 2026-09-05 加（收尾单 C38）。上面那条只查**「这个词是谁的变形」**那个方向
-    //    （`inflection.word_id = 我`），而词元页上的「词形变化」栏走的是**反方向**
-    //    （`inflection.base_id = 我`）—— 那条查询当时没过滤 `kind`。
-    //    于是 `stellen ← stehen 使役派生` 一直印在 `stehen` 的「词形变化」里，
-    //    **而 C13 那条断言是绿的**：它压根没看这个方向。
-    //    ⇒ 「同一个区分有几个读取路径，断言就得写几条」。
-    name: '🔴 ② 构词漏进了「词形变化」栏（反方向，C38）',
+    // 2026-12-10（出处首次上页面，标准 §5.3）：`—— ref` 放在中文译文最下面。
+    //    期望集只算**非搭配**例句 —— 拆进搭配区的不走例句行（de 目前 0 条）。
+    name: '🔴 例句有出处却没渲染（或没带「——」）',
     hit: (e, h) => {
-      if (!e.derivedForms || (e.derivedForms as Entry[]).length === 0) return null;
-      const m = h.match(/<h3>词形变化[\s\S]*?<\/section>/);
-      if (!m) return null;
-      const inForms = text(m[0]);
-      const leak = (e.derivedForms as Entry[]).filter((d) => inForms.includes(d.form));
-      return leak.length ? `${leak.length} 条构词漏进了词形变化栏（如 ${leak[0].form}）` : null;
+      const shown = e.examples.filter((x: Entry) => !isColloc(x) && deRefText(x.ref));
+      const t = text(h);
+      const miss = shown.filter((x: Entry) => {
+        const ref = deRefText(x.ref) as string;
+        return !t.includes(norm(ref).slice(0, 24));
+      });
+      if (miss.length) return `${shown.length} 条带出处的例句里，有 ${miss.length} 条的出处没渲染`;
+      return /class="ex-ref"><span class="ex-ref-from">——<\/span>/.test(h) || shown.length === 0
+        ? null : '出处行没有「——」引导';
+    },
+  },
+  {
+    name: '🔴 出处渲染成了孤立标点（`.` 那族）',
+    hit: (_e, h) => {
+      const m = [...h.matchAll(/class="ex-ref">([\s\S]*?)<\/div>/g)]
+        .map((x) => text(x[1]).replace(/^——\s*/, '').trim());
+      const bad = m.filter((x) => x.length < 2);
+      return bad.length ? `${bad.length} 条出处只剩标点` : null;
+    },
+  },
+  {
+    // B41（用户 2026-12-07 定）：LLM 生成的搭配词条页不显示。de 的搭配表 100% 是 LLM
+    //    （16,783 条），例句里 `collocation` 标签 0 条 ⇒ 词条页**没有搭配区**。
+    name: '🔴 B41：LLM 生成的搭配漏到了词条页',
+    hit: (e, h) => {
+      if ((e.collocations ?? []).length === 0) return null;
+      // ⚠️ 判据看的是**搭配区本身**，不是「文本里有没有这个词」——
+      //    `zu Hause` / `kommen aus` 这类搭配的字符串本来就会出现在例句里，
+      //    按文本查会报一批假红（第一版实测 31 条）。
+      if (/class="colloc-list"/.test(h)) {
+        return `${(e.collocations as Entry[]).length} 条 llm:doubao 搭配，页面出现了搭配区`;
+      }
+      // B42 的替代层（例句里带 collocation 标签）仍然允许 —— de 目前 0 条。
+      return null;
+    },
+  },
+  {
+    // 2026-12-10：词形板块两槽（所属词条 / 变化形式）。
+    name: '🔴 所属词条没渲染（`inflections` 非空就必须有 .de-infl-notes）',
+    hit: (e, h) => (e.inflections.length > 0 && !/class="infl-notes de-infl-notes"/.test(h))
+      ? `${e.inflections.length} 条变形，HTML 里没有 .de-infl-notes` : null,
+  },
+  {
+    // 有释义的词：三类原形的核心形式必须出现在「词形」板块里。
+    // 判据走 dict 列（复数/属格/过去式/过去分词/比较级/最高级），不重算展示层的挑选规则。
+    name: '🔴 变化形式没渲染（复数/属格/过去式/过去分词/比较级/最高级）',
+    hit: (e, h) => {
+      if (e.senses.length === 0) return null;
+      const sec = text(formsSection(h));
+      const pos = String(e.pos ?? '').split('/');
+      const want: string[] = [];
+      if (pos.some((p: string) => p === 'n' || p === 'name')) {
+        if (e.plural) want.push(e.plural);
+        if (e.genitive) want.push(e.genitive);
+      }
+      if (pos.includes('v')) {
+        if (e.praeteritum) want.push(e.praeteritum);
+        if (e.partizip2) want.push(e.partizip2);
+      }
+      if (pos.includes('adj') && !pos.includes('v')) {
+        if (e.comparative) want.push(e.comparative);
+        if (e.superlative) want.push(e.superlative);
+      }
+      // 多性别名词：每个变体的属格/复数也必须在页面上（不拍平）。
+      for (const v of (e.nounVariants ?? []) as Entry[]) {
+        if (v.gen) want.push(v.gen);
+        if (v.pl) want.push(v.pl);
+      }
+      const miss = want.filter((x) => !sec.includes(x));
+      return miss.length ? `变化形式缺 ${miss.slice(0, 4).join(' / ')}` : null;
+    },
+  },
+  {
+    name: '🔴 词形变化没渲染（无释义的变形页）',
+    hit: (e, h) => (e.senses.length === 0 && e.forms.length > 0 && !/class="form-list"/.test(h))
+      ? `${e.forms.length} 个形式，HTML 里没有 .form-list` : null,
+  },
+  {
+    // 🔴 C38 的反方向：`stellen ← stehen` 是构词，不是 `stehen` 的变形。
+    //    只在「词形」板块里查 —— 构词区当然会印这些词。
+    name: '🔴 ② 构词漏进了「变化形式」栏（反方向，C38）',
+    hit: (e, h) => {
+      if (!e.derivedForms || e.derivedForms.length === 0) return null;
+      // ⚠️ 只看**正向槽**（变化形式），不看整个「词形」板块 —— 逆向槽「所属词条」里
+      //    出现同一个词是合法的：`Häusle` 既是 `Haus` 的指小派生，也被源头记成
+      //    `Haus` 的一个「异体形式」。第一版查整块，Haus 当场报 2 条假红。
+      const sec = formsSection(h);
+      const i = sec.indexOf('form-row-label">变化形式');
+      if (!sec || i < 0) return null;
+      const slot = text(sec.slice(i));
+      const leak = (e.derivedForms as Entry[]).filter((d) => slot.includes(d.form));
+      return leak.length ? `${leak.length} 条构词漏进了变化形式（如 ${leak[0].form}）` : null;
     },
   },
   {
     name: '🔴 ② 构词混进了变形区（收尾单 C13，读者会当成格形式）',
     hit: (e, h) => {
       if (e.derivations.length === 0) return null;
-      // 变形区是 `.infl-notes`，构词区是 `.de-infl-list`。构词的词头**不许**出现在变形区里。
-      const m = h.match(/<ul class="infl-notes">[\s\S]*?<\/ul>/);
-      if (!m) return null;
-      const inInfl = text(m[0]);
+      // 按「所属词条」槽的**标题**定位，不按 `.de-infl-notes` 类名 ——
+      // 类名会被变异抹掉，按类名找会让这条断言在变异下恒绿（假绿）。
+      const sec = formsSection(h);
+      const i = sec.indexOf('form-row-label">所属词条');
+      if (!sec || i < 0) return null;
+      const j = sec.indexOf('form-row-label">变化形式', i);
+      const inInfl = text(sec.slice(i, j < 0 ? undefined : j));
       const leak = (e.derivations as Entry[]).filter((d) => inInfl.includes(d.base));
       return leak.length ? `${leak.length} 条构词漏进了变形区（如 ${leak[0].base}）` : null;
     },
   },
   {
     name: '🔴 ② 有构词却没有构词区',
-    hit: (e, h) => (e.derivations.length > 0 && !/class="de-infl-list"/.test(h))
-      ? `${e.derivations.length} 条构词，HTML 里没有 .de-infl-list` : null,
+    hit: (e, h) => ((e.derivations.length > 0 && !/class="de-infl-list"/.test(h))
+      || (e.derivedForms.length > 0 && !/class="de-form-grid"/.test(h)))
+      ? `${e.derivations.length} 条构词来源 / ${e.derivedForms.length} 条派生词，页面缺对应区块` : null,
   },
   {
     name: '🔴 ③ 义项级异体没渲染',
@@ -227,57 +391,101 @@ const CHECKS: Check[] = [
     },
   },
   {
-    // 🔴 de 的 alt_of **全部挂在义项上**（词条级 0 条）。词条级关系区里若冒出 alt_of，
-    //    就是把义项级的话升级成了词条级断言 —— pt 那轮在 `banco` 页顶印出错话的形状。
-    name: '🔴 ③ `alt_of` 冒到了词条级关系区（pt banco 那个形状）',
-    hit: (e, h) => {
-      const m = h.match(/<div class="rel-row">[\s\S]*?<\/div>/g) ?? [];
-      const bad = m.filter((x) => /异体|alt_of/.test(x));
-      return bad.length ? `词条级关系区里出现了异体（${bad.length} 处）` : null;
-    },
-  },
-  {
-    name: '🔴 语义关系没渲染',
-    hit: (e, h) => (e.relations.length > 0 && !/class="rel-row"/.test(h))
-      ? `${e.relations.length} 组词条级关系，HTML 里没有 .rel-row` : null,
-  },
-  {
-    // 🔴🔴 2026-10-27：服务层词条级关系曾经 `LIMIT 200`、没有 ORDER BY ⇒ 76 个词形
-    //    9,818 条关系静默看不见（`Holz` 831／`Wasser` 813），`Hund` 只印出前 200 条派生词。
-    //    判据是**读者口径**：「语义关系」区印出来的目标数 ＝ 库里该印的数
-    //    （词条级可见、且没有在义项里印过的 (kind, target)，与服务层 `dropDuplicatedAtSenseLevel` 同口径）。
-    name: '🔴 词条级语义关系被截断（少印了）',
-    hit: (e, h) => {
-      const want = (db.prepare(`
-        SELECT COUNT(*) AS n FROM (SELECT DISTINCT kind, target FROM sense_relation
-         WHERE word_id = ? AND sense_id IS NULL AND COALESCE(hidden,0) = 0
-           AND (kind, target) NOT IN (SELECT kind, target FROM sense_relation
-                WHERE sense_id IN (SELECT id FROM sense WHERE word_id = ?)
-                  AND kind <> 'alt_of' AND COALESCE(hidden,0) = 0))`).all(e.id, e.id)[0] as { n: number }).n;
-      const sec = /<h3>语义关系<\/h3>([\s\S]*?)<\/section>/.exec(h)?.[1] ?? '';
-      const got = count(sec, /class="rel-item"/g);
-      return got !== want ? `库里该印 ${want} 条，「语义关系」区印了 ${got} 条` : null;
-    },
-  },
-  {
-    name: '🔴 词形变化没渲染',
-    hit: (e, h) => (e.forms.length > 0 && !/class="de-form-grid"/.test(h))
-      ? `${e.forms.length} 个形式，HTML 里没有 .de-form-grid` : null,
-  },
-  {
-    // 🔴🔴 2026-09-05：C37 给关系层引进了 `expression`(12,803) / `proverb`(1,058) 两个 kind，
-    //    **而 `REL_LABELS` 没跟着加** ⇒ `App.tsx` 那句 `REL_LABELS[g.kind] || g.kind`
-    //    静默回退成英文原词，`Haus` 页面上印着
-    //    `expression auf jemanden Häuser bauen können`、`proverb ein Haus ist leichter…`。
-    //    ⚠️ **三层数据的闸全绿**（kind 在值域内、关系挂对了义项）——
-    //      是渲染出来才看见的（`[[it-display-layer-stage8]]` 又中一次）。
-    //    ⚠️ 判据按**含义**写：不是「有没有这两个词」（那样只防已知的两个），
-    //      而是「**分组名里有没有不含汉字的**」—— 下一个新 kind 照样当场红。
-    name: '🔴 语义关系分组名没有中文（把英文 kind 直接印给读者）',
+    // de 的 alt_of **全部挂在义项上**（词条级 0 条）。词条级关系区里若冒出 alt_of，
+    // 就是把义项级的话升级成了词条级断言 —— pt `banco` 页顶印出错话的形状。
+    name: '🔴 ③ `alt_of` 冒到了词条级关系区',
     hit: (_e, h) => {
-      const raw = [...h.matchAll(/class="rel-kind">([^<]*)</g)]
-        .map((m) => m[1]).filter((s) => s.trim() && !/[一-鿿]/.test(s));
-      return raw.length ? `${[...new Set(raw)].join('/')} 没有中文名` : null;
+      const sec = /<section class="entry-section de-entry-relations[\s\S]*?<\/section>/.exec(h)?.[0] ?? '';
+      return /异体|alt_of/.test(sec) ? '词条级关系区里出现了异体' : null;
+    },
+  },
+  {
+    name: '🔴 词汇关系没渲染',
+    hit: (e, h) => (e.relations.filter((g: Entry) => !DE_IDIOM_RELATION_KINDS.has(g.kind)).length > 0
+      && !/class="rel-group de-rel-row"/.test(h))
+      ? `${e.relations.length} 组词条级关系，HTML 里没有 .de-rel-row` : null,
+  },
+  {
+    // 2026-12-10：关系名统一带「词」，不许印英文原串；词条级与义项级一个值域都不能漏。
+    name: '🔴 关系分组名必须是带「词」的中文（全值域）',
+    hit: (e, h) => {
+      const kinds = [
+        ...e.relations.map((g: Entry) => g.kind),
+        ...e.senses.flatMap((s: Entry) => (s.relations ?? []).map((g: Entry) => g.kind)),
+      ];
+      const missing = [...new Set(kinds)].filter((k) => !DE_RELATION_LABELS[k as string]);
+      if (missing.length) return `关系 kind 没有中文名：${missing.join('、')}`;
+      const labels = new Set(Object.values(DE_RELATION_LABELS));
+      const shown = [...h.matchAll(/class="rel-kind">([^<]*)</g)].map((m) => m[1]);
+      const bad = shown.filter((x) => !labels.has(x));
+      return bad.length ? `页面出现非统一关系名：${[...new Set(bad)].slice(0, 5).join('、')}` : null;
+    },
+  },
+  {
+    // 习语/谚语单独成区（标准 §7.1）：de 有 9,802 条词条级，不许被并进词汇关系表。
+    name: '🔴 习语/谚语没进「习语与谚语」区（或混进了词汇关系）',
+    hit: (e, h) => {
+      const idiom = e.relations.filter((g: Entry) => DE_IDIOM_RELATION_KINDS.has(g.kind));
+      if (idiom.length === 0) return null;
+      if (!/class="entry-section de-idiom-relations"/.test(h)) return `${idiom.length} 组习语/谚语关系没有渲染`;
+      const wordSec = /<section class="entry-section de-entry-relations[\s\S]*?<\/section>/.exec(h)?.[0] ?? '';
+      const mixed = ['习语', '谚语'].filter((x) => wordSec.includes(x));
+      return mixed.length ? `词汇关系区里混进了：${mixed.join('、')}` : null;
+    },
+  },
+  {
+    // 🔴 2026-12-11（用户定）：习语/谚语比搭配重要 —— 板块必须排在「搭配」之前
+    //    （de 目前没有搭配区，所以同时要求排在「其他例句」「词汇关系」之前）。
+    name: '🔴 习语与谚语必须排在「搭配」之前（用户 2026-12-11 定）',
+    hit: (_e, h) => {
+      // ⚠️ 按**标题**定位，不按 `.de-idiom-relations` 类名 —— 类名会被另一条变异抹掉，
+      //    按类名找会让这条断言在变异下恒绿（第一版就是这样，30 条红里它没红）。
+      const idi = h.indexOf('<h3>习语与谚语</h3>');
+      if (idi < 0) return null;
+      const later: Array<[string, number]> = [
+        ['搭配', h.indexOf('<h3>搭配</h3>')],
+        ['其他例句', h.indexOf('class="entry-section examples-section"')],
+        ['词汇关系', h.indexOf('class="entry-section de-entry-relations"')],
+      ];
+      const early = later.filter(([, i]) => i >= 0 && i < idi).map(([n]) => n);
+      return early.length ? `${early.join('、')}排在习语/谚语之前` : null;
+    },
+  },
+  {
+    // 反向的那一半：词条级区块只许画**没有义项归属**的那批。
+    name: '🔴 同一条关系在词条级和义项级各印了一遍',
+    hit: (e, h) => {
+      const inSense = new Set<string>();
+      for (const x of e.senses) {
+        for (const g of (x.relations ?? [])) {
+          for (const t of g.targets) inSense.add(`${g.kind}\u0000${t.word}`);
+        }
+      }
+      const dup = e.relations.flatMap((g: Entry) =>
+        g.targets.filter((t: Entry) => inSense.has(`${g.kind}\u0000${t.word}`))
+                 .map((t: Entry) => `${g.kind}:${t.word}`));
+      // ⚠️ 不要求页面上有 `.de-rel-row`：重复本身就是要报的缺陷，
+      // 加这个前置条件会让它在「类名也被改坏」的变异下恒绿（假绿）。
+      return dup.length
+        ? `词条级重复了义项级的 ${dup.length} 条（如 ${dup[0]}）` : null;
+    },
+  },
+  {
+    // 一个目标都不许少（`__EXPAND_ALL__` 下所有折叠展开）。
+    // ⚠️ 只在关系组自己的容器里数 —— `.rel-link` 也被异体/词形复用，
+    //    全页一数必然多（pt 那轮「想 27 得 28」）。
+    name: '🔴 关系不许截断：每个目标都要渲染出来',
+    hit: (e, h) => {
+      const want = [...e.relations, ...e.senses.flatMap((x: Entry) => x.relations ?? [])]
+        .reduce((n: number, g: Entry) => n + g.targets.length, 0);
+      let got = 0;
+      for (const m of h.matchAll(/class="de-rel-targets">/g)) {
+        const from = m.index! + m[0].length;
+        const end = h.indexOf('</span></div>', from);
+        const block = h.slice(from, end < 0 ? h.length : end);
+        got += (block.match(/class="rel-(?:link|plain)"/g) || []).length;
+      }
+      return want !== got ? `关系目标共 ${want} 个，页面上只有 ${got} 个` : null;
     },
   },
   {
@@ -297,36 +505,52 @@ const CHECKS: Check[] = [
 // 随机抽 300 个词，抽到的绝大多数是没有义项的变形 —— 那样闸里大半条断言从不触发，
 // 「全部通过」就成了假绿。⇒ 每一类形状各取一批，保证每条断言都有活可干。
 // ⚠️ SQLite 的 `UNION ALL` 分支里不许带 LIMIT，每支要包一层子查询 —— 这里索性各查各的。
-const LIMIT = Number(process.argv[process.argv.indexOf('--limit') + 1]) || 320;
-const PER = Math.ceil(LIMIT / 8);
+const LIMIT = Number(process.argv[process.argv.indexOf('--limit') + 1]) || 380;
+const PER = Math.ceil(LIMIT / 12);
 const arms: Array<[string, string]> = [
   // 🔴 第一支就是 124,291 那批：**有义项但 `is_lemma=0`**。
-  //    没有这一支，「释义被 is_lemma 挡住」那条断言一次都不会触发。
   ['有义项但 is_lemma=0（124,291 那批）',
     `SELECT d.word FROM dict d JOIN sense s ON s.word_id=d.id
       WHERE d.is_lemma=0 GROUP BY d.id LIMIT ${PER}`],
   ['多义项词', `SELECT d.word FROM dict d JOIN sense s ON s.word_id=d.id
       GROUP BY d.id ORDER BY COUNT(*) DESC LIMIT ${PER}`],
+  // 2026-12-10：多词源（├/└ 那条断言的取样；没有这一支它永远空过）。
+  ['多词源', `SELECT d.word FROM dict d JOIN etymology e ON e.word_id=d.id
+      GROUP BY d.id HAVING COUNT(DISTINCT e.edition || ':' || e.etym_no) > 1 LIMIT ${PER}`],
   ['有德语原文释义', `SELECT d.word FROM dict d JOIN sense s ON s.word_id=d.id
       JOIN sense_gloss g ON g.sense_id=s.id AND g.lang='de' GROUP BY d.id LIMIT ${PER}`],
   ['多读音', `SELECT d.word FROM dict d JOIN pronunciation p ON p.word_id=d.id
       GROUP BY d.id HAVING COUNT(DISTINCT p.ipa)>1 LIMIT ${PER}`],
+  ['带地区的读音', `SELECT d.word FROM dict d JOIN pronunciation p ON p.word_id=d.id
+      WHERE p.region IS NOT NULL GROUP BY d.id LIMIT ${PER}`],
   ['有录音', `SELECT word FROM audio GROUP BY word LIMIT ${PER}`],
-  // 🔴 词条级关系 >200 条的（LIMIT 200 那个形状）—— 不取这一支，截断那条断言永远空过
+  // 词条级关系 >200 条的（旧 LIMIT 200 那个形状）—— 不取这一支，截断那条断言永远空过。
   ['词条级关系 >200', `SELECT d.word FROM dict d JOIN (SELECT word_id FROM sense_relation
      WHERE sense_id IS NULL AND COALESCE(hidden,0)=0 GROUP BY word_id HAVING COUNT(*) > 200 LIMIT 8) x
      ON x.word_id = d.id`],
-  // B31：带标签的例句（只 190 条，全取 —— 词数少于 PER 也照收）
   ['例句带标签', `SELECT word FROM example WHERE tags IS NOT NULL AND COALESCE(hidden,0)=0
       GROUP BY word LIMIT ${PER}`],
   ['例句有中文', `SELECT e.word FROM example e
       JOIN example_gloss g ON g.example_id=e.id AND g.lang='zh'
       WHERE COALESCE(e.hidden,0)=0 GROUP BY e.word LIMIT ${PER}`],
+  ['例句有出处', `SELECT word FROM example WHERE ref IS NOT NULL AND ref<>''
+      AND COALESCE(hidden,0)=0 GROUP BY word LIMIT ${PER}`],
   // C13：没有这一支，「构词混进变形区」那两条断言就是恒真的。
   ['有构词 derivation', `SELECT d.word FROM dict d JOIN inflection i ON i.word_id=d.id
       WHERE i.kind='derivation' GROUP BY d.id LIMIT ${PER}`],
+  ['有派生词（反方向）', `SELECT d.word FROM dict d JOIN inflection i ON i.base_id=d.id
+      WHERE i.kind='derivation' GROUP BY d.id LIMIT ${PER}`],
   ['义项级异体 alt_of', `SELECT d.word FROM dict d JOIN sense_relation r ON r.word_id=d.id
       WHERE r.kind='alt_of' AND r.sense_id IS NOT NULL GROUP BY d.id LIMIT ${PER}`],
+  ['习语/谚语关系', `SELECT d.word FROM dict d JOIN sense_relation r ON r.word_id=d.id
+      WHERE r.kind IN ('expression','proverb') AND r.sense_id IS NULL GROUP BY d.id LIMIT ${PER}`],
+  ['多性别名词', `SELECT word FROM dict WHERE noun_variants IS NOT NULL AND noun_variants<>''
+      LIMIT ${PER}`],
+  // 无义项的变形页：词形变化列表（`.form-list`）那条断言只在这一支里有活干。
+  ['无义项但有词形', `SELECT d.word FROM dict d JOIN inflection i ON i.base_id=d.id
+      WHERE NOT EXISTS(SELECT 1 FROM sense s WHERE s.word_id=d.id) GROUP BY d.id LIMIT ${PER}`],
+  ['所属词条 >24 条', `SELECT d.word FROM dict d JOIN inflection i ON i.word_id=d.id
+      GROUP BY d.id HAVING COUNT(DISTINCT i.base) > 24 LIMIT ${PER}`],
 ];
 const words: string[] = [];
 const bucket = new Map<string, number>();
@@ -335,19 +559,6 @@ for (const [name, sql] of arms) {
   bucket.set(name, got.length);
   for (const w of got) if (!words.includes(w)) words.push(w);
 }
-
-// 已接受基线：`断言名 → [上限, 理由]`。**超了红。**
-// 🔴 与回归闸同一条规矩：锁的是**数字**不是名字（`[[fix-regression-and-gate]]` 第四种机制：
-//    pt 那轮 ACCEPT 按名字豁免，基线从 539 涨到 643 一声没吭）。
-// ⚠️ 一条永远红的闸 = 没人看的闸 = 没有闸。所以已知未修的缺陷必须带数字进来。
-const ACCEPT: Record<string, [number, string]> = {
-  '🔴 ② 构词混进了变形区（收尾单 C13，读者会当成格形式）': [40,
-    '收尾单 C32：全库 434 条构词关系被存了两遍且说法不一致 —— 同一个 (词形,原形) ' +
-    '既有 kind=derivation 且标签正确（`Reifen ← reifen` 名词化不定式），' +
-    '又有一条 kind=inflection 而标签是泛泛的「变形」。**数据缺陷，不在展示层遮**，' +
-    '与 C15/C16 同批在生成侧修（都要重跑 2b）。' +
-    '上限 40 是按本闸取样规模定的（“有构词 derivation”那一支取 40 个词，全中也就 40）。'],
-};
 
 const mutate = process.argv.includes('--mutate');
 const fails = new Map<string, string[]>();
@@ -361,30 +572,81 @@ for (const w of words) {
   // ⭐ 变异要**每条断言都打得到**：只抹一两个类名，新加的断言就是恒真的
   //    （`[[fix-regression-and-gate]]`：一条永远通过的检查等于没检查）。
   if (mutate) {
+    // 顺序变异：把「习语与谚语」整块挪到页尾（用户 2026-12-11 定的顺序被推翻）。
+    const idiomSec = /<section class="entry-section de-idiom-relations">[\s\S]*?<\/section>/.exec(html)?.[0];
+    if (idiomSec) html = html.replace(idiomSec, '') + idiomSec;
     html = html
       .replace(/class="sense-zh"/g, 'class="x"')
-      .replace(/class="sense-src" lang="de"/g, 'class="x"')
+      // ⚠️ 原文行现在套着 `ClampText`，类名是 `sense-src is-clamped` ⇒ 必须允许额外类名，
+      //    否则这两条变异打空、两条断言在变异下恒绿（第一版就是这样）。
+      .replace(/class="sense-src[^"]*" lang="de"/g, 'class="x"')
+      .replace(/class="sense-src[^"]*"[^>]*lang="en"/g, 'class="x"')
       // 模拟修复之前的状态：源语言行只有正文、没有语种徽标（照 contract-check-fr 那条）
       .replace(/<span class="sense-src-lang">\w+<\/span>/g, '')
-      // 🔴 2026-11-26：开关关着时断言已翻面成「不许有 audio-chip」，变异反过来塞一个。
       .replace(/class="example-item"/g, 'class="x"')
       .replace(/class="sense-example"/g, 'class="x"')
+      // 🔴 2026-11-26：开关关着时断言已翻面成「不许有 audio-chip」，变异反过来塞一个。
       .concat(HUMAN_AUDIO_ENABLED ? '' : '<button class="audio-chip"></button>')
-      // 🔴 抹类名打不到「例句有中文却没渲染出来」——**正文还在页面上**，
-      //    那条断言查的是文字不是类名 ⇒ 单独造一条：把译文整行删掉。
-      //    （2026-09-10：不造这条的话它在 --mutate 下恒绿，看起来却像合格。）
-      .replace(/<div class="example-zh">[^<]*<\/div>/g, '')
       // B31：模拟组件漏写 `<DeExTags>` 那一行
       .replace(EX_CHIP, '')
-      .replace(/class="de-infl-list"/g, 'class="x"')
-      .replace(/class="sense-altof"/g, 'class="x"')
-      .replace(/class="rel-row"/g, 'class="x"')
+      // 例句正文/译文/出处三块：抹类名 + 直接删掉一条出处与一条译文
+      .replace(/class="ex-de"/g, 'class="x"')
+      .replace(/class="ex-ref"/g, 'class="x"')
+      .replace(/<div class="ex-zh">[^<]*<\/div>/g, '')
+      .replace(/de-infl-notes/g, 'x')
       .replace(/class="de-form-grid"/g, 'class="x"')
+      .replace(/class="de-infl-list"/g, 'class="x"')
+      .replace(/class="form-list"/g, 'class="x"')
+      .replace(/class="sense-altof"/g, 'class="x"')
+      .replace(/class="rel-group de-rel-row"/g, 'class="rel-group"')
+      .replace(/class="entry-section de-idiom-relations"/g, 'class="x"')
+      .replace(/class="phonetic-value"/g, 'class="x"')
+      // 释义统计 / 多词源分支符 / 词头性别组合码：三条都只看具体形状，抹类名打不到。
+      .replace(/class="section-count">（共 /g, 'class="section-count">（ ')
+      .replace(/etym-group-mid|etym-group-end/g, 'etym-group')
+      .replace(/class="badge g g-f"/g, 'class="badge g g-f/m"')
+      .replace(/class="badge g g-m"/g, 'class="badge g g-m/f"')
+      .replace(/class="phonetic-label"/g, 'class="x"')
+      .replace(/class="phonetic-region"/g, 'class="x"')
       // 🔴 新断言读的是**分组名的内容**，抹类名打不到它 ⇒ 单独造一条变异：
       //    把一个已有中文名的分组还原成英文 kind，正是 C37 那个缺陷的形状。
-      .replace(/class="rel-kind">近义</g, 'class="rel-kind">synonym<')
-      // 截断那条：「语义关系」区少印一个目标
-      .replace(/(<h3>语义关系<\/h3>[\s\S]*?)<span class="rel-item">(?:<a [^>]*>[^<]*<\/a>|<span class="rel-plain">[^<]*<\/span>)<\/span>/, '$1');
+      .replace(/class="rel-kind">近义词</g, 'class="rel-kind">synonym<');
+    // 变化形式：判据读的是**文字**，抹类名打不到 —— 把列里的值从页面上抹掉。
+    const formVals = [...new Set([
+      e.plural, e.genitive, e.praeteritum, e.partizip2, e.comparative, e.superlative,
+      ...((e.nounVariants ?? []) as Entry[]).flatMap((v) => [v.gen, v.pl]),
+    ].filter(Boolean).map(String))];
+    for (const v of formVals) html = html.split(v).join('×');
+    // C38：把一条派生词塞进「变化形式」槽（＝构词漏回词形那个回归）。
+    const d0 = ((e.derivedForms ?? []) as Entry[])[0];
+    if (d0?.form) {
+      html = html.replace('form-row-label">变化形式</span>',
+        `form-row-label">变化形式</span>${d0.form}`);
+    }
+    // C13：把一条构词来源塞进「所属词条」槽。
+    const dv0 = (e.derivations as Entry[])[0];
+    if (dv0?.base) {
+      html = html.replace('form-row-label">所属词条</span>',
+        `form-row-label">所属词条</span>${dv0.base}`);
+    }
+    // 义项性别：de 目前没有 sense.gender，期望值恒 0 ⇒ 塞一个胶囊让它变正数。
+    if (e.senses.length > 0) html += '<span class="sense-chip g g-f">阳</span>';
+    // 出处只剩标点那个形状。
+    html += '<div class="ex-ref">.</div>';
+    // 截断那条：「词汇关系」区少印一个目标（不能直接 replace 第一个 `.rel-link`，
+    // 那可能是异体或词形 —— 必须定位到关系容器里面）。
+    const rt = html.indexOf('class="de-rel-targets">');
+    if (rt >= 0) {
+      const head = html.slice(0, rt);
+      const tail = html.slice(rt).replace(/class="rel-(?:link|plain)"/, 'class="x"');
+      html = head + tail;
+    }
+    // B41：把一条 LLM 搭配塞回页面（＝隐藏被撤销那个回归）。
+    const col = (e.collocations ?? [])[0];
+    if (col?.text) html += `<ul class="colloc-list"><li class="colloc-item">${col.text}</li></ul>`;
+    // 同一条关系在词条级与义项级各印一遍（服务层去重被撤销那个回归）。
+    const firstRel = e.senses.find((x: Entry) => (x.relations ?? []).length > 0);
+    if (firstRel) e.relations = [...e.relations, ...firstRel.relations];
   }
   for (const c of CHECKS) {
     const why = c.hit(e, html);
@@ -403,27 +665,48 @@ console.log(`  取样 ${n} 个词（按形状取，不是随机）：\n` +
 let red = 0;
 for (const c of CHECKS) {
   const arr = fails.get(c.name);
-  const n = counts.get(c.name) ?? 0;
-  const acc = ACCEPT[c.name];
   if (!arr) { console.log(`   ✅ ${c.name}`); continue; }
-  if (acc && n <= acc[0]) {
-    console.log(`   🟡 ${c.name}  ${n} 条  ← 已接受（上限 ${acc[0]}）`);
-    console.log(`        理由：${acc[1]}`);
-    for (const x of arr.slice(0, 2)) console.log(`        ${x}`);
-    continue;
-  }
   red++;
-  console.log(`   🔴 ${c.name}  ${n} 条${acc ? `  ← 超出已接受上限 ${acc[0]}` : ''}`);
+  console.log(`   🔴 ${c.name}  ${counts.get(c.name) ?? 0} 条`);
   for (const x of arr) console.log(`        ${x}`);
 }
-// B31：例句标签**全值域**查漏（不靠抽到哪页）
+
+// ── 全值域查漏（不靠抽到哪页）──
 {
-  const keys = new Set((db.prepare('SELECT DISTINCT tags FROM example WHERE tags IS NOT NULL').all() as Array<{ tags: string }>)
+  const say = (ok: boolean, msg: string) => {
+    if (ok) console.log(`   ✅ ${msg}`);
+    else { red++; console.log(`   🔴 ${msg}`); }
+  };
+  const kinds = new Set((db.prepare('SELECT DISTINCT kind FROM sense_relation').all() as Array<{ kind: string }>)
+    .map((r) => r.kind));
+  const noName = [...kinds].filter((k) => !DE_RELATION_LABELS[k]);
+  say(noName.length === 0, noName.length
+    ? `关系 kind 值域里有键没有中文名（全库）：${noName.join('、')}`
+    : `关系 kind 全值域 ${kinds.size} 个键都有中文名`);
+
+  const exKeys = new Set((db.prepare('SELECT DISTINCT tags FROM example WHERE tags IS NOT NULL').all() as Array<{ tags: string }>)
     .flatMap((r) => r.tags.split('|')));
-  const nolab = [...keys].filter((k) => !DE_EXAMPLE_TAG_LABELS[k]);
-  if (nolab.length) { red++; console.log(`   🔴 例句标签值域里有键没有中文名（全库）：${nolab.join('、')}`); }
-  else console.log(`   ✅ 例句标签全值域 ${keys.size} 个键都有中文名（B31）`);
+  const noEx = [...exKeys].filter((k) => !DE_EXAMPLE_TAG_LABELS[k]);
+  say(noEx.length === 0, noEx.length
+    ? `例句标签值域里有键没有中文名（全库）：${noEx.join('、')}`
+    : `例句标签全值域 ${exKeys.size} 个键都有中文名（B31）`);
+
+  const prRegions = new Set((db.prepare('SELECT DISTINCT region FROM pronunciation WHERE region IS NOT NULL').all() as Array<{ region: string }>)
+    .map((r) => r.region));
+  const noPr = [...prRegions].filter((k) => !DE_REGION_LABELS[k]);
+  say(noPr.length === 0, noPr.length
+    ? `读音地区码没有中文名（全库）：${noPr.join('、')}`
+    : `读音地区全值域 ${prRegions.size} 个码都有中文名`);
+
+  const tags = db.prepare('SELECT kind, value FROM sense_tag GROUP BY kind, value').all() as
+    Array<{ kind: string; value: string }>;
+  const noTag = tags.filter((t) => (t.kind === 'region' ? !DE_REGION_LABELS[t.value]
+    : t.kind === 'register' ? !REGISTER_LABELS[t.value] : true));
+  say(noTag.length === 0, noTag.length
+    ? `义项标签没有中文名（全库）：${noTag.slice(0, 8).map((t) => `${t.kind}:${t.value}`).join('、')}`
+    : `义项标签全值域 ${tags.length} 个值都有中文名`);
 }
+
 console.log(red ? `\n🔴 ${red} 条红` : `\n✅ 全部通过（${CHECKS.length} 条断言）`);
-if (mutate) console.log('\n（--mutate：抹掉八个类名，上面应有 ≥8 条红）');
+if (mutate) console.log('\n（--mutate：抹掉各类名 / 删译文与出处 / 关系名还原英文 / 少印一个关系目标 / 塞回一条 LLM 搭配，上面应有 ≥18 条红）');
 process.exit(mutate ? 0 : (red ? 1 : 0));

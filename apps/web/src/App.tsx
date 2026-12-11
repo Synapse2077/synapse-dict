@@ -12,6 +12,7 @@ import {
   FR_RELATION_LABELS, frRelationRank,
   PT_VCONJ_LABELS, PT_REGION_LABELS, PT_EXAMPLE_TAG_LABELS, PT_RELATION_LABELS, ptRelationRank,
   DE_ARTICLE, DE_AUX_LABELS, DE_VCLASS_BASE, DE_REGION_LABELS, relTagLabel, DE_EXAMPLE_TAG_LABELS,
+  DE_GENDER_LABELS, deGenderKey, DE_RELATION_LABELS, deRelationRank, DE_IDIOM_RELATION_KINDS,
   EN_REGION_LABELS, EN_PRON_TAG_REGION_LABELS, EN_RELATION_LABELS, EN_GRAMMAR_LABELS, enLabel, enSenseTopics, EN_EXAMPLE_TAG_LABELS,
   EN_COMPASS_TAGS, EN_REGION_NON_PLACE,
   enFormLabelMarked, enCollocIsParallelList, enRelationRank, enIsPlaceholderGloss,
@@ -5494,7 +5495,7 @@ function FrExTags({ tags }: { tags: string | null }) {
  * ⚠️ 判据（`contract-check-fr.tsx` 的「例句有出处就必须渲染」）调这个函数，
  *    不另写一份 —— 组件与闸各写一套清洗，迟早会分叉。
  */
-export function frRefText(raw: string): string {
+export function cleanRefText(raw: string): string {
   return raw
     .replace(WLINK, '$1')
     // 其他跨维基链接：`[[s:URL|p. 263]]` → `p. 263`
@@ -5504,13 +5505,25 @@ export function frRefText(raw: string): string {
     .replace(/\[https?:\/\/[^\s\]]+\s+([^\]]*)\]/g, '$1')
     // 单层方括号（引用来源的括注）：只去括号、留文字。
     .replace(/\[([^\]]*)\]/g, '$1')
-    .replace(/\s*,?\s*dans\s*\{\{\{[^}]*\}\}\}/g, '')
     .replace(/\{\{\{[^}]*\}\}\}/g, '')
     .replace(/\{\{[^}]*\}\}/g, '')
     .replace(/\s*,\s*,/g, ',')
     .replace(/\s+/g, ' ')
     .replace(/\s+([,.;:])/g, '$1')
     .trim();
+}
+
+export function frRefText(raw: string): string {
+  // 法语版特有的一族：`dans {{{3}}}`（模板没填的占位）整个去掉，
+  // 通用清洗只去 `{{{3}}}` 会留下一个孤零零的 `dans`。
+  return cleanRefText(raw.replace(/\s*,?\s*dans\s*\{\{\{[^}]*\}\}\}/g, ''));
+}
+
+/** de 的出处清洗：通用规则即可（全库只有 6 条 `[[…]]`、4 条 `{{…}}`、1 条 `^([…])`）。 */
+export function deRefText(raw: string | null): string | null {
+  if (!raw) return null;
+  const s = cleanRefText(raw);
+  return s.length >= 2 ? s : null;   // 只剩标点的不展示（pt/fr 同一条）
 }
 
 function FrText({ text: raw }: { text: string }) {
@@ -6754,8 +6767,16 @@ function isNounPos(pos: string | null): boolean {
   return pos.split('/').some((p) => p === 'n' || p === 'name');
 }
 
-function DeSenseChips({ sense }: { sense: DeSense }) {
+function DeSenseChips({ sense, entryGender }: { sense: DeSense; entryGender?: string | null }) {
   const chips: { cls: string; text: string }[] = [];
+  // 2026-12-10（de 对齐 en/es/it/fr/pt G48）：词头无性别 / mf / 与词头不同 → 显示；
+  // 只用「阳/阴」，不带冠词（`der/die` 不单独印 —— 性别本身已隐含常规冠词）。
+  // ⚠️ de 的 `sense.gender` **目前全库 0 行**（实测 2026-12-10）。判据仍按标准写：
+  //    数据将来补上就自动生效；契约闸用同一判据算期望值，现在期望值恒为 0。
+  if (sense.gender && (entryGender == null || entryGender === 'mf' || sense.gender !== entryGender)) {
+    const k = deGenderKey(sense.gender) || sense.gender;
+    chips.push({ cls: `g g-${k}`, text: DE_GENDER_LABELS[k] || k });
+  }
   for (const r of sense.regions) chips.push({ cls: 'reg', text: DE_REGION_LABELS[r] || r });
   for (const r of sense.registers) chips.push({ cls: 'lex', text: REGISTER_LABELS[r] || r });
   const shown = dedupeChips(chips);
@@ -6765,6 +6786,45 @@ function DeSenseChips({ sense }: { sense: DeSense }) {
       {shown.map((c, i) => <span className={`sense-chip ${c.cls}`} key={i}>{c.text}</span>)}
     </span>
   );
+}
+
+/** 关系组渲染（词条级与义项级共用这一份）。2026-12-10 对齐 en/es/it/fr/pt：
+ *  固定顺序、关系名带「词」、两列 grid、词条级长列表给「全部 N」。 */
+function DeRelationGroups({ groups, onWord, allowAll = false }: {
+  groups: DeRelGroup[]; onWord: (w: string) => void; allowAll?: boolean;
+}) {
+  if (groups.length === 0) return null;
+  return (
+    <div className="rel-groups">
+      {[...groups].sort((a, b) => deRelationRank(a.kind) - deRelationRank(b.kind)).map((g) => (
+        <div className="rel-group de-rel-row" key={g.kind}>
+          <span className="rel-kind">{DE_RELATION_LABELS[g.kind] ?? REL_LABELS[g.kind] ?? g.kind}</span>
+          <span className="de-rel-targets">
+            <RelationTargets targets={g.targets} onWord={onWord} allowAll={allowAll} />
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** 读音的定界符跟它自己的记法：音位式 `/…/`、窄式 `[…]`（与其余九门同一条）。 */
+const deDelim = (notation: string | null | undefined, ipa: string) =>
+  notation === 'narrow' ? `[${ipa}]` : `/${ipa}/`;
+
+/** 读音去重：同一个 IPA（同地区）只算一条。2026-09-10 实测 12,872 个词按词性
+ *  拆出多行读音，其中读音真的不同的只有 1,215 个 —— 另外 11,657 个把这一个音重复印 2–3 遍。
+ *  ⚠️ **组件与契约闸共用这一份**：闸自己再写一遍去重规则，两边会漂开。 */
+export function deDistinctReadings<T extends { ipa: string; region: string | null }>(readings: T[]): T[] {
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const r of readings) {
+    const k = `${r.ipa}|${r.region ?? ''}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(r);
+  }
+  return out;
 }
 
 /**
@@ -6850,53 +6910,169 @@ export function GermanEntryView({ entry, speakLocale, onWord, speak, onColloc }:
   const voiceLangs = useVoiceLocales();
   const canSpeak = !voiceLangs || voiceLangs.has(speakLocale.toLowerCase());
   const [openDeGroups, setOpenDeGroups] = useState<Record<number, boolean>>({});
-  // 2026-11-23：词形变化/构词从「展开就一次全渲染」改成分页（`überlegen` 有 531 个变形）。
-  // 用户 2026-09-12 的「先全部展示、不设 limit」是**观察态**，注释里写着「看完再定上限、
-  // 有截断必须说总数」—— 现在就是那一步。
-  const formsPaged = usePaged(entry.forms.length, 24);
-  const derivPaged = usePaged(entry.derivedForms.length, 24);
-  // 分组结果在两处用到（渲染、以及算词源序号），先算一次。
-  const deGroups = groupDeSenses(entry.senses);
+  const [openMorePron, setOpenMorePron] = useState(false);
+  // 2026-12-10（de 美化，照 es/it/fr/pt）：仅显示释义。只作用于释义板块。
+  const [minimal, setMinimal] = useState(() => {
+    try { return localStorage.getItem('dict-de-minimal') === '1'; } catch { return false; }
+  });
+  const applyMinimal = minimal && entry.senses.length > 0;
+  useEffect(() => {
+    document.body.classList.toggle('de-minimal', applyMinimal);
+    try { localStorage.setItem('dict-de-minimal', minimal ? '1' : '0'); } catch { /* 隐私模式 */ }
+    return () => document.body.classList.remove('de-minimal');
+  }, [applyMinimal, minimal]);
+
+  // 2026-12-10（用户定 B，照其余六门）：分组前按词源首次出现聚拢 —— 同一支词源
+  // 被别的词源切成两块时，页面上会出现两个「词源 ①」（de 实测 2,131 个多词源词）。
+  const deGroups = groupDeSenses(sensesByEtymFirstSeen(entry.senses));
   const deEtymOrder = etymOrder(deGroups);
+  // B42：源头标 `collocation` 的例句是真搭配。de 实测 **0 条**（例句标签只有 190 条
+  // `figurative`）。规则先接上：将来某版补了标签，这一处不用再改一遍。
+  const isCollocDe = (x: DeExample) => (x.tags ?? '').split('|').includes('collocation');
+  const deCollocationItems = [...new Map(
+    entry.examples.filter(isCollocDe).flatMap((x) =>
+      splitColloc(x.text, x.zh).map((c) => [c.text, { ...c, src: null, senseId: x.senseId }] as const)),
+  ).values()];
+  const jumpToSense = useSenseJump(deGroups, setOpenDeGroups);
   const posParts = entry.pos ? entry.pos.split('/') : [];
-  // 🔴 2026-11-26：例句不再限量（见 `deShownExamples` 注释）—— 全部进
-  //    `CollapsibleExamples`，默认 2 条，其余「再显示 N 条」可展开。
   const isVerb = posParts.includes('v');
   const isNoun = posParts.some((p) => p === 'n' || p === 'name');
-  const isAdj = posParts.some((p) => p === 'adj' || p === 'adv');
+  const isAdj = posParts.includes('adj');
+  // 2026-12-10（对齐 es/it/fr/pt）：词头性别读义项层；`f/m`、`m/n` 这类组合码先归一 ——
+  // 否则页面上印的是原码「f/m性」（全库 1,879 个词条、38 种写法）。
+  const headGender = headGenderOf(entry.gender, entry.senses.map((s) => s.gender));
+  const headKey = deGenderKey(headGender);
+  const headLabel = headKey ? (DE_GENDER_LABELS[headKey] || headKey) : null;
   const showStubPos = entry.isLemma && !!entry.pos && !entry.senses.some((s) => s.pos);
-  const g0 = entry.gender ? entry.gender.split('/')[0] : null;
-  const article = entry.gender ? (DE_ARTICLE[entry.gender] || DE_ARTICLE[g0 || ''] || '') : '';
-  // 多性别名词（Band der/die/das 各自变格）：词头不塞单一冠词，改下方逐性别范式束展示
-  const multiGender = isNoun && entry.isLemma && entry.nounVariants.length > 1;
+  // 多性别名词（Band der/die/das 各自变格）：词头不塞单一冠词，改「词形」区逐性别范式束。
+  const multiGender = isNoun && entry.nounVariants.length > 1;
+  const article = isNoun && headKey ? (DE_ARTICLE[headKey] || '') : '';
+
+  // ── 释义标题统计（DISPLAY_STANDARD §3.1，与 en/es/it/fr/pt 同一口径）──
+  const deSenseCountByEtym = new Map<string, number>();
+  for (const g of deGroups) {
+    if (g.etym) deSenseCountByEtym.set(g.etym, (deSenseCountByEtym.get(g.etym) ?? 0) + g.senses.length);
+  }
+  const deOrphanEtymKeys = filterOrphanEtymKeys(
+    Object.keys(entry.etymologyTexts ?? {})
+      .filter((k) => !deSenseCountByEtym.has(k)
+        && !!etymologyDisplay(entry.etymologyTexts?.[k])).sort(), deEtymOrder);
+  for (const k of deOrphanEtymKeys) deSenseCountByEtym.set(k, 0);
+  const deEtymOrderAll = new Map(deEtymOrder);
+  for (const k of deOrphanEtymKeys) deEtymOrderAll.set(k, deEtymOrderAll.size + 1);
+  const deUnlabeled = entry.senses.filter((s) => !s.etymKey).length;
+  const deHasUnlabeled = deUnlabeled > 0 && deUnlabeled < entry.senses.length;
+  const deEtymologySummary = (() => {
+    const n = entry.senses.length;
+    const parts = [...deSenseCountByEtym.entries()]
+      .sort((a, b) => (deEtymOrderAll.get(a[0]) ?? 99) - (deEtymOrderAll.get(b[0]) ?? 99));
+    const hash = <span className="etym-hash">？</span>;
+    const tail = (deUnlabeled > 0 && deSenseCountByEtym.size > 0)
+      ? <> · 词源 {hash} {deUnlabeled}</> : null;
+    if (parts.length <= 1 && !tail) return `共 ${n} 条`;
+    if (parts.length <= 3) {
+      return (
+        <>
+          共 {n} 条 ·{' '}
+          {parts.map(([k, c], i) => (
+            <Fragment key={k}>
+              {i > 0 ? ' · ' : ''}
+              {etymLabel(deEtymOrderAll.get(k) ?? 0)} {c}
+            </Fragment>
+          ))}
+          {tail}
+        </>
+      );
+    }
+    return <>共 {n} 条 · {parts.length} 支词源{tail}</>;
+  })();
+  // 词源分组（runs）：同一支词源的相邻词性组合成一块，块头只印一次。
+  const deEtymRuns: {
+    start: number; key: string | null;
+    groups: { grp: (typeof deGroups)[number]; gi: number }[];
+  }[] = [];
+  deGroups.forEach((grp, gi) => {
+    const last = deEtymRuns[deEtymRuns.length - 1];
+    if (!last || last.key !== grp.etym) deEtymRuns.push({ start: gi, key: grp.etym, groups: [] });
+    deEtymRuns[deEtymRuns.length - 1].groups.push({ grp, gi });
+  });
+  const deOrphanStarts = deOrphanEtymKeys.map((_, i) => deGroups.length + i);
+  // 渲染顺序：有义项 → 无义词源（0 条）→ 未标注词源支（DISPLAY_STANDARD §3.2）。
+  const deEtymRunsAll = [
+    ...deEtymRuns.filter((r) => r.key !== null),
+    ...deOrphanEtymKeys.map((k, i) => ({ start: deGroups.length + i, key: k, groups: [] })),
+    ...deEtymRuns.filter((r) => r.key === null),
+  ];
+  const deAllRunCount = deEtymRuns.length + deOrphanEtymKeys.length;
+  const deConnectorStarts = new Set(deEtymRuns
+    .filter((r) => (deAllRunCount > 1 ? true : !!r.key && !!entry.etymologyTexts?.[r.key]))
+    .map((r) => r.start));
+  if (deAllRunCount > 1) for (const s of deOrphanStarts) deConnectorStarts.add(s);
+  const deLastConnectorStart = deConnectorStarts.size ? Math.max(...deConnectorStarts) : -1;
+
+  // 音标行：**同一 IPA 只印一遍**（规则见 `deDistinctReadings`，契约闸共用同一份）。
+  // 定界符跟记法；主音在前、之后 2 条、其余「更多」。
+  const uniqReadings = deDistinctReadings(entry.readings);
+  const mainReading = uniqReadings[0] ?? null;
+  const altReadings = uniqReadings.slice(1, 3);
+  const restReadings = uniqReadings.slice(3);
+  const morePron = openMorePron || expandAll();
+
+  // 「所属词条」：这个词形是谁的变形。2026-12-10 起服务层不再 LIMIT 60（见 german.ts），
+  // 单页最大 370 条，分页给全 —— 有截断就必须能一路看到底。
+  const baseInfl = [...new Map(entry.inflections.filter((x) => x.label)
+    .map((x) => [`${x.base}\u0000${x.label}`, x] as const)).values()];
+  const basePaged = usePaged(baseInfl.length, 24, 24);
+  const derivPaged = usePaged(entry.derivedForms.length, 24, 24);
+  const deWordRelations = entry.relations.filter((g) => !DE_IDIOM_RELATION_KINDS.has(g.kind));
+  const deIdiomRelations = entry.relations.filter((g) => DE_IDIOM_RELATION_KINDS.has(g.kind));
+
   return (
     <article className="entry-detail">
       <header className="entry-header">
         <h2 className="entry-word">
-          {isNoun && article && !multiGender && <span className={`de-article g-${g0}`}>{article} </span>}
+          {isNoun && !multiGender && article && <span className={`de-article g-${headKey}`}>{article} </span>}
           {entry.word}
         </h2>
       </header>
 
-      {entry.ipa && (
+      {entry.ipa && mainReading && (
         <div className="phonetic-row">
           <button className="phonetic-btn" onClick={() => speak(entry.word, speakLocale)}
                 disabled={!canSpeak} title={canSpeak ? '播放语音' : '暂无音源'} type="button">
-            <span className="phonetic-value">/{entry.ipa}/</span>
+            {mainReading.region && (
+              <span className="phonetic-label">{DE_REGION_LABELS[mainReading.region] || mainReading.region}</span>
+            )}
+            <span className="phonetic-value">{deDelim(mainReading.notation, mainReading.ipa)}</span>
             <SpeakerIcon />
           </button>
+          {/* 没有独立音源的读音仍是胶囊（`is-static`，无喇叭），不画成纯文本。 */}
+          {altReadings.map((r) => (
+            <span className="phonetic-btn is-static" key={`${r.ipa}-${r.region ?? ''}`} title="暂无音源">
+              {r.region && <span className="phonetic-label">{DE_REGION_LABELS[r.region] || r.region}</span>}
+              <span className="phonetic-value">{deDelim(r.notation, r.ipa)}</span>
+            </span>
+          ))}
+          {morePron && restReadings.map((r) => (
+            <span className="phonetic-more-row" key={`${r.ipa}-${r.region ?? ''}`}>
+              <span className="phonetic-more-values">
+                <span className="phonetic-value">{deDelim(r.notation, r.ipa)}</span>
+              </span>
+              {r.region && <span className="phonetic-region">{DE_REGION_LABELS[r.region] || r.region}</span>}
+            </span>
+          ))}
+          {restReadings.length > 0 && !expandAll() && (
+            <button className="phonetic-more-btn" type="button"
+                    onClick={() => setOpenMorePron((v) => !v)}>
+              {morePron ? '收起' : `更多 (${restReadings.length})`}
+            </button>
+          )}
         </div>
       )}
 
-      {/* 🔴🔴 **2026-09-10 从「读音」区下面挪上来，并换成共用的 `HumanAudioRow`。**
-          与 en 同一次改动、同一个理由（pt 2026-08-31 就修过）：发音是读音的一部分，
-          该紧跟音标。de 原来是自建的 `.de-audio-row` + `.audio-btn`，
-          **没有限量、没有死链回退、没有重名消歧** —— 三样共用件早就有：
-            · `capAudios` 每地区 ≤2、总数 ≤6（fr 的 `chien` 曾排出八个都写「法国」的按钮）
-            · 死链自动回退 TTS（dump 里约 10% 音频 URL 是死链，裸播放是**静默变哑**）
-            · 同一标签重复时带上录音人（pt 的 `a` 曾四个按钮都写「巴西」）
+      {/* 真人发音：紧跟音标（与 en/es/it/fr/pt 同一位置、同一个组件）。
           ⚠️ `GermanAudio` 没有 `file` 字段（`HumanAudioRow` 拿它当 key 与死链标记），
-             用 URL 末段补上 —— 那正是 Commons 的文件名。**照抄 pt 那次的做法。** */}
+             用 URL 末段补上 —— 那正是 Commons 的文件名。 */}
       <HumanAudioRow
         audios={entry.audio.map((a) => ({
           file: decodeURIComponent(a.url.split('/').pop() ?? a.url),
@@ -6907,59 +7083,17 @@ export function GermanEntryView({ entry, speakLocale, onWord, speak, onColloc }:
         regionLabel={(r) => DE_REGION_LABELS[r] || r}
       />
 
-      {multiGender ? (
-        <div className="de-noun-variants">
-          {entry.nounVariants.map((v) => (
-            <div className="de-nv-row" key={v.g}>
-              <span className={`de-article g-${v.g}`}>{DE_ARTICLE[v.g] || ''}</span>
-              {' '}<span className="de-nv-word">{entry.word}</span>
-              {(v.gen || v.pl) && (
-                <span className="de-nv-forms">
-                  {v.gen && <>{' '}<span className="de-form-k">属格</span> {v.gen}</>}
-                  {v.pl && <>{' '}<span className="de-form-k">复数</span> die {v.pl}</>}
-                </span>
-              )}
-            </div>
-          ))}
-        </div>
-      ) : (
-        isNoun && entry.isLemma && (entry.genitive || entry.plural) && (
-          <div className="de-forms">
-            {entry.genitive && <span className="de-form"><span className="de-form-k">属格</span> {entry.genitive}</span>}
-            {entry.plural && <span className="de-form"><span className="de-form-k">复数</span> die {entry.plural}</span>}
-          </div>
-        )
-      )}
-
-      {isVerb && entry.isLemma && (entry.praeteritum || entry.partizip2) && (
-        <div className="de-forms de-stammformen">
-          <span className="de-form"><span className="de-form-k">原形</span> {entry.word}</span>
-          {entry.praeteritum && <span className="de-form"><span className="de-form-k">过去式</span> {entry.praeteritum}</span>}
-          {entry.partizip2 && (
-            <span className="de-form">
-              <span className="de-form-k">过去分词</span>{' '}
-              {entry.aux === 'sein' ? 'ist ' : entry.aux === 'haben' ? 'hat ' : ''}{entry.partizip2}
-            </span>
-          )}
-        </div>
-      )}
-
-      {isAdj && !isVerb && entry.isLemma && (entry.comparative || entry.superlative) && (
-        <div className="de-forms">
-          <span className="de-form"><span className="de-form-k">原级</span> {entry.word}</span>
-          {entry.comparative && <span className="de-form"><span className="de-form-k">比较级</span> {entry.comparative}</span>}
-          {entry.superlative && <span className="de-form"><span className="de-form-k">最高级</span> {entry.superlative}</span>}
-        </div>
-      )}
-
+      {/* 德语本质徽标：名词看性别、动词看助动词/变类/可分/反身，CEFR 贯穿。
+          🔴 `government`（支配 Rektion）按 B48 隐藏：豆包值、无 kaikki 出处。
+          ⚠️ 性别徽标读义项层（`headGenderOf`），组合码由 `deGenderKey` 归一后取名字。 */}
       <div className="entry-meta-row entry-badges">
-        {entry.level && <span className={`badge cefr cefr-${entry.level[0]}`}>{entry.level}</span>}
-        {isNoun && multiGender ? (
-          <span className="badge g g-mf">
-            {entry.nounVariants.map((v) => GENDER_LABELS[v.g] || v.g).join('/')}性
+        {entry.level && <span className={`badge cefr cefr-${entry.level[0]}`}>CEFR {entry.level}</span>}
+        {isNoun && headKey && headLabel && (
+          <span className={`badge g g-${headKey}`}
+                title={headKey === 'mf' ? '可作阳性或阴性'
+                  : headKey.length > 1 ? `可作${headLabel}性（${DE_ARTICLE[headKey]}）` : undefined}>
+            {headLabel}性
           </span>
-        ) : isNoun && entry.gender && (
-          <span className={`badge g g-${g0}`}>{GENDER_LABELS[entry.gender] || entry.gender}性</span>
         )}
         {isVerb && entry.aux && (
           <span className={`badge aux aux-${entry.aux === 'sein' ? 'être' : 'avoir'}`}>{DE_AUX_LABELS[entry.aux]}</span>
@@ -6971,214 +7105,286 @@ export function GermanEntryView({ entry, speakLocale, onWord, speak, onColloc }:
           <span className="badge sep">可分 · {entry.sepPrefix}-</span>
         )}
         {isVerb && entry.reflexive && <span className="badge tag">反身 sich</span>}
-        {entry.government && <span className="badge gov">支配 {entry.government}</span>}
         {showStubPos && <span className="badge pos">{posLabel(entry.pos)}</span>}
       </div>
 
-      {/* 🔴🔴 **这里原来写的是 `entry.isLemma && entry.senses.length > 0`** ——
-          `is_lemma` 是我们自己打的标，拿它决定「要不要显示释义」，
-          实测挡住 **124,291 个有义项的词形**（`'Ndrangheta` 恩德朗盖塔、
-          `'n Abend` 晚上好 …）的整块释义：接口返回完全正确，查库查接口都看不见。
-          pt 那轮契约闸逮到的是同一行（6,520 个），de 是它的 19 倍。
-          ⇒ 判据换成「**有没有义项**」这个事实本身（`[[llm-as-evaluator-discipline]]` ⑫：
-            用自己的分类限制自己的输出，判据自己永远不会说）。 */}
+      {/* 🔴🔴 判据只问「有没有义项」，**不许加 `entry.isLemma &&`** —— 它挡住 124,291
+          个有义项的词形（`'Ndrangheta`、`'n Abend`），接口返回完全正确、页面一个字不显示。 */}
       {entry.senses.length > 0 && (
-        <section className="entry-section">
-          <h3>释义<ExamplesToggle /></h3>
-          {deGroups.map((grp, gi) => (
-            <div className="pos-group" key={gi}>
-              {/* 词源分块（2026-09-12）。只在**真有多个词源**时出现；序号按出场顺序，
-                  不回显源头编号（两个来源的编号不是同一个命名空间，见 etymOrder）。
-                  ⚠️ 只印序号不印词源正文 —— kaikki 给了 etymology_text，建库时没收，
-                     编一句「源自拉丁语」是造假。已记账，要补得回源重抽。 */}
-              {/* 词源（2026-09-14 接上正文；2026-10-27 B18 单词源也印，见 `EtymBlock`）。 */}
-              <EtymBlock groups={deGroups} i={gi} order={deEtymOrder}
-                  texts={entry.etymologyTexts} editions={entry.etymologyEditions} />
-              {grp.pos && <div className="pos-group-label">{posLabel(grp.pos)}</div>}
-              <ol className="sense-list">
-                {(openDeGroups[gi] || expandAll() ? grp.senses : grp.senses.slice(0, SENSE_PREVIEW)).map((s, i) => (
-                  <li className="sense-item" key={i}>
-                    <div className="sense-zh">
-                      {s.zh || <span className="sense-missing">（待补）</span>}
-                      <DeSenseChips sense={s} />
-                    </div>
-                    {/* 🔴🔴 **2026-09-09：补语种徽标。**这是 fr 2026-08-29 修过的同一个缺陷，
-                        当时的注释写着「es/it 早就有 `.sense-src` + 分色徽标，fr 是**漏抄**」——
-                        en 和 de 一直没跟上，中文/英文/德文三行同字号堆在一起，
-                        读者扫一眼分不清哪行是哪种语言。**这是第四次同形状。**
-                        ⚠️ 更糟的一半只有 de 有：`.sense-src-de` 在 `styles.css` 里
-                           **一条规则都没有**，德语原文用的是继承下来的默认字号和主文本色 ——
-                           页面上它比中文释义还显眼，而英文那行是 13.5px 灰字。
-                           与 fr 修之前的 `.sense-fr` 一模一样。
-                        ⚠️ 多行德语释义只有 **16 条**，每行各带一个 DE 徽标即可，
-                           不为这 16 条给闸开「首行才有徽标」的例外。 */}
-                    {s.en && (
-                      <div className="sense-src" lang="en">
-                        <span className="sense-src-lang">EN</span><FrText text={s.en} />
-                      </div>
-                    )}
-                    {/* 三语方针的「本语言」那一支（`[[gloss-three-languages]]`）。
-                        1.5a 收 135,179 条 + 1.5c 补 36,134 条 = 171,313 条。 */}
-                    {s.de && s.de.split('\n').map((line, di) => (
-                      <div className="sense-src" lang="de" key={di}>
-                        <span className="sense-src-lang">DE</span>{line}
-                      </div>
-                    ))}
-                    {s.altOf.length > 0 && (
-                      <div className="sense-altof">
-                        {s.altOf.map((a, ai) => (
-                          <span className="rel-item" key={ai}>
-                            {a.clickable
-                              ? <a className="rel-link" href={`#${hashFor(a.target)}`}
-                                  onClick={(e) => { e.preventDefault(); onWord(a.target); }}>{a.target}</a>
-                              : a.target}
-                            {a.zh && <span className="alt-zh">（{a.zh}）</span>}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                    {s.relations.length > 0 && (
-                      <div className="sense-relations">
-                        {s.relations.map((g, ri) => (
-                          <span className="rel-group" key={ri}>
-                            <span className="rel-kind">{REL_LABELS[g.kind] || g.kind}</span>
-                            {/* 🔴🔴 **2026-09-11：加 `rel-item` 并去掉折叠。**
-                                用户看 `Frau` 页问「这个下位怎么所有的字母连在一起了」——
-                                `下位 AmmenfrauAmtfrauAufwartefrau…` 全粘在一起。
-                                根子：`.rel-group` 只定了 `font-size`/`line-height`，
-                                **没有 flex 也没有 gap**，而 de 的目标项是**光秃秃的
-                                `<span key={ti}>`，一个 className 都没有** ——
-                                es/it/en/pt 用的都是 `.rel-item { margin-right: 8px }`。
-                                🔴 **这是 de 第三次"少写 className"**（前两次：8 处裸 `<a>`、
-                                   16 个没有规则的类名）。
-                                ⚠️ 而我的 `render-dump` 导出器**把这个 bug 盖住了**：
-                                   `visibleText` 给每个 `</span>` 补一个空格，
-                                   所以我的文本快照里一直是「下位 Ammenfrau Amtfrau …」。
-                                   **导出器造出来的假象会骗走评审意见** —— 那个文件头
-                                   自己写着这句话，这次是它的反方向。 */}
-                            {/* 2026-11-23：义项级关系原来在这里**全量 map**（de `Tag` 一页 1,409 项）；
-                                改用通用 `RelationTargets` —— 首屏 20、每次 +100。 */}
-                            <RelationTargets targets={g.targets} onWord={onWord} />
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                    {/* 🔴 挂在这条义项上的例句（见下面词条级例句区那段长注释）。
-                        默认 2 条，其余「再显示 N 条」可展开（2026-11-26 统一）。 */}
-                    <CollapsibleExamples
-                      items={entry.examples.filter((x) => x.senseId === s.id)}
-                      limit={2}
-                      render={(x, xi) => (
-                        <div className="sense-example" key={xi}>
-                          {/* 🔴🔴 **出处在前、引文在后** —— en 2026-09-09 外审改过的同一条，
-                              de 一直是「引文 → 中文 → 出处」。外审当时**三次独立读错**，
-                              都判成「出处混在例句前／顺序混乱／张冠李戴」，
-                              因为读者无从判断那行出处属于上一条还是下一条。
-                              维基词典自己的体例也是出处引出引文。
-                              ⭐ 这条是**只有渲染成品才发现得了**的缺陷：
-                                 数据完全正确，`ref` 挂在对的那条例句上，闸永远绿。 */}
-                          {x.ref && <div className="example-ref">{x.ref}</div>}
-                          <div className="example-de">{x.text}<DeExTags tags={x.tags} /></div>
-                          {x.zh && <div className="example-zh">{x.zh}</div>}
+        <section className={`entry-section de-senses${deEtymRunsAll.length > 1 ? ' de-multi-etym' : ''}`}>
+          <h3>释义<span className="section-count">（{deEtymologySummary}）</span>
+            <button className="examples-toggle" type="button"
+                    aria-pressed={minimal} onClick={() => setMinimal((v) => !v)}>
+              {minimal ? '全部信息' : '仅显示释义'}
+            </button>
+            <ExamplesToggle />
+          </h3>
+          {deEtymRunsAll.map((run, runIdx) => (
+            <div className={`etym-group${(deEtymRunsAll.length > 1
+              || (!!run.key && !!entry.etymologyTexts?.[run.key]))
+              ? ` etym-group-labeled${(deEtymRunsAll.length > 1
+                ? runIdx === deEtymRunsAll.length - 1 : true) ? ' etym-group-end' : ' etym-group-mid'}`
+              : ''}`} key={run.start}>
+              {run.groups.length === 0 ? (
+                <>
+                  {/* 无义词源（0 条）：作为正常一支编号，下面写「暂无对应义项」。
+                      de 实测孤立词源 0（2026-12-10，全库 153,616 个有词源正文的词），
+                      这一段是标准的兜底形状，不是当前数据的样子。 */}
+                  <EtymBlock groups={[{ etym: run.key }]} i={0} order={deEtymOrderAll}
+                      texts={entry.etymologyTexts} editions={entry.etymologyEditions}
+                      countByEtym={deSenseCountByEtym}
+                      forceHead={!(deEtymOrder.size === 0 && deOrphanEtymKeys.length === 1)} />
+                  <div className="etym-orphan-note">暂无对应义项</div>
+                </>
+              ) : (
+                <>
+                  <EtymBlock groups={deGroups} i={run.start} order={deEtymOrderAll}
+                      texts={entry.etymologyTexts} editions={entry.etymologyEditions}
+                      countByEtym={deSenseCountByEtym} forceHead={deHasUnlabeled} />
+                  {run.key === null && deSenseCountByEtym.size > 0 && (() => {
+                    const n = run.groups.reduce((acc, { grp }) => acc + grp.senses.length, 0);
+                    return (
+                      <>
+                        <div className="etym-label etym-unlabeled">
+                          词源 <span className="etym-hash">？</span>
+                          <span className="etym-count"> · {n} 条</span>
                         </div>
-                      )} />
-                  </li>
-                ))}
-                {grp.senses.length > SENSE_PREVIEW && (
-                  <li className="sense-more-row">
-                    <button className="rel-more" type="button"
-                            onClick={() => setOpenDeGroups((v) => ({ ...v, [gi]: !v[gi] }))}>
-                      {openDeGroups[gi] ? '收起' : `展开其余 ${grp.senses.length - SENSE_PREVIEW} 条`}
-                    </button>
-                  </li>
-                )}
-              </ol>
+                        <div className="etym-text etym-text-none etym-unlabeled">未标注词源</div>
+                      </>
+                    );
+                  })()}
+                  {run.groups.map(({ grp, gi }) => (
+                    <div className="pos-group" key={gi}>
+                      {grp.pos && <div className="pos-group-label">{posLabel(grp.pos)}</div>}
+                      <ol className="sense-list">
+                        {(openDeGroups[gi] || expandAll() ? grp.senses : grp.senses.slice(0, SENSE_PREVIEW)).map((s, i) => (
+                          <li className="sense-item" id={s.id != null ? `sense-${s.id}` : undefined} key={s.id ?? i}>
+                            <div className="sense-zh">
+                              {s.zh || <span className="sense-missing">（待补）</span>}
+                              <DeSenseChips sense={s} entryGender={entry.gender} />
+                            </div>
+                            {/* 顺序固定（DISPLAY_STANDARD §3.4）：本语言原文 → 英文 → 异体 → 关系 → 例句。
+                                2026-12-10 之前 de 是 EN 在前 —— de 的读者先要的是德语原文。 */}
+                            {s.de && (
+                              <ClampText className="sense-src" lang="de" toggleClass="clamp-toggle-src">
+                                {s.de.split('\n').map((line, di) => (
+                                  <Fragment key={di}>
+                                    {di > 0 && <br />}
+                                    {di === 0 && <span className="sense-src-lang">DE</span>}
+                                    {line}
+                                  </Fragment>
+                                ))}
+                              </ClampText>
+                            )}
+                            {s.en && (
+                              <ClampText className="sense-src" lang="en" toggleClass="clamp-toggle-src">
+                                <span className="sense-src-lang">EN</span><FrText text={s.en} />
+                              </ClampText>
+                            )}
+                            {s.altOf.length > 0 && (
+                              <div className="sense-altof">
+                                异体：{s.altOf.map((a) => (
+                                  <span className="alt-of" key={a.target}>
+                                    {a.clickable
+                                      ? <a className="rel-link" href={`#${hashFor(a.target)}`}
+                                           onClick={(e) => { e.preventDefault(); onWord(a.target); }}>{a.target}</a>
+                                      : <span className="alt-of-plain">{a.target}</span>}
+                                    {a.zh && <span className="alt-of-zh">{a.zh}</span>}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                            {s.relations.length > 0 && (
+                              <div className="sense-rels">
+                                <DeRelationGroups groups={s.relations} onWord={onWord} />
+                              </div>
+                            )}
+                            <CollapsibleExamples
+                              items={entry.examples.filter((x) => x.senseId === s.id && !isCollocDe(x))}
+                              limit={2}
+                              render={(x, xi) => (
+                                <div className="sense-example" key={xi}>
+                                  <div className="ex-de" lang="de">{x.text}<DeExTags tags={x.tags} /></div>
+                                  {x.zh && <div className="ex-zh">{x.zh}</div>}
+                                  {deRefText(x.ref) && (
+                                    <div className="ex-ref"><span className="ex-ref-from">——</span> {deRefText(x.ref)}</div>
+                                  )}
+                                </div>
+                              )} />
+                          </li>
+                        ))}
+                        {grp.senses.length > SENSE_PREVIEW && (
+                          <li className="sense-more-row">
+                            {!openDeGroups[gi] && (
+                              <span className="sense-more-num">{SENSE_PREVIEW + 1}.</span>
+                            )}
+                            <button className="rel-more sense-more-btn" type="button"
+                                    onClick={() => setOpenDeGroups((v) => ({ ...v, [gi]: !v[gi] }))}>
+                              {openDeGroups[gi] ? '收起' : `…展开剩余 ${grp.senses.length - SENSE_PREVIEW} 条义项`}
+                            </button>
+                          </li>
+                        )}
+                      </ol>
+                    </div>
+                  ))}
+                </>
+              )}
             </div>
           ))}
         </section>
       )}
-      <OrphanEtym used={deGroups.map((g) => g.etym)} texts={entry.etymologyTexts}
-          editions={entry.etymologyEditions} />
 
-      {/* 🔴🔴 **2026-09-10：只印真的不一样的读音。**用户看 `schön` 页看出来的：
-          读音区印着「/ʃøːn/ 形容词」「/ʃøːn/ **verb**」—— 同一个音印两遍，
-          第二个还印着英文原码（长写法 `verb` 不在 `POS_LABELS` 里，已补）。
-          实测：读音按词性分出 >1 组的词有 **12,872 个，其中读音真的不同的只有 1,215 个**
-          ⇒ **另外 11,657 个词，这一区把同一个音重复印 2–3 遍，全是噪声**。
-          ⭐ 判据换成「**去重之后还剩几个不同的 IPA**」，而不是「有几行 pronunciation」——
-             后者是形式（表里有几行），前者才是读者关心的（这个词有几种读法）。
-          ⚠️ 词性徽标只在**读音确实分词性**时才印：同一个音配一堆词性徽标是假信息，
-             它会让读者以为「换个词性就要换个读法」。
-          ⚠️ `region` 原样透出（收尾单 C31：两张表目前两套地区码，修法在生成侧）。 */}
-      {(() => {
-        const byIpa = new Map<string, { ipa: string; region: string | null; pos: string[] }>();
-        for (const r of entry.readings) {
-          const k = `${r.ipa}|${r.region ?? ''}`;
-          const hit = byIpa.get(k);
-          if (hit) { if (r.pos && !hit.pos.includes(r.pos)) hit.pos.push(r.pos); }
-          else byIpa.set(k, { ipa: r.ipa, region: r.region, pos: r.pos ? [r.pos] : [] });
-        }
-        const uniq = [...byIpa.values()];
-        if (uniq.length < 2) return null;   // 只有一种读法 ⇒ 词头那行已经印过了
-        // 🔴 **所有读音的词性都一样时，词性徽标不携带任何信息** —— `Curry` 四个读音
-        //    全是名词，印四个「名词」只是噪声。这与上面「同一个音不许印两遍」是同一条
-        //    判据的另一面：**徽标要回答"这两条为什么不同"，答不了就别印。**
-        const posKeys = new Set(uniq.map((r) => r.pos.join('/')));
-        const showPos = posKeys.size > 1;
-        return (
-          <section className="entry-section">
-            <h3>读音</h3>
-            <ul className="de-readings">
-              {uniq.map((r, i) => (
-                <li key={i}>
-                  <span className="phonetic-value">/{r.ipa}/</span>
-                  {r.region && <span className="badge region">{DE_REGION_LABELS[r.region] || r.region}</span>}
-                  {showPos && r.pos.map((p) => <span className="badge pos" key={p}>{posLabel(p)}</span>)}
-                </li>
-              ))}
-            </ul>
-          </section>
-        );
-      })()}
-
-      {/* 🔴🔴 **2026-09-10：例句按义项归位。**用户：「词级例句的样式似乎有差异」。
-          de 原来把 40 条例句**一律铺成一个词条级平表**，而 `german.ts` 一直在
-          `SELECT e.sense_id`、`GermanExample.senseId` 也一直透出来了 ——
-          **组件把它扔了**。实测 de 的 44.4 万条例句里 **227,896 条（51.3%）挂在义项上**，
-          这一半的归属信息一条都到不了读者：`schön` 页上「她唱得很美」与
-          「这真是件糟糕的事」并排，读者看不出它们属于**两条不同的义项**。
-          ⇒ 照 es/fr/pt 的做法**分两处**：挂义项的嵌在该义项下（默认 2 句、其余可展开），
-             `senseId` 为空的另起一区（最多 12 句）。
-          ⭐ 这是 `[[it-display-layer-stage8]]` 的又一例：**数据全对、接口全对、组件没读**。
-          ⚠️ it 也是同一个形状（39.0% 挂义项、组件同样铺平），**已记账未修**——
-             用户这次点的是 de，不擅自动别的语种（`[[es-only-scope]]`）。 */}
-      {entry.examples.some((x) => !x.senseId) && (
-        <section className="entry-section examples-section">
-          {/* 2026-11-26（用户定）：有义项时叫「其他例句」—— 上面的义项里已经有例句，
-              这一块只是没挂到义项的。无义项的变形页/补收词头没有「其他」可言，仍叫「例句」。 */}
-          <h3>{entry.senses.length > 0 ? '其他例句' : '例句'}</h3>
-          <ul className="example-list">
-            <CollapsibleExamples
-              inList
-              items={entry.examples.filter((x) => !x.senseId)}
-              limit={2}
-              render={(e, i) => (
-                <li className="example-item" key={i}>
-                  {/* 出处在前、引文在后 —— 理由同上面义项内那段 */}
-                  {e.ref && <div className="example-ref">{e.ref}</div>}
-                  <div className="example-de">{e.text}<DeExTags tags={e.tags} /></div>
-                  {e.zh && <div className="example-zh">{e.zh}</div>}
-                </li>
-              )} />
-          </ul>
+      {/* 无义词条：0 条词源块也挂在「释义」板块标题下（DISPLAY_STANDARD §3.1）。
+          de 实测孤立词源 0，这个分支当前不会出现 —— 形状按标准留好。 */}
+      {entry.senses.length === 0 && deOrphanEtymKeys.length > 0 && (
+        <section className={`entry-section de-senses${deOrphanEtymKeys.length > 1 ? ' de-multi-etym' : ''}`}>
+          <h3>释义<span className="section-count">（{deEtymologySummary}）</span></h3>
+          {deEtymRunsAll.filter((run) => run.groups.length === 0).map((run) => (
+            <div className={`etym-group${deConnectorStarts.has(run.start)
+              ? ` etym-group-labeled${run.start === deLastConnectorStart ? ' etym-group-end' : ' etym-group-mid'}`
+              : ''}`} key={run.start}>
+              <EtymBlock groups={[{ etym: run.key }]} i={0} order={deEtymOrderAll}
+                  texts={entry.etymologyTexts} editions={entry.etymologyEditions}
+                  countByEtym={deSenseCountByEtym}
+                  forceHead={!(deEtymOrder.size === 0 && deOrphanEtymKeys.length === 1)} />
+              <div className="etym-orphan-note">暂无对应义项</div>
+            </div>
+          ))}
         </section>
       )}
 
+      {/* 2026-12-10（de 美化，照 es/it/fr/pt）：统一「词形」板块 —— 逆向（所属词条）
+          与正向（变化形式）两个槽。属格/复数/过去式/过去分词/比较级从词头下方的
+          `de-forms` 盒子移到这里；多性别名词的范式束也进「变化形式」（不拍平）。 */}
+      <WordFormsSection
+        base={(baseInfl.length > 0 || entry.bases.length > 0) ? (
+          <>
+            {baseInfl.length > 0 && (
+              <div className="infl-notes de-infl-notes">
+                {baseInfl.slice(0, basePaged.limit).map((x, k) => (
+                  <div key={k}>
+                    {x.clickable
+                      ? <a className="rel-link" href={`#${hashFor(x.base)}`}
+                           onClick={(e) => { e.preventDefault(); onWord(x.base); }}>{x.base}</a>
+                      : x.base}
+                    （{x.label}）
+                  </div>
+                ))}
+                {basePaged.rest > 0 && (
+                  <button className="rel-more" type="button" onClick={basePaged.more}>
+                    再显示 {Math.min(24, basePaged.rest)} 个（剩 {basePaged.rest}）
+                  </button>
+                )}
+                {!expandAll() && basePaged.limit > 24 && (
+                  <button className="rel-more" type="button" onClick={basePaged.less}>收起</button>
+                )}
+              </div>
+            )}
+            {/* 变形页：把原形内联进来（服务层只在「这一页没有自己的义项」时填 `bases`）。
+                按 B49：原形行只留「原形 + 唯一词性 + [释义]」，**不印性别/助动词**。 */}
+            {entry.bases.length > 0 && (
+              <div className="exchange-list form-base-list">
+                {entry.bases.map((base) => {
+                  const zhs = base.senses.map((s) => s.zh).filter(Boolean) as string[];
+                  const CAP = 4;
+                  const shown = zhs.slice(0, CAP).join('；');
+                  return (
+                    <span className="rel-item" key={base.word}>
+                      <a className="rel-link" href={`#${hashFor(base.word)}`}
+                        onClick={(e) => { e.preventDefault(); onWord(base.word); }}>{base.word}</a>
+                      <span className="exchange-label">
+                        （<strong className="form-base-tag">原形</strong>
+                        {base.pos && !base.pos.includes('/') && <>，{posLabel(base.pos)}</>}
+                        {zhs.length > 0 && (
+                          <>，[{shown}
+                            {zhs.length > CAP && <span className="base-more">… 共 {zhs.length} 义</span>}]
+                          </>
+                        )}
+                        ）
+                      </span>
+                    </span>
+                  );
+                })}
+              </div>
+            )}
+          </>
+        ) : undefined}
+        forms={(() => {
+          // 无释义的变形页保留**完整** forms（分页 40）。
+          if (entry.senses.length === 0) {
+            const by = new Map<string, string[]>();
+            for (const f of entry.forms) {
+              const labels = by.get(f.form) ?? [];
+              if (f.label && !labels.includes(f.label)) labels.push(f.label);
+              by.set(f.form, labels);
+            }
+            if (by.size === 0) return undefined;
+            return (
+              <ul className="form-list">
+                <CollapsibleSenses
+                  senses={[...by.entries()].map(([form, labels]) => ({ form, label: labels.join('、') }))}
+                  limit={40} render={(f: { form: string; label: string }) => (
+                    <li className="form-item" key={`${f.form}-${f.label}`}>
+                      <a className="rel-link" href={`#${hashFor(f.form)}`}
+                         onClick={(e) => { e.preventDefault(); onWord(f.form); }}>{f.form}</a>
+                      {f.label && <span className="form-label">{f.label}</span>}
+                    </li>
+                  )} />
+              </ul>
+            );
+          }
+          // 有释义的词只列**短形式**。de 的三类原形各取自己的核心形式：
+          //   名词 复数/属格 ｜ 动词 过去式/过去分词 ｜ 形容词 比较级/最高级。
+          // ⚠️ 过去分词**不带 haben/sein 前缀** —— 助动词是词条属性不是词形（B49）。
+          const rows: [string, string][] = [];
+          const seen = new Set<string>();
+          const add = (form: string | null, label: string) => {
+            if (form && !seen.has(form)) { seen.add(form); rows.push([form, label]); }
+          };
+          if (isNoun) { add(entry.plural, '复数'); add(entry.genitive, '属格'); }
+          if (isVerb) { add(entry.praeteritum, '过去式'); add(entry.partizip2, '过去分词'); }
+          if (isAdj && !isVerb) { add(entry.comparative, '比较级'); add(entry.superlative, '最高级'); }
+          if (rows.length === 0 && !multiGender) return undefined;
+          return (
+            <>
+              {rows.length > 0 && (
+                <div className="exchange-list">
+                  {rows.map(([form, label]) => (
+                    <span className="exchange-item" key={form}>
+                      <a className="rel-link" href={`#${hashFor(form)}`}
+                        onClick={(e) => { e.preventDefault(); onWord(form); }}>{form}</a>
+                      （{label}）
+                    </span>
+                  ))}
+                </div>
+              )}
+              {multiGender && (
+                <div className="de-noun-variants">
+                  {entry.nounVariants.map((v) => (
+                    <div className="de-nv-row" key={v.g}>
+                      <span className={`de-article g-${v.g}`}>{DE_ARTICLE[v.g] || ''}</span>{' '}
+                      <span className="de-nv-word">{entry.word}</span>
+                      <span className="de-nv-forms">
+                        {v.gen && <>{' '}<span className="de-form-k">属格</span> {v.gen}</>}
+                        {v.pl && <>{' '}<span className="de-form-k">复数</span> {v.pl}</>}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          );
+        })()}
+        formsLabel={entry.senses.length > 0 ? '变化形式' : '词形变化'}
+        baseLabel={baseInfl.length > 0 ? '所属词条' : '参见'}
+      />
+
       {/* ③ 构词与变形**分区**（收尾单 C13，外审两家一致）：
-          `Häuslein ← Haus 指小词` 与 `Häuser ← Haus 复数` 并排会被当成格形式。 */}
+          `Häuslein ← Haus 指小词` 与 `Häuser ← Haus 复数` 并排会被当成格形式。
+          2026-12-10：两个方向原来都叫「构词」，读者分不清谁派生谁 —— 标题分开写。 */}
       {entry.derivations.length > 0 && (
         <section className="entry-section">
-          <h3>构词</h3>
+          <h3>构词来源</h3>
           <div className="de-infl-list">
             {entry.derivations.map((d, i) => (
               <span className="de-infl" key={i}>
@@ -7193,41 +7399,10 @@ export function GermanEntryView({ entry, speakLocale, onWord, speak, onColloc }:
         </section>
       )}
 
-      {entry.forms.length > 0 && (
-        <section className="entry-section">
-          {/* ⚠️ 标题不带条数、内容不截断（用户 2026-09-12：「数字都不要，先全部展示，
-          不做 limit，我看了过后才好做判断」）。**这是一个临时的观察态** ——
-          看完之后大概率要重新定一个上限，届时把数字和截断一起加回来：
-          **有截断就必须说总数**，否则读者以为就这么多（`contract-check-pt` 那条断言）。 */}
-          <h3>词形变化</h3>
-          <div className="de-form-grid">
-            {entry.forms.slice(0, formsPaged.limit).map((fm: any) => (
-              <span className="de-form-cell" key={`${fm.form}-${fm.label}`}>
-                <a className="rel-link" href={`#${hashFor(fm.form)}`}
-                  onClick={(e) => { e.preventDefault(); onWord(fm.form); }}>{fm.form}</a>
-                {fm.label && <span className="de-form-label">{fm.label}</span>}
-              </span>
-            ))}
-            {formsPaged.rest > 0 && (
-              <button className="rel-more" type="button" onClick={formsPaged.more}>
-                再显示 {Math.min(REL_PAGE, formsPaged.rest)} 个（剩 {formsPaged.rest}）
-              </button>
-            )}
-            {!expandAll() && formsPaged.limit > 24 && (
-              <button className="rel-more" type="button" onClick={formsPaged.less}>收起</button>
-            )}
-          </div>
-        </section>
-      )}
-
-      {/* 🔴 构词与变形必须分区（收尾单 C13/C38）：`stellen` 不是 `stehen` 的一个形式，
-          是它的**使役派生**。印在「词形变化」里等于说 `stellen` 是 `stehen` 的一个格。 */}
       {entry.derivedForms.length > 0 && (
         <section className="entry-section">
-          {/* ⚠️ 标题不带条数、内容不截断（用户 2026-09-12：「数字都不要，先全部展示，
-          不做 limit，我看了过后才好做判断」）。**这是一个临时的观察态** ——
-          看完之后大概率要重新定一个上限，届时把数字和截断一起加回来：
-          **有截断就必须说总数**，否则读者以为就这么多（`contract-check-pt` 那条断言）。 */}
+          {/* 标题不叫「派生词」—— 词汇关系里 `derived` 那一组就叫「派生词」，
+              两个块同名会让读者以为重复。C13 的术语是「构词」。 */}
           <h3>构词</h3>
           <div className="de-form-grid">
             {entry.derivedForms.slice(0, derivPaged.limit).map((fm, i) => (
@@ -7239,7 +7414,7 @@ export function GermanEntryView({ entry, speakLocale, onWord, speak, onColloc }:
             ))}
             {derivPaged.rest > 0 && (
               <button className="rel-more" type="button" onClick={derivPaged.more}>
-                再显示 {Math.min(REL_PAGE, derivPaged.rest)} 个（剩 {derivPaged.rest}）
+                再显示 {Math.min(24, derivPaged.rest)} 个（剩 {derivPaged.rest}）
               </button>
             )}
             {!expandAll() && derivPaged.limit > 24 && (
@@ -7249,69 +7424,47 @@ export function GermanEntryView({ entry, speakLocale, onWord, speak, onColloc }:
         </section>
       )}
 
-      {entry.relations.length > 0 && (
-        <section className="entry-section">
-          <h3>语义关系</h3>
-          {entry.relations.map((g, i) => (
-            <div className="rel-row" key={i}>
-              <span className="rel-kind">{REL_LABELS[g.kind] || g.kind}</span>
-              <RelationTargets targets={g.targets} onWord={onWord} />
-            </div>
-          ))}
+      {/* 习语/谚语不是「词」，按 DISPLAY_STANDARD §7.1 不进词汇关系表；
+          de 把它们存在关系边里（entry 级 9,802 条），单独成一块，数据一条不丢。
+          🔴 2026-12-11（用户定）：这个板块放在「搭配」**之前** ——
+            习语/谚语比搭配更重要（搭配表全是豆包、按 B41 隐藏，习语有 kaikki 出处）。 */}
+      {deIdiomRelations.length > 0 && (
+        <section className="entry-section de-idiom-relations">
+          <h3>习语与谚语</h3>
+          <DeRelationGroups groups={deIdiomRelations} onWord={onWord} allowAll />
         </section>
       )}
 
-      {/* 词形还原：v3 走 `inflections`（带语法标签、带可点性），
-          不再走老的 `baseForms` 字符串数组 + `inflNotes` 散文。
-          ⚠️ **构词不在这一区**（收尾单 C13，外审两家一致）：
-             `Häuslein ← Haus 指小词` 与 `Häuser ← Haus 复数` 并排会被当成格形式，
-             构词有自己的「构词」区。 */}
-      {entry.inflections.length > 0 && (
-        <section className="entry-section">
-          <h3>词形还原</h3>
-          <ul className="infl-notes">
-            {entry.inflections.map((x, i) => (
-              <li key={i}>
-                {x.clickable
-                  ? <a className="rel-link" href={`#${hashFor(x.base)}`}
-                      onClick={(e) => { e.preventDefault(); onWord(x.base); }}>{x.base}</a>
-                  : x.base}
-                {x.label && <span className="de-infl-label"> {x.label}</span>}
-              </li>
-            ))}
-          </ul>
-          <div className="base-list">
-            {entry.bases.map((base) => {
-              const bw = base.word;
-              const bg0 = base?.gender ? base.gender.split('/')[0] : null;
-              const bArticle = base?.gender && isNounPos(base.pos)
-                ? (DE_ARTICLE[base.gender] || DE_ARTICLE[bg0 || ''] || '') : '';
-              return (
-                <div className="base-item" key={bw}>
-                  <a className="base-word" href={`#${hashFor(bw)}`}
-                    onClick={(e) => { e.preventDefault(); onWord(bw); }}>
-                    {bArticle ? `${bArticle} ` : ''}{bw}
-                  </a>
-                  {base?.pos && <span className="base-pos">{posLabel(base.pos)}</span>}
-                  {base && base.senses.length > 0 && (() => {
-                    const zhs = base.senses.map((s) => s.zh).filter(Boolean) as string[];
-                    const CAP = 4;
-                    const shown = zhs.slice(0, CAP).join('；');
-                    return (
-                      <span className="base-senses">
-                        {shown}
-                        {zhs.length > CAP && <span className="base-more">… 共 {zhs.length} 义，点词查看</span>}
-                      </span>
-                    );
-                  })()}
-                </div>
-              );
-            })}
-          </div>
+      {/* 搭配：2026-12-07 用户定 B41 —— LLM 生成的 `entry.collocations` 词条页不显示。
+          de 的搭配表 **100% 是豆包**（16,783 条），例句里没有 `collocation` 标签
+          ⇒ 词条页现在没有「搭配」区（用户 2026-12-10 确认）。B42 的替代层先接上。 */}
+      <CollocationSection items={deCollocationItems} lang="de" onColloc={onColloc} onJumpSense={jumpToSense} />
+
+      {entry.examples.some((x) => x.senseId === null && !isCollocDe(x)) && (
+        <section className="entry-section examples-section">
+          {/* 有义项时叫「其他例句」；无义项页叫「例句」。 */}
+          <h3>{entry.senses.length > 0 ? '其他例句' : '例句'}</h3>
+          <CollapsibleExamples
+            items={entry.examples.filter((x) => x.senseId === null && !isCollocDe(x))}
+            limit={2}
+            render={(x, i) => (
+              <div className="sense-example" key={i}>
+                <div className="ex-de" lang="de">{x.text}<DeExTags tags={x.tags} /></div>
+                {x.zh && <div className="ex-zh">{x.zh}</div>}
+                {deRefText(x.ref) && (
+                  <div className="ex-ref"><span className="ex-ref-from">——</span> {deRefText(x.ref)}</div>
+                )}
+              </div>
+            )} />
         </section>
       )}
 
-      <CollocationSection items={entry.collocations} lang="de" onColloc={onColloc} />
+      {deWordRelations.length > 0 && (
+        <section className="entry-section de-entry-relations">
+          <h3>词汇关系</h3>
+          <DeRelationGroups groups={deWordRelations} onWord={onWord} allowAll />
+        </section>
+      )}
     </article>
   );
 }

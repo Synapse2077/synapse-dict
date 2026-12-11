@@ -384,11 +384,13 @@ export class GermanDictService {
           FROM example e
          WHERE e.word = ? AND COALESCE(e.hidden,0)=0
          ORDER BY CASE WHEN e.sense_id IS NULL THEN 1 ELSE 0 END,
-                  CASE WHEN e.tags IS NOT NULL THEN 0 ELSE 1 END, e.id
-         LIMIT 40`),
+                  CASE WHEN e.tags IS NOT NULL THEN 0 ELSE 1 END, e.id`),
       // ⬆ B31（2026-11-07，照 fr 用户 11-06 定的口径）：带标签的例句排前面。
-      //    每词只取 40 条、每条义项只印 3 条；按 id 排时 190 条带标签的只露出 46 条（24%），
-      //    改后 145 条（76%）。
+      // 🔴 2026-12-10 **去掉 `LIMIT 40`**：全库 14 个词条超过 40 条
+      //    （`Prostituierter` 84、`schwimmen` 78、`Band` 68），原来 41 条起
+      //    既不显示、也没有任何入口，读者不知道被藏了。展示层用
+      //    `CollapsibleExamples`（默认 2、每次 +10）—— 有截断就必须能给读者看全。
+      //    ⚠️ 这是静默截断那一族（`DISPLAY_STANDARD` §10「死胡同不行」）。
 
 
         // ══ 搭配反查（2026-09-12）════════════════════════════════════════════
@@ -437,24 +439,28 @@ export class GermanDictService {
 
       // ① 走 word_id，**不走 entry**（90.7% 的 entry_id 为空）。
       // ③ 变形与构词分开查，不是同一个列表。
-      // ⚠️ 下面两条**保留 LIMIT 60**。它们喂的是「词形还原」与「构词（这个词是谁派生来的）」，
-      //    不是用户 2026-09-12 点名的「词形变化」「构词（它派生出了谁）」那两处。
-      // 🔴 而且不能去：实测 haben 有 **24,354 条**「是谁的变形」
-      //    （德语完成时都以 haben 为助动词，每个动词的完成式都指回来），sein 4,593 条。
-      //    全铺出来会当场卡死页面 —— 那反而让人**看不成**，与「先全部展示好做判断」相反。
-      //    要放开得先给个数字。
+      // ⚠️ 下面两条原来写死 `LIMIT 60`。它们喂的是「所属词条」与「构词（这个词是谁派生来的）」。
+      // 🔴 2026-12-10 去掉 LIMIT —— 前提先修掉了：
+      //    · 原来 `haben` 有 **24,354 条**「是谁的变形」（变位表里「完成时助动词」
+      //      那一格被当成了词形，库里写着 `haben ← laufen 过去分词`），sein 4,593 条；
+      //      全铺出来会卡死页面，所以当年加了 60。
+      //    · `fixes/drop_aux_form_rows.py` 删掉那 28,938 行之后，单页最大是
+      //      `S.`（缩写）370 条、`keiner` 245 条 —— 可以全量给。
+      //    ⇒ **截断的理由消失了，截断就该消失**；60 条上限当年是静默的，
+      //      15 个有义项的词条（`S.`/`A.`/`keiner` …）读者根本看不到总数
+      //      （`DISPLAY_STANDARD` §10：折叠可以，死胡同不行）。
       // ⚠️⚠️ **注释一律写在模板串外面**：这一段第一版插在 SQL 里，里面的反引号
       //    当场把 TS 模板字符串截断。今天第三次栽在这上面（PITFALLS 81）。
       inflOf: this.db.prepare(`
         SELECT DISTINCT i.base, i.label_zh,
                (SELECT 1 FROM dict d WHERE d.word = i.base) AS ok
           FROM inflection i WHERE i.word_id = ? AND i.kind <> 'derivation'
-         ORDER BY i.base, i.label_zh LIMIT 60`),
+         ORDER BY i.base, i.label_zh`),
       derivOf: this.db.prepare(`
         SELECT DISTINCT i.base, i.label_zh,
                (SELECT 1 FROM dict d WHERE d.word = i.base) AS ok
           FROM inflection i WHERE i.word_id = ? AND i.kind = 'derivation'
-         ORDER BY i.base, i.label_zh LIMIT 60`),
+         ORDER BY i.base, i.label_zh`),
 
       // 🔴 2026-09-05：这条**漏了 `kind` 过滤**（收尾单 C38）。
       //    `inflectionsOf` 与 `derivOf` 都按 `kind` 分了区（C13 那轮加的），

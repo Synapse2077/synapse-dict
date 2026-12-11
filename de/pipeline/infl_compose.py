@@ -205,6 +205,25 @@ def klassen_run_together(label):
     return False
 
 
+# ── 助动词伪形式（2026-12-10）────────────────────────────────────────────
+# kaikki 的变位表里有一格是**这个动词的完成时助动词**（haben / sein），
+# 它连着 `auxiliary` 标签一起出现。2b/2c 把它当成了「词形」，于是库里写着
+# `haben ← laufen 过去分词（Partizip II）`、`haben ← -el 过去分词（Partizip II）`
+# —— 全库 28,938 行（haben 24,353 / sein 4,585）。后果：`haben` 页的
+# 「所属词条」要列 15,349 个原形，服务层 `LIMIT 60` 静默截断。
+#
+# 🔴 **只认「词形本身就是助动词 + tags 带 auxiliary」**，不认「带 auxiliary 的普通形式」：
+#    `cod ← coden 命令式现在时第二人称单数` 也带 `auxiliary`（coden 的完成时用 haben），
+#    那是真形式；按标签一刀切会把这 6 个词删成空白页（实测）。
+# ⚠️ 判据只许这一份：生成侧（2b/2c）、清理脚本、回归闸 B9 都 import 它。
+AUX_FORM_WORDS = frozenset({"haben", "sein", "werden"})
+
+
+def is_aux_form(form, tags):
+    """这个「词形」是不是变位表里那格**完成时助动词**（不是词形）。"""
+    return form in AUX_FORM_WORDS and "auxiliary" in (tags or [])
+
+
 def compose(tags, legacy=False):
     """kaikki tags → 中文语法说明；无法组合时返回 ''（调用方回退'变形'）。
 

@@ -59,7 +59,7 @@ sys.path.insert(0, str(ROOT / "pipeline"))
 import dbtool   # noqa: E402
 import paths    # noqa: E402
 from build_entry_layer import AFFIX_POS, SRC   # noqa: E402
-from infl_compose import DERIV, compose        # noqa: E402
+from infl_compose import DERIV, compose, is_aux_form   # noqa: E402
 
 DDL = """CREATE TABLE inflection (
   id       INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -122,6 +122,11 @@ def replay_infl(dump_path, words):
                     stat["🔴 base 为空（build.py 当年也是整条跳过）"] += 1
                     continue
                 tags = s.get("tags") or []
+                # 🔴 2026-12-10：变位表里「完成时助动词」那一格不是词形
+                #    （`haben ← laufen 过去分词`）。判据 import 自 `infl_compose`。
+                if is_aux_form(w, tags):
+                    stat["完成时助动词那一格（不是词形，跳过）"] += 1
+                    continue
                 # 🔴 **一行两个标签，两个用途**（2026-09-01）：
                 #    `label`  写进 `inflection.label_zh` —— **认构词族**（今天的正确值）；
                 #    `legacy` 只给闸①拿去和七月的 `dict.infl` 列比 —— **不认**（复刻当年）。

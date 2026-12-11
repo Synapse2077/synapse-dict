@@ -84,7 +84,7 @@ from translate_examples import is_shell, KNOWN_BAD        # noqa: E402
 from harvest_audio import FOREIGN                         # noqa: E402
 from harvest_relations import KIND                        # noqa: E402
 from recover_alt_of import REL_KIND                       # noqa: E402
-from infl_compose import klassen_run_together             # noqa: E402
+from infl_compose import klassen_run_together, is_aux_form   # noqa: E402
 from fix_ipa_xsampa import BAD as XSAMPA_BAD, ENTITY as IPA_ENTITY   # noqa: E402
 from fix_traditional_to_simplified import t2s as safe_t2s, QUOTE as ZH_QUOTE, ext_targets  # noqa: E402
 from normalize_region import DOMAIN as REGION_DOMAIN      # noqa: E402
@@ -405,6 +405,14 @@ def build(con, trace=None, only=None):
     #      它要同时知道**两条存储路径**（`ipa_src`/`gender_src` 两列 + `field_src` 表），
     #      在这里重写一份必然漏掉其中一条。
     add("B", "B8 一等字段的值说不出来源（C7）", _unsourced(con))
+    # 🔴🔴 2026-12-10（de 展示层美化第 0 步）：变位表里「完成时助动词」那一格
+    #    被当成了词形 —— `haben ← laufen 过去分词`、`sein ← laufen 过去分词`，
+    #    全库 28,938 行。后果是 `haben` 页的「所属词条」要列 15,349 个原形，
+    #    服务层 LIMIT 60 静默截断。清理脚本 `fixes/drop_aux_form_rows.py`；
+    #    生成侧 2b/2c 已同步跳过（`infl_compose.is_aux_form`）。
+    #    ⚠️ 判据 import 生成侧那一份，SQL 只做前置筛、逐行仍由函数判 ——
+    #      按 `auxiliary` 标签一刀切会误伤 6 个词的唯一变形链接（实测）。
+    add("B", "B9 助动词被当成别的词的形式（28,938 那一批）", _aux_form_rows(con))
 
     # ── D 组：音标层（阶段 4）───────────────────────────────────
     # 🔴 只查**首尾**定界符。C23：`apaʁt[ə]ˈmɑ̃ː` 中间的 `[ə]` 是"可选央元音"的标准记法、
@@ -529,6 +537,27 @@ def build(con, trace=None, only=None):
     #    数据一个字节没错、查原列永远绿，而用户看到的是错的。
     add("L", "L1 展示层还没接 v3 的表", _display_debt())
     return C
+
+
+def _aux_form_rows(con):
+    """B9 的判据：词形本身是助动词、却带着 `auxiliary` 标签被记成别的词的形式。
+
+    🔴 **判据只许一份**（`[[fix-regression-and-gate]]` 第三种机制）：
+       调用 `infl_compose.is_aux_form()`，**不在闸里重写一条 SQL 口径**。
+       这里的 SQL 只按 `auxiliary` 做前置筛，判仍然是函数说了算 ——
+       按标签一刀切会把这 6 个词的真形式（`cod ← coden 命令式`）也算成缺陷。
+    """
+    n = 0
+    for w, t in con.execute(
+            "SELECT d.word, i.tags FROM inflection i JOIN dict d ON d.id=i.word_id "
+            "WHERE i.tags LIKE '%auxiliary%'"):
+        try:
+            tags = json.loads(t or "[]")
+        except Exception:
+            tags = []
+        if is_aux_form(w, tags):
+            n += 1
+    return n
 
 
 def _fake_infl(con):

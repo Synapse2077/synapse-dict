@@ -63,7 +63,7 @@ sys.path.insert(0, str(ROOT / "probes"))
 
 import dbtool   # noqa: E402
 import paths    # noqa: E402
-from infl_compose import DERIV, compose                     # noqa: E402
+from infl_compose import DERIV, compose, is_aux_form        # noqa: E402
 from intake_edition_words import EDITIONS, clean_form, clean_head, opener   # noqa: E402
 
 # 目标串上的尾标点：kaikki 把散文漏进了 `form_of[0].word`（`sehen,` / `hören,`）。
@@ -131,6 +131,12 @@ def scan_forms(edition, words, seen3):
                     stat["形式就是词元自己（零信息，丢）"] += 1
                     continue
                 tags = [t for t in (fm.get("tags") or []) if t not in ("canonical",)]
+                # 🔴 2026-12-10：变位表里「完成时助动词」那一格不是词形
+                #    （`haben ← laufen 过去分词`）。判据 import 自 `infl_compose`，
+                #    与 2b / 清理脚本 / 回归闸 B9 共用一份。
+                if is_aux_form(x, tags):
+                    stat["完成时助动词那一格（不是词形，跳过）"] += 1
+                    continue
                 label = compose(tags) or "变形"
                 if label == "变形":
                     stat["⚠️ 组不出语法说明，回退「变形」"] += 1
@@ -186,6 +192,10 @@ def scan(edition, words, seen3):
                     stat["目标就是自己（零信息，丢）"] += 1
                     continue
                 tags = s.get("tags") or []
+                # 🔴 2026-12-10：同上 —— `haben` 作为别名/变位表助动词出现时不是词形。
+                if is_aux_form(w, tags):
+                    stat["完成时助动词那一格（不是词形，跳过）"] += 1
+                    continue
                 label = compose(tags) or "变形"
                 if label == "变形":
                     stat["⚠️ 组不出语法说明，回退「变形」"] += 1

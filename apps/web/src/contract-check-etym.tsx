@@ -114,7 +114,12 @@ const SHAPE: Record<Lang, Shape> = {
   it: { etymHeadings: 'always', noteMode: 'multi-or-text', unlabeledBranch: true, orphanAsEtym: true },
   fr: { etymHeadings: 'always', noteMode: 'multi-or-text', orphanAsEtym: true },
   pt: { etymHeadings: 'always', noteMode: 'multi-or-text', unlabeledBranch: true, orphanAsEtym: true },
-  de: { etymHeadings: 'always', noteMode: 'multi-or-text' },
+  // 2026-12-10（de 美化）：de 也接上了 1+2（G60 的口径）与「词源 ？」支。
+  //   ⚠️ 旧登记说「de 孤立词源 0」——那个测量**把同一义项的另一版 src_ref 也算成了使用**
+  //   （`kk-de:feist:adj:0#0` 与 `kk-en:feist:adj:1:0#0` 挂在同一个义项上，
+  //   而展示层每个义项只取一个 ref）。按读者口径实测：**26,032 个词有跨版本孤立词源**
+  //   （同一版本内的 0 个）⇒ 正是 G60 那条 1+2 要隐藏的形状。
+  de: { etymHeadings: 'always', noteMode: 'multi-or-text', unlabeledBranch: true, orphanAsEtym: true },
   ja: { etymHeadings: 'fallback', noteMode: 'group' },
   // 🔴🔴 **ko 2026-09-26 才登记进来（K26），而登记之前它的词源层对读者完全不可见。**
   //    实测：另外七门的视图各调用 `<EtymologyNote>` **1 次**，`KoreanEntryView` **0 次**，

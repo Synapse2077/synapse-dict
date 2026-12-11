@@ -307,9 +307,10 @@ const ENTRY_ROLES: Array<[string, RegExp]> = [
   ['词汇关系', /class="[^"]*entry-relations[^"]*"/],
 ];
 const ENTRY_ORDER = ENTRY_ROLES.map(([n]) => n);
-// 2026-12-10：fr 的板块顺序（词形 → 搭配 → 其他例句 → 词汇关系）已对齐 en/es/it，
-//    纳入入口级断言；后面每门美化完都往这里加。
-const ENTRY_LIST = ['en', 'es', 'it', 'fr', 'pt'];
+// 2026-12-10：fr / pt 的板块顺序（词形 → 搭配 → 其他例句 → 词汇关系）已对齐 en/es/it，
+//    纳入入口级断言；de 同日对齐（它没有「搭配」区 —— B41 隐藏了 100% 是豆包的搭配层，
+//    标准允许少一块，只判子序列）。后面每门美化完都往这里加。
+const ENTRY_LIST = ['en', 'es', 'it', 'fr', 'pt', 'de'];
 const ENTRY_LANGS = new Set(ENTRY_LIST);
 const isSubOf = (seq: string[], order: string[]) => {
   let i = 0;
@@ -335,7 +336,7 @@ for (const [label, html] of fullPages) {
   (entrySeen.get(lang) ?? entrySeen.set(lang, new Set()).get(lang)!).add(hits.join('→'));
   if (!isSubOf(hits, ENTRY_ORDER)) entryBad.push(`${label}：${hits.join(' → ')}`);
 }
-console.log('\n═══ 入口级板块顺序（en/es/it/fr/pt：词形 → 搭配 → 其他例句 → 词汇关系）═══');
+console.log('\n═══ 入口级板块顺序（en/es/it/fr/pt/de：词形 → 搭配 → 其他例句 → 词汇关系）═══');
 for (const lang of ENTRY_LIST) {
   console.log(`    ${lang}  ${String(entryBucket.get(lang) ?? 0).padStart(3)} 页 ｜ `
     + [...(entrySeen.get(lang) ?? [])].slice(0, 2).join(' ／ '));

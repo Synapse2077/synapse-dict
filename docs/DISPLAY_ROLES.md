@@ -44,7 +44,7 @@
 
 | # | 角色 | 语义 | 共享类名 | 共享组件 | 现状 |
 |---|---|---|---|---|---|
-| C1 | 词形板块 | 逆向「所属词条/变位形式」+ 正向「词形变化」 | `.entry-forms` `.form-row` `.exchange-list` `.exchange-item` `.exchange-label` | `WordFormsSection` | **只有 en/es 接入**（B39） |
+| C1 | 词形板块 | 逆向「所属词条/变位形式」+ 正向「词形变化」 | `.entry-forms` `.form-row` `.exchange-list` `.exchange-item` `.exchange-label` | `WordFormsSection` | en/es/it/fr/pt/de 已接入（2026-12-10 de 收口） |
 | C2 | 变位/活用/变格表 | 完整形式表 | `.infl-notes` / 各门表格类 | `CollapsibleSenses` / `JaKanjiReadings` / `RuCaseTable`… | 语言特有，保留独立槽位 |
 
 ### D. 搭配
@@ -79,7 +79,7 @@
 
 | 组件 | 接入 |
 |---|---|
-| `WordFormsSection` | en / es |
+| `WordFormsSection` | en / es / it / fr / pt / de |
 | `CollocationSection` | en / es / it / fr / pt / de |
 | `CollocationView` | es / it / fr / pt / de |
 | `HumanAudioRow` | es / it / fr / pt / en / de |
