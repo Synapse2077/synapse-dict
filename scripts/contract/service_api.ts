@@ -28,7 +28,7 @@ for (const m of src.matchAll(/getService\([^)]*\)\s*\.\s*([A-Za-z_][A-Za-z0-9_]*
   called.add(m[1]);
 }
 // `const svc = getService(lang) as {...}; svc.foo(` 这种两步写法。
-// 🔴 只取**顶层属性名**：`{ getCollocation?: (t: string) => unknown }` 里的 `t`
+// 🔴 只取**顶层属性名**：`{ getPhrase?: (t: string) => unknown }` 里的 `t`
 //    是参数名不是方法名。第一版没锚定位置，把 `t` 当成了必须实现的方法，
 //    七门全报红 —— **判据比它要描述的东西宽**，闸第一次跑就在报自己的 bug。
 for (const m of src.matchAll(/getService\([^)]*\)\s+as\s*\{([^}]*)\}/g)) {
@@ -50,9 +50,9 @@ for (const { code } of LANGUAGES) {
     red += 1;
     continue;
   }
-  // ⚠️ `getCollocation` 是**可选**的：API 里就是 `{ getCollocation?: … }`，
+  // ⚠️ `getPhrase` 是**可选**的：API 里就是 `{ getPhrase?: … }`，
   //    没有搭配层的语言不该因此红。判据跟着 API 的可选性走。
-  const optional = new Set(['getCollocation']);
+  const optional = new Set(['getPhrase']);
   const miss = [...called].filter((m) => typeof svc[m] !== 'function' && !optional.has(m));
   const opt = [...called].filter((m) => typeof svc[m] !== 'function' && optional.has(m));
   if (miss.length) red += 1;

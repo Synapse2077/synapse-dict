@@ -464,7 +464,7 @@ export const TRANS_LABELS: Record<string, string> = { t: '及物', i: '不及物
 //
 // 🔴 **不能只在展示层写死一句「仅供参考」** —— 那是拿展示层补丁盖数据问题
 //    （`[[aim-for-perfect-not-cheap]]`）。出处已经作为 `collocation.src`
-//    写进五门的库里（`scripts/mark_collocation_src.py`，98,973 行），
+//    写进五门的库里（`scripts/mark_phrase_src.py`，98,973 行），
 //    这张表只负责把那个值翻成人话。
 //
 // ⚠️ **数值别写进这里**。「74.2% 在我们自己的语料里查不到佐证」是**佐证率**，
@@ -495,6 +495,53 @@ export const SRC_LABELS: Record<string, { short: string; long: string; trusted: 
   'kaikki:subentry': {
     short: '词典收录',
     long: '来自维基词典该词条下的子条目',
+    trusted: true,
+  },
+  // 2026-12-11 P1-de：多词表达统一进 collocation 表后新增的三个来源。
+  'kaikki:expressions': {
+    short: '词典收录',
+    long: '来自维基词典该词条的固定表达（Ausdrücke）一栏',
+    trusted: true,
+  },
+  'kaikki:proverbs': {
+    short: '词典收录',
+    long: '来自维基词典该词条的谚语（Sprichwörter）一栏',
+    trusted: true,
+  },
+  'kaikki:idioms': {
+    short: '词典收录',
+    long: '来自维基词典该词条的习语/固定表达（locuciones）一栏',
+    trusted: true,
+  },
+  'dict:phrase-entry': {
+    short: '词典词条',
+    long: '来自词典里已收录的固定表达词条（连到它的组成词）',
+    trusted: true,
+  },
+  // 2026-12-11 P2-pt：A 信号（例句标签）入表后的来源。
+  'example:collocation': {
+    short: '词典例句',
+    long: '来自维基词典例句上标注的「搭配」标签',
+    trusted: true,
+  },
+  'example:proverb': {
+    short: '词典例句',
+    long: '来自维基词典例句上标注的「谚语」标签',
+    trusted: true,
+  },
+  'example:idiom': {
+    short: '词典例句',
+    long: '来自维基词典例句上标注的「习语」标签',
+    trusted: true,
+  },
+  'example:saying': {
+    short: '词典例句',
+    long: '来自维基词典例句上标注的「格言」标签',
+    trusted: true,
+  },
+  'example:expression': {
+    short: '词典例句',
+    long: '来自维基词典例句上标注的「表达」标签',
     trusted: true,
   },
 };

@@ -166,14 +166,14 @@ def main():
                         expect={"#sense": -len(drop), "#sense_gloss": None,
                                 "#sense_src": None, "#sense_tag": None,
                                 "#sense_relation": None, "#example": None,
-                                "#example_gloss": None, "#collocation": None,
-                                "#collocation_gloss": None}) as s:
+                                "#example_gloss": None, "#phrase": None,
+                                "#phrase_gloss": None}) as s:
         s.execute("DELETE FROM example_gloss WHERE example_id IN "
                   "(SELECT id FROM example WHERE sense_id IN (%s))" % ids)
-        s.execute("DELETE FROM collocation_gloss WHERE collocation_id IN "
-                  "(SELECT id FROM collocation WHERE sense_id IN (%s))" % ids)
+        s.execute("DELETE FROM phrase_gloss WHERE phrase_id IN "
+                  "(SELECT id FROM phrase WHERE sense_id IN (%s))" % ids)
         s.execute("DELETE FROM example WHERE sense_id IN (%s)" % ids)
-        s.execute("DELETE FROM collocation WHERE sense_id IN (%s)" % ids)
+        s.execute("DELETE FROM phrase WHERE sense_id IN (%s)" % ids)
         s.execute("DELETE FROM sense_relation WHERE sense_id IN (%s)" % ids)
         s.execute("DELETE FROM sense_tag WHERE sense_id IN (%s)" % ids)
         s.execute("DELETE FROM sense_gloss WHERE sense_id IN (%s)" % ids)

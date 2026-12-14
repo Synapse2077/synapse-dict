@@ -45,7 +45,7 @@ ANCHOR = HERE / "dump_anchor.txt"
 #    ⇒ 每张表只能算**一个**阶段的交付物，否则前一个阶段永远交不齐。
 V3_TABLES = ["dict", "sense", "sense_src", "sense_gloss", "sense_tag",
              "sense_relation", "pronunciation",
-             "example", "example_gloss", "collocation", "collocation_gloss",
+             "example", "example_gloss", "phrase", "phrase_gloss",
              "audio", "field_src"]
 LATER_TABLES = {"entry": "1", "inflection": "2",
                 "search_prefix": "9", "search_prefix_meta": "9"}

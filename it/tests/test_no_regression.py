@@ -117,7 +117,12 @@ ACCEPT = {
     "D3:write": 431, "D3:read": 2428,     # 变形提示：投影后重复，inflNotes 去重挡住
     # 读取侧 > 写入侧是这条判据**天生的形状**（全列判重 vs 投影两列判重），不是被绕过。
     "D3:bypass": "ok",
-    "D4:write": 326, "D4:read": 326,      # 搭配重复：colsQuery 按 text 去重挡住
+    # 2026-12-11（P2）：`hidden` 列出现后，写入侧按全表、读取侧按可见行分开量。
+    #   write 562 = 旧 LLM 重复 + 288 组 pseudo-sense/subentry 同文本（历史已接受）。
+    #   read 300 = 只数可见行：其中 288 组仍是 pseudo/subentry 的历史重复；
+    #   P2 引入的 54 条跨 kind 重复（B expression vs C proverb）已由
+    #   `fixes/dedupe_phrase_cross_kind.py` 删掉，不再计入。
+    "D4:write": 562, "D4:read": 300,      # 搭配重复
     # 3,844 = 判据两次收窄后的真值（16,599 → 7,527 → 3,844，见 special() 里的说明）。
     "D5:write": 3844, "D5:read": 3844,    # 词头徽标：posWithSenses 守卫挡住
     "D6:write": 1418, "D6:read": 1418,    # 自反措辞：reflexiveOf 分叉挡住
@@ -172,7 +177,7 @@ def checks():
         # B29（2026-10-30）：跑批模型写出的繁体（`鸊鷉` `風險`）30 行，判据 import 跨门共用的安全版
         ("B9", "scripts/fix_zh_t2s.py", "10-30", "中文里还有可转的繁体（安全判据，B29）",
          ZH_WRITE + " UNION ALL SELECT text FROM example_gloss WHERE lang='zh'"
-         " UNION ALL SELECT text FROM collocation_gloss WHERE lang='zh'",
+         " UNION ALL SELECT text FROM phrase_gloss WHERE lang='zh'",
          ZH_READ, lambda t: zh_t2s(t) != t),
 
         # ── C 组：结构（各自的写入表 / App 读取形状）──────────────────────
@@ -388,9 +393,14 @@ def special(con, trace=False):
         print("      · D4 搭配重复…", flush=True)
     col_dup = con.execute("""
         SELECT COALESCE(SUM(k-1),0) FROM (
-          SELECT COUNT(*) k FROM collocation GROUP BY word_id, text HAVING k>1)""").fetchone()[0]
+          SELECT COUNT(*) k FROM phrase GROUP BY word_id, text HAVING k>1)""").fetchone()[0]
+    # 读取侧只数**可见行**（hidden=1 的 LLM 行不上页面）。
+    col_dup_vis = con.execute("""
+        SELECT COALESCE(SUM(k-1),0) FROM (
+          SELECT COUNT(*) k FROM phrase WHERE COALESCE(hidden,0)=0
+           GROUP BY word_id, text HAVING k>1)""").fetchone()[0]
     out.append(("D4", "dedupe_collocation.py", "08-21", "同一个词的搭配重复出现",
-                col_dup, col_dup))
+                col_dup, col_dup_vis))
 
     # D5 词头徽标属性归属不明却照显示。
     # 🔴 这条是**纯展示层**缺陷：数据本身没错，`la` 作名词（音名「拉」）确实是阳性。
@@ -691,9 +701,9 @@ def mutate(only=()):
          "FROM inflection WHERE label_zh IS NOT NULL AND label_zh<>'' LIMIT 1"),
         # 🔴 `collocation` 有 UNIQUE(word_id, rank)，照抄 rank 会 IntegrityError ⇒ 另给一个。
         ("D4", "D4 复制一条搭配（rank 另给）",
-         "INSERT INTO collocation (word_id,sense_id,text,rank) "
-         "SELECT word_id,sense_id,text,9999 FROM collocation "
-         "WHERE NOT EXISTS(SELECT 1 FROM collocation c2 WHERE c2.word_id=collocation.word_id "
+         "INSERT INTO phrase (word_id,sense_id,text,rank) "
+         "SELECT word_id,sense_id,text,9999 FROM phrase "
+         "WHERE NOT EXISTS(SELECT 1 FROM phrase c2 WHERE c2.word_id=phrase.word_id "
          "AND c2.rank=9999) LIMIT 1"),
         # ⚠️ 变异必须打在**判据真正读的东西**上。第一版改的是 `dict.pos`，
         #    而收窄后的判据看的是「有可见义项的 entry.pos 集合」，压根不读 dict.pos

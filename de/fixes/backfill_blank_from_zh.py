@@ -249,7 +249,7 @@ def punct_dupes(con):
 
 
 REFERRERS = ("entry", "sense", "sense_src", "sense_relation", "inflection",
-             "pronunciation", "collocation", "field_src")
+             "pronunciation", "phrase", "field_src")
 
 
 def dangling(con, ids):

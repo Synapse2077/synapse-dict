@@ -25,7 +25,7 @@
 ═══ 只加索引，一个字节数据都不动 ═══
 完全可逆（`DROP INDEX`）。闸②直接看**执行计划与耗时**，不看"索引建出来没有"
 —— 后者是形式判据，`SCAN ... USING COVERING INDEX` 会照样让它绿
-（同一天在 `build_collocation_search.py` 上刚栽过一次）。
+（同一天在 `build_phrase_search.py` 上刚栽过一次）。
 
 用法（仓库根目录）：
     python3 scripts/fix_collation_gap.py            # 干跑：只量，不建

@@ -12,7 +12,7 @@ import { DatabaseSync } from 'node:sqlite';
 // 词源键：**带来源的不透明键**，理由见 etym.ts（两套编号不是同一个命名空间）。
 import { etymKeyOfEntry } from './etym.js';
 // 词条级关系去重：义项下已经印过的，词条级不再印一遍（见 relations.ts）。
-import { collocationParts, looseForms, type CollocationDetail } from './collocation.js';
+import { phraseParts, looseForms, phraseHeadword, type PhraseDetail } from './phrase.js';
 import { dropDuplicatedAtSenseLevel } from './relations.js';
 import { sourcesForWord, type SourceLink } from './sources.js';
 import { isEmptyEntry } from './blank.js';
@@ -45,10 +45,14 @@ export type SpanishSense = {
   numbers: string[];       // 数属性（uncountable / plural-only …）
 };
 
-export type SpanishCollocation = {
+export type SpanishPhrase = {
   text: string; zh: string | null; src: string | null;
+  /** 2026-12-11 P2：固定表达类型（页面按它分三组）。 */
+  kind: 'collocation' | 'expression' | 'idiom' | 'proverb' | 'saying';
+  /** 挂在哪条义项上（A/B 有；C 与 LLM 行为 null）。 */
+  senseId: number | null;
   /** 本语言的原文定义。**本门恒为 null** —— 只有 it 从 kaikki 子条目搬来的 303 条有。
-   *  字段留着是为了让五门共用的 `CollocationSection` 不必写分支
+   *  字段留着是为了让五门共用的 `PhraseSection` 不必写分支
    *  （`[[multilang-decoupling-essence]]`：按本质设计，不为某一门的数据现状开洞）。 */
   srcText?: string | null;
 };
@@ -249,7 +253,7 @@ export type SpanishEntry = {
   comparative: string | null;  // 不规则比较级（bueno→mejor）
   level: string | null;        // CEFR A1-C2（豆包）
   senses: SpanishSense[];
-  collocations: SpanishCollocation[];
+  collocations: SpanishPhrase[];
   examples: SpanishExample[];
   relations: SpanishRelation[];
   audios: SpanishAudio[];
@@ -528,14 +532,14 @@ export class SpanishDictService {
     // 🔴 一条短语可能挂在多个词条下 ⇒ 这里**不加 LIMIT 1**，由调用方合并。
     this.collocDetailQuery = this.db.prepare(`
       SELECT c.text AS text, d.word AS owner,
-             (SELECT text FROM collocation_gloss
-               WHERE collocation_id = c.id AND lang = 'zh') AS zh,
+             (SELECT text FROM phrase_gloss
+               WHERE phrase_id = c.id AND lang = 'zh') AS zh,
              -- 本语言原文释义：只有 it 那 303 条有，其余四门这一列恒 null。
              -- ⚠️ 照查不误 —— 少查一列的代价是「唯一有人写过释义的那批永远看不到」，
              --    2026-09-12 已经因为服务层没 SELECT 它而漏过一次。
-             (SELECT text FROM collocation_gloss
-               WHERE collocation_id = c.id AND lang = 'es') AS srcText
-      FROM collocation c JOIN dict d ON d.id = c.word_id
+             (SELECT text FROM phrase_gloss
+               WHERE phrase_id = c.id AND lang = 'es') AS srcText
+      FROM phrase c JOIN dict d ON d.id = c.word_id
       WHERE c.text = ? COLLATE NOCASE
         AND COALESCE(c.hidden, 0) = 0
       ORDER BY d.word
@@ -720,11 +724,11 @@ export class SpanishDictService {
     //    与 11 条关系残渣（barril 的度量衡换算表被切成 cuarto (1 + 1008 barriles)）。
     //    加列不改这里 = 白做 —— it 那轮就是这么栽的，而且脚本的 --verify 还报了绿。
     this.collocationQuery = this.db.prepare(`
-      SELECT c.id, c.text, c.src, g.text AS zh
-      FROM collocation c
-      LEFT JOIN collocation_gloss g ON g.collocation_id = c.id AND g.lang = 'zh'
+      SELECT c.id, c.text, c.src, c.kind, c.sense_id AS senseId, g.text AS zh
+      FROM phrase c
+      LEFT JOIN phrase_gloss g ON g.phrase_id = c.id AND g.lang = 'zh'
       WHERE c.word_id = ? AND COALESCE(c.hidden, 0) = 0
-      ORDER BY c.rank
+     ORDER BY CASE c.kind WHEN 'collocation' THEN 2 WHEN 'proverb' THEN 1 ELSE 0 END, c.rank
     `);
 
 
@@ -736,7 +740,7 @@ export class SpanishDictService {
     //
     // 🔴 两列都查：从页面抄下来的是带重音的原文（命中 `text`），
     //    自己敲的多半不带重音（命中 `text_norm` —— 归一口径与 `dict.word_norm`
-    //    逐字一致，由 `scripts/build_collocation_search.py` 的尺子闸守着）。
+    //    逐字一致，由 `scripts/build_phrase_search.py` 的尺子闸守着）。
     // 🔴 两条索引**都必须是 `COLLATE NOCASE`**：SQLite 默认的大小写不敏感 `LIKE`
     //    不认 BINARY 索引。第一版建成 BINARY，执行计划写着
     //    `SCAN collocation USING COVERING INDEX idx_col_norm` —— 索引名在、干的是
@@ -749,9 +753,9 @@ export class SpanishDictService {
     //    ⚠️ 代价是排序从"短的在前"变成字母序；读者抄一整条短语来搜时命中唯一，看不见。
     this.collocSearchByText = this.db.prepare(`
       SELECT c.text AS phrase, c.src AS colSrc, c.word_id AS wordId, d.word AS owner,
-             (SELECT text FROM collocation_gloss
-               WHERE collocation_id = c.id AND lang = 'zh') AS zh
-        FROM collocation c JOIN dict d ON d.id = c.word_id
+             (SELECT text FROM phrase_gloss
+               WHERE phrase_id = c.id AND lang = 'zh') AS zh
+        FROM phrase c JOIN dict d ON d.id = c.word_id
        WHERE c.text LIKE ? COLLATE NOCASE
          AND COALESCE(c.hidden, 0) = 0
        ORDER BY c.text COLLATE NOCASE
@@ -760,9 +764,9 @@ export class SpanishDictService {
 
     this.collocSearchByNorm = this.db.prepare(`
       SELECT c.text AS phrase, c.src AS colSrc, c.word_id AS wordId, d.word AS owner,
-             (SELECT text FROM collocation_gloss
-               WHERE collocation_id = c.id AND lang = 'zh') AS zh
-        FROM collocation c JOIN dict d ON d.id = c.word_id
+             (SELECT text FROM phrase_gloss
+               WHERE phrase_id = c.id AND lang = 'zh') AS zh
+        FROM phrase c JOIN dict d ON d.id = c.word_id
        WHERE c.text_norm LIKE ? COLLATE NOCASE
          AND COALESCE(c.hidden, 0) = 0
        ORDER BY c.text_norm COLLATE NOCASE
@@ -1180,7 +1184,9 @@ export class SpanishDictService {
     ];
     entry.collocations = (this.collocationQuery.all(row.id) as Array<{
       id: number; text: string; zh: string | null; src: string | null;
-    }>).map((r) => ({ text: r.text, zh: r.zh, src: r.src }));
+      kind: SpanishPhrase['kind']; senseId: number | null;
+    }>).map((r) => ({ text: r.text, zh: r.zh, src: r.src,
+                      kind: r.kind, senseId: r.senseId }));
 
     // 西语版自有义项。`definition_es` 有值 = 西语义项已按行号内联在 senses 里，
     // 这里再给一份就是同样内容显示两遍 ⇒ 返回空。两者由构造保证互斥
@@ -1223,18 +1229,18 @@ export class SpanishDictService {
    * 🔴 同一条短语可能挂在**多个词条**下（本门实测有几百条），所以 `owners` 是数组
    *    不是单值 —— 取第一条的老写法会让读者以为这个短语只跟一个词有关。
    */
-  getCollocation(text: string): CollocationDetail | null {
+  getPhrase(text: string): PhraseDetail | null {
     const rows = this.collocDetailQuery.all(text) as Array<{
       text: string; owner: string; zh: string | null; srcText: string | null;
     }>;
     if (rows.length === 0) return null;
     const canonical = rows[0].text;
     // 词头判断：短语本身就是词条时，前端直接跳真词条页（用户 2026-09-14 定）。
-    const head = this.collocWordQuery.get(canonical, canonical) as { word: string } | undefined;
+    // 2026-12-11：只有目标词条有内容才改跳（见 phraseHeadword）。
     return {
       lang: 'es',
       text: canonical,
-      headword: head ? head.word : null,
+      headword: phraseHeadword(this.db as never, canonical),
       // 多条行里挑第一条有值的：同一短语挂在两个词条下时，两行的译文是同一份，
       // 但**不保证两边都填了**（译文是按 collocation.id 落的，不是按 text）。
       zh: rows.map((r) => r.zh).find((x) => x) ?? null,
@@ -1243,7 +1249,7 @@ export class SpanishDictService {
       // 🔴 逐个候选写法去查，**第一个查得到的就用它**（`looseForms`：先原样、
       //    再剥首尾标点）。查得到的一律回填**库里那一版的写法** ——
       //    源头短语里 `Chile.` 带句点，词条是 `Chile`，链接文字得是后者。
-      parts: collocationParts(canonical).map((w) => {
+      parts: phraseParts(canonical).map((w) => {
         for (const cand of looseForms(w)) {
           const hit = this.collocWordQuery.get(cand, cand) as { word: string } | undefined;
           if (hit) return { word: hit.word, clickable: true };

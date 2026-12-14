@@ -419,11 +419,11 @@ es 的 28,960 条**全部**无外部出处；查不到佐证的 24,267 条（83.
 - **生成侧同步**：`pipeline/build_collocation_layer.py` 的 DDL + INSERT 都带上 `src`，
   否则重建一次出处全丢（`[[replay-scripts-undo-fixes]]`）。
 - **展示**：五门原来各抄一份的「搭配 / 固定短语」JSX 合并成共用组件
-  `CollocationSection`，同源时在小标题旁标一次、混源时逐条标
+  `PhraseSection`，同源时在小标题旁标一次、混源时逐条标
   （用户 2026-09-11：「字体样式应该要统一」）。
 - **搜索**：`search()` 在词头填不满时用剩余名额反查搭配，落点是**拥有它的词条**；
   结果行带 `via`，页面上写「机器生成 · 出现在 X 的搭配中」。
-- **闸**：`apps/web/src/contract-check-colloc.tsx`（8 条断言 × 6 种变异，跨五门取样 84 个词）。
+- **闸**：`apps/web/src/contract-check-phrase.tsx`（8 条断言 × 6 种变异，跨五门取样 84 个词）。
 
 🔴 **当天返工一次**：用户报「这些短语好像没有右边详情，只有左侧搜索栏有数据」。
 `App.tsx` 里有 5 处 `selectWord(...)`，我只改了鼠标点击那一处，漏掉自动选中／↑／↓／Enter

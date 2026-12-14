@@ -64,6 +64,17 @@ const text = (h: string) => norm(h.replace(/<[^>]*>/g, ' '));
 const count = (h: string, re: RegExp) => (h.match(re) ?? []).length;
 
 const EX_CHIP = /<span class="ex-chip">([^<]*)<\/span>/g;
+// 2026-12-14：kind → 展示分组改成**一对一**（用户定：五类各自成组）。
+const DE_PHRASE_GROUP: Record<string, string> = {
+  collocation: '搭配', expression: '固定表达', idiom: '习语',
+  proverb: '谚语', saying: '格言',
+};
+/** 页面上 `.phrase-item` 里的短语文本（去掉中文与标签）。 */
+const collocItemTexts = (h: string): string[] =>
+  [...h.matchAll(/<li class="phrase-item">[\s\S]*?<\/li>/g)].map((m) => {
+    const t = /class="phrase-text[^"]*"[^>]*>([\s\S]*?)<\/(?:a|button|span)>/.exec(m[0]);
+    return t ? text(t[1]) : '';
+  });
 const isColloc = (x: Entry) => (x.tags ?? '').split('|').includes('collocation');
 /** 页面上「词形」板块那一段。 */
 const formsSection = (h: string) => /<section class="entry-section entry-forms[\s\S]*?<\/section>/.exec(h)?.[0] ?? '';
@@ -296,7 +307,7 @@ const CHECKS: Check[] = [
       // ⚠️ 判据看的是**搭配区本身**，不是「文本里有没有这个词」——
       //    `zu Hause` / `kommen aus` 这类搭配的字符串本来就会出现在例句里，
       //    按文本查会报一批假红（第一版实测 31 条）。
-      if (/class="colloc-list"/.test(h)) {
+      if (/class="phrase-list"/.test(h)) {
         return `${(e.collocations as Entry[]).length} 条 llm:doubao 搭配，页面出现了搭配区`;
       }
       // B42 的替代层（例句里带 collocation 标签）仍然允许 —— de 目前 0 条。
@@ -422,33 +433,66 @@ const CHECKS: Check[] = [
     },
   },
   {
-    // 习语/谚语单独成区（标准 §7.1）：de 有 9,802 条词条级，不许被并进词汇关系表。
-    name: '🔴 习语/谚语没进「习语与谚语」区（或混进了词汇关系）',
+    // 2026-12-11 P1：多词表达从 `collocation` 表出（B 的 expressions/proverbs + C 的短语词条）。
+    //    旧的「关系边习语」不再画第二遍；这条断言守「接口给了的可见行，页面必须显示」。
+    name: '🔴 可见的多词表达必须渲染（文本 + 中文）',
     hit: (e, h) => {
-      const idiom = e.relations.filter((g: Entry) => DE_IDIOM_RELATION_KINDS.has(g.kind));
-      if (idiom.length === 0) return null;
-      if (!/class="entry-section de-idiom-relations"/.test(h)) return `${idiom.length} 组习语/谚语关系没有渲染`;
-      const wordSec = /<section class="entry-section de-entry-relations[\s\S]*?<\/section>/.exec(h)?.[0] ?? '';
-      const mixed = ['习语', '谚语'].filter((x) => wordSec.includes(x));
-      return mixed.length ? `词汇关系区里混进了：${mixed.join('、')}` : null;
+      const items = (e.collocations ?? []) as Entry[];
+      if (items.length === 0) return null;
+      const shown = collocItemTexts(h);
+      const missText = items.filter((c) => !shown.some((x) => norm(x).includes(norm(c.text))));
+      if (missText.length) {
+        return `${items.length} 条可见表达里 ${missText.length} 条没渲染（如「${missText[0].text.slice(0, 30)}」）`;
+      }
+      const t = text(h);
+      const withZh = items.filter((c) => c.zh);
+      const missZh = withZh.filter((c) => !t.includes(norm(c.zh).slice(0, 20)));
+      return missZh.length ? `${withZh.length} 条带中文的表达里 ${missZh.length} 条中文没渲染` : null;
     },
   },
   {
-    // 🔴 2026-12-11（用户定）：习语/谚语比搭配重要 —— 板块必须排在「搭配」之前
-    //    （de 目前没有搭配区，所以同时要求排在「其他例句」「词汇关系」之前）。
-    name: '🔴 习语与谚语必须排在「搭配」之前（用户 2026-12-11 定）',
+    // B41：LLM 行全下线（hidden=1）——词条页/详情/搜索都不许出现。
+    name: '🔴 LLM 搭配行（hidden=1）漏到了页面',
+    hit: (e, h) => {
+      const hidden = db.prepare("SELECT text FROM phrase WHERE word_id=? AND hidden=1")
+        .all(e.id) as Array<{ text: string }>;
+      if (hidden.length === 0) return null;
+      const visible = new Set(((e.collocations ?? []) as Entry[]).map((c) => norm(c.text)));
+      const shown = collocItemTexts(h).map(norm);
+      // ⚠️ 用**相等**不用包含：`zu Hause` 是隐藏的 LLM 行，但 `noch zu Hause wohnen`
+      //    是可见的 B 行，包含关系会把后者误报成泄漏（第一版 15 条假红）。
+      const leak = hidden.filter((r) => !visible.has(norm(r.text))
+        && shown.includes(norm(r.text)));
+      return leak.length
+        ? `${leak.length} 条 hidden=1 的搭配出现在页面上（如「${leak[0].text.slice(0, 30)}」）` : null;
+    },
+  },
+  {
+    name: '🔴 多词表达的 kind 分组不对（搭配 / 固定表达 / 谚语）',
+    hit: (e, h) => {
+      const items = (e.collocations ?? []) as Entry[];
+      if (items.length === 0) return null;
+      const sec = /<section class="entry-section de-phrases[\s\S]*?<\/section>/.exec(h)?.[0] ?? '';
+      if (!sec) return '有多词表达，页面没有 .de-phrases 板块';
+      const missing = [...new Set(items.map((c) => DE_PHRASE_GROUP[c.kind]))]
+        .filter((g) => g && !sec.includes(`>${g}<`));
+      return missing.length ? `缺少分组标题：${missing.join('、')}` : null;
+    },
+  },
+  {
+    // 🔴 2026-12-11（用户定）：多词表达比搭配重要 —— 板块排在「其他例句 / 词汇关系 / 搭配」之前。
+    name: '🔴 多词表达必须排在「其他例句 / 词汇关系 / 搭配」之前',
     hit: (_e, h) => {
-      // ⚠️ 按**标题**定位，不按 `.de-idiom-relations` 类名 —— 类名会被另一条变异抹掉，
-      //    按类名找会让这条断言在变异下恒绿（第一版就是这样，30 条红里它没红）。
-      const idi = h.indexOf('<h3>习语与谚语</h3>');
-      if (idi < 0) return null;
+      // ⚠️ 按**标题**定位，不按类名 —— 类名会被变异抹掉（上一轮就是这样假绿过）。
+      const idio = h.indexOf('<h3>多词表达</h3>');
+      if (idio < 0) return null;
       const later: Array<[string, number]> = [
         ['搭配', h.indexOf('<h3>搭配</h3>')],
         ['其他例句', h.indexOf('class="entry-section examples-section"')],
         ['词汇关系', h.indexOf('class="entry-section de-entry-relations"')],
       ];
-      const early = later.filter(([, i]) => i >= 0 && i < idi).map(([n]) => n);
-      return early.length ? `${early.join('、')}排在习语/谚语之前` : null;
+      const early = later.filter(([, i]) => i >= 0 && i < idio).map(([n]) => n);
+      return early.length ? `${early.join('、')}排在多词表达之前` : null;
     },
   },
   {
@@ -458,10 +502,11 @@ const CHECKS: Check[] = [
       const inSense = new Set<string>();
       for (const x of e.senses) {
         for (const g of (x.relations ?? [])) {
+          if (DE_IDIOM_RELATION_KINDS.has(g.kind)) continue;
           for (const t of g.targets) inSense.add(`${g.kind}\u0000${t.word}`);
         }
       }
-      const dup = e.relations.flatMap((g: Entry) =>
+      const dup = e.relations.filter((g: Entry) => !DE_IDIOM_RELATION_KINDS.has(g.kind)).flatMap((g: Entry) =>
         g.targets.filter((t: Entry) => inSense.has(`${g.kind}\u0000${t.word}`))
                  .map((t: Entry) => `${g.kind}:${t.word}`));
       // ⚠️ 不要求页面上有 `.de-rel-row`：重复本身就是要报的缺陷，
@@ -476,7 +521,9 @@ const CHECKS: Check[] = [
     //    全页一数必然多（pt 那轮「想 27 得 28」）。
     name: '🔴 关系不许截断：每个目标都要渲染出来',
     hit: (e, h) => {
+      // 习语/谚语已进多词表达表、不再画在关系区 ⇒ 关系截断只算「词」的关系。
       const want = [...e.relations, ...e.senses.flatMap((x: Entry) => x.relations ?? [])]
+        .filter((g: Entry) => !DE_IDIOM_RELATION_KINDS.has(g.kind))
         .reduce((n: number, g: Entry) => n + g.targets.length, 0);
       let got = 0;
       for (const m of h.matchAll(/class="de-rel-targets">/g)) {
@@ -542,8 +589,11 @@ const arms: Array<[string, string]> = [
       WHERE i.kind='derivation' GROUP BY d.id LIMIT ${PER}`],
   ['义项级异体 alt_of', `SELECT d.word FROM dict d JOIN sense_relation r ON r.word_id=d.id
       WHERE r.kind='alt_of' AND r.sense_id IS NOT NULL GROUP BY d.id LIMIT ${PER}`],
-  ['习语/谚语关系', `SELECT d.word FROM dict d JOIN sense_relation r ON r.word_id=d.id
-      WHERE r.kind IN ('expression','proverb') AND r.sense_id IS NULL GROUP BY d.id LIMIT ${PER}`],
+  // 2026-12-11 P1：多词表达的两条来源各取一支 —— 没有它们，新断言永远空过。
+  ['有多词表达（可见）', `SELECT d.word FROM dict d JOIN phrase c ON c.word_id=d.id
+      WHERE c.hidden=0 GROUP BY d.id ORDER BY COUNT(*) DESC LIMIT ${PER}`],
+  ['有 C 链接（短语词条）', `SELECT d.word FROM dict d JOIN phrase c ON c.word_id=d.id
+      WHERE c.src='dict:phrase-entry' GROUP BY d.id LIMIT ${PER}`],
   ['多性别名词', `SELECT word FROM dict WHERE noun_variants IS NOT NULL AND noun_variants<>''
       LIMIT ${PER}`],
   // 无义项的变形页：词形变化列表（`.form-list`）那条断言只在这一支里有活干。
@@ -572,8 +622,8 @@ for (const w of words) {
   // ⭐ 变异要**每条断言都打得到**：只抹一两个类名，新加的断言就是恒真的
   //    （`[[fix-regression-and-gate]]`：一条永远通过的检查等于没检查）。
   if (mutate) {
-    // 顺序变异：把「习语与谚语」整块挪到页尾（用户 2026-12-11 定的顺序被推翻）。
-    const idiomSec = /<section class="entry-section de-idiom-relations">[\s\S]*?<\/section>/.exec(html)?.[0];
+    // 顺序变异：把「多词表达」整块挪到页尾（用户 2026-12-11 定的顺序被推翻）。
+    const idiomSec = /<section class="entry-section de-phrases">[\s\S]*?<\/section>/.exec(html)?.[0];
     if (idiomSec) html = html.replace(idiomSec, '') + idiomSec;
     html = html
       .replace(/class="sense-zh"/g, 'class="x"')
@@ -599,7 +649,7 @@ for (const w of words) {
       .replace(/class="form-list"/g, 'class="x"')
       .replace(/class="sense-altof"/g, 'class="x"')
       .replace(/class="rel-group de-rel-row"/g, 'class="rel-group"')
-      .replace(/class="entry-section de-idiom-relations"/g, 'class="x"')
+      .replace(/class="entry-section de-phrases"/g, 'class="x"')
       .replace(/class="phonetic-value"/g, 'class="x"')
       // 释义统计 / 多词源分支符 / 词头性别组合码：三条都只看具体形状，抹类名打不到。
       .replace(/class="section-count">（共 /g, 'class="section-count">（ ')
@@ -610,7 +660,17 @@ for (const w of words) {
       .replace(/class="phonetic-region"/g, 'class="x"')
       // 🔴 新断言读的是**分组名的内容**，抹类名打不到它 ⇒ 单独造一条变异：
       //    把一个已有中文名的分组还原成英文 kind，正是 C37 那个缺陷的形状。
-      .replace(/class="rel-kind">近义词</g, 'class="rel-kind">synonym<');
+      .replace(/class="rel-kind">近义词</g, 'class="rel-kind">synonym<')
+      // 多词表达：抹掉一条的文本 / 中文；把一条 hidden=1 的 LLM 搭配塞回页面。
+      .replace(/(<li class="phrase-item">[\s\S]*?class="phrase-text[^"]*"[^>]*>)([^<]{2,})/, '$1×')
+      .replace(/<span class="phrase-zh">[^<]*<\/span>/g, '');
+    {
+      const h1 = (db.prepare("SELECT text FROM phrase WHERE word_id=? AND hidden=1 LIMIT 1")
+        .all(e.id) as Array<{ text: string }>)[0];
+      if (h1?.text) {
+        html += `<ul class="phrase-list"><li class="phrase-item"><span class="phrase-text">${h1.text}</span></li></ul>`;
+      }
+    }
     // 变化形式：判据读的是**文字**，抹类名打不到 —— 把列里的值从页面上抹掉。
     const formVals = [...new Set([
       e.plural, e.genitive, e.praeteritum, e.partizip2, e.comparative, e.superlative,
@@ -643,7 +703,7 @@ for (const w of words) {
     }
     // B41：把一条 LLM 搭配塞回页面（＝隐藏被撤销那个回归）。
     const col = (e.collocations ?? [])[0];
-    if (col?.text) html += `<ul class="colloc-list"><li class="colloc-item">${col.text}</li></ul>`;
+    if (col?.text) html += `<ul class="phrase-list"><li class="phrase-item">${col.text}</li></ul>`;
     // 同一条关系在词条级与义项级各印一遍（服务层去重被撤销那个回归）。
     const firstRel = e.senses.find((x: Entry) => (x.relations ?? []).length > 0);
     if (firstRel) e.relations = [...e.relations, ...firstRel.relations];
@@ -697,6 +757,13 @@ for (const c of CHECKS) {
   say(noPr.length === 0, noPr.length
     ? `读音地区码没有中文名（全库）：${noPr.join('、')}`
     : `读音地区全值域 ${prRegions.size} 个码都有中文名`);
+
+  const colKinds = new Set((db.prepare('SELECT DISTINCT kind FROM phrase').all() as Array<{ kind: string }>)
+    .map((r) => r.kind));
+  const noCol = [...colKinds].filter((k) => !DE_PHRASE_GROUP[k]);
+  say(noCol.length === 0, noCol.length
+    ? `多词表达 kind 值域里有键没有展示分组（全库）：${noCol.join('、')}`
+    : `多词表达 kind 全值域 ${colKinds.size} 个键都有展示分组`);
 
   const tags = db.prepare('SELECT kind, value FROM sense_tag GROUP BY kind, value').all() as
     Array<{ kind: string; value: string }>;

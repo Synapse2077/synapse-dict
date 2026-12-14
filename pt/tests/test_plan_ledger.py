@@ -68,11 +68,11 @@ DELIVERABLE = {
     #    ⇒ 阶段 0 真正的交付物是「表建成 + `dict` 的内容列搬进来了」。
     "0": [("sense 出版层", "SELECT COUNT(*) FROM sense"),
           ("sense_gloss 释义", "SELECT COUNT(*) FROM sense_gloss"),
-          ("collocation 搭配", "SELECT COUNT(*) FROM collocation"),
+          ("collocation 搭配", "SELECT COUNT(*) FROM phrase"),
           ("十一张表都建了",
            "SELECT (SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN "
            "('sense_src','sense','sense_gloss','sense_tag','sense_relation','pronunciation',"
-           "'example','example_gloss','collocation','collocation_gloss','audio'))=11")],
+           "'example','example_gloss','phrase','phrase_gloss','audio'))=11")],
     "1": [("entry 词条层", "SELECT COUNT(*) FROM entry"),
           ("sense_src 证据层", "SELECT COUNT(*) FROM sense_src")],
     "1.5": [("葡语原文释义", "SELECT COUNT(*) FROM sense_gloss WHERE lang='pt'"),
@@ -104,7 +104,7 @@ DELIVERABLE = {
     # 🔴 阶段 5 是这道闸在 fr 上的头号案例：例句和搭配都做了，**关系和频次没做**，
     #    而阶段表读不出任何一边。四层各查一次，缺一层就红。
     "5": [("example 例句层", "SELECT COUNT(*) FROM example"),
-          ("collocation 搭配层", "SELECT COUNT(*) FROM collocation"),
+          ("collocation 搭配层", "SELECT COUNT(*) FROM phrase"),
           ("关系层（不含 alt_of —— 那是变形指针不是语义关系）",
            "SELECT COUNT(*) FROM sense_relation WHERE kind<>'alt_of'"),
           ("频次层", "SELECT COUNT(*) FROM pragma_table_info('dict') WHERE name='freq_zipf'")],
@@ -389,9 +389,12 @@ DONE = {
         and t.count('className="ex-pt"') >= 2 and 'className="ex-ref"' in t,
         "PortugueseEntryView 里 pt 例句块的类名"))(
         _view("PortugueseEntryView"))),
+    # 2026-12-11：`.base-pos` 在 de 美化时作为孤儿类删除（pt 的原形行改用
+    # `.form-base-list .rel-item`，间距由容器 gap 负责）。判据改成**当前实现**
+    # 要守的那件事：原形行是原子单元（不参与压缩，不在项内部断行）。
     "C48": _both(_has("apps/web/src/styles.css", ".alt-of-zh", ".ex-pt"),
-                 lambda _c: ((lambda t: ("margin-left" in t.split(".base-pos {")[1][:200],
-                                         ".base-pos 的左边距"))(
+                 lambda _c: ((lambda t: ("flex: 0 0 auto" in t.split(".form-base-list .rel-item {")[1][:200],
+                                         ".form-base-list 原形行原子单元"))(
                      (ROOT / "apps/web/src/styles.css").read_text(encoding="utf-8")))),
 }
 

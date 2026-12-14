@@ -103,7 +103,7 @@ COLLOC_SRC = "llm:doubao"
 
 NEW_TABLES = ("sense_src", "sense", "sense_gloss", "sense_tag", "sense_relation",
               "pronunciation", "example", "example_gloss",
-              "collocation", "collocation_gloss", "audio")
+              "phrase", "phrase_gloss", "audio")
 
 DDL = [
     # ── 义项两层：证据层 / 出版层（`SCHEMA` §2.-1）────────────────────────
@@ -191,7 +191,7 @@ DDL = [
          src        TEXT,
          PRIMARY KEY(example_id, lang)
        )""",
-    """CREATE TABLE collocation (
+    """CREATE TABLE phrase (
          id       INTEGER PRIMARY KEY AUTOINCREMENT,
          word_id  INTEGER NOT NULL,       -- → dict.id
          sense_id INTEGER,                -- → sense.id；本轮全 NULL，挂回义项是编纂工作
@@ -202,14 +202,17 @@ DDL = [
          -- 「返回 col 字段：该词最常用搭配或固定短语 1-3 条」让豆包凭记忆写的。
          -- 展示层据此标注「机器生成」，搜索反查据此降权。见 docs/SCHEMA.md §搭配层出处。
          src      TEXT,
+         -- 2026-12-11 P2：多词表达类型与 B41 下线开关（由 ingest_phrase_table 使用）。
+         kind     TEXT NOT NULL DEFAULT 'collocation',
+         hidden   INTEGER NOT NULL DEFAULT 0,
          UNIQUE(word_id, rank)
        )""",
-    """CREATE TABLE collocation_gloss (
-         collocation_id INTEGER NOT NULL,
+    """CREATE TABLE phrase_gloss (
+         phrase_id INTEGER NOT NULL,
          lang           TEXT NOT NULL,
          text           TEXT NOT NULL,
          src            TEXT,
-         PRIMARY KEY(collocation_id, lang)
+         PRIMARY KEY(phrase_id, lang)
        )""",
     """CREATE TABLE audio (
          id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -238,9 +241,9 @@ IDX = [
     "CREATE INDEX idx_pron_word ON pronunciation(word_id)",
     "CREATE INDEX idx_ex_word ON example(word)",
     "CREATE INDEX idx_ex_sense ON example(sense_id)",
-    "CREATE INDEX idx_col_word ON collocation(word_id)",
-    "CREATE INDEX idx_col_sense ON collocation(sense_id)",
-    "CREATE INDEX idx_colg_lang ON collocation_gloss(lang)",
+    "CREATE INDEX idx_phrase_word ON phrase(word_id)",
+    "CREATE INDEX idx_phrase_sense ON phrase(sense_id)",
+    "CREATE INDEX idx_phrase_gloss_lang ON phrase_gloss(lang)",
     "CREATE INDEX idx_audio_word ON audio(word)",
 ]
 
@@ -255,7 +258,7 @@ EN_SRC = "en-edition"       # `definition` 由 build.py 从 kaikki 英文版切�
 #    而跨门闸 `scripts/test_schema_drift_gate.py` 拿「上面的建表语句 ∪ 这里」与库里的 `sqlite_master` 逐表对账。
 #    ⚠️ 只是登记（声明库里该有什么），本脚本建库时**不**加它们 —— 加列的是右边注释里那个脚本。
 ADD_COLUMNS = [
-    ('collocation', 'text_norm', 'TEXT'),                        # scripts/build_collocation_search.py
+    ('phrase', 'text_norm', 'TEXT'),                        # scripts/build_phrase_search.py
     ('sense', 'entry_id', 'INTEGER'),                            # pt/pipeline/build_entry_layer.py
     ('sense', 'hidden', 'INTEGER NOT NULL DEFAULT 0'),           # pt/pipeline/build_entry_layer.py
     ('sense_relation', 'hidden', 'INTEGER NOT NULL DEFAULT 0'),  # pt/fixes/hide_dup_word_level_relations.py
@@ -402,10 +405,10 @@ def rebuild(con):
             out["translation"][wid] = "\n".join(zh)
 
     colgl = dict(con.execute(
-        "SELECT collocation_id, text FROM collocation_gloss WHERE lang='zh'"))
+        "SELECT phrase_id, text FROM phrase_gloss WHERE lang='zh'"))
     col = {}
     for cid_, wid, rank, text in con.execute(
-            "SELECT id, word_id, rank, text FROM collocation ORDER BY word_id, rank"):
+            "SELECT id, word_id, rank, text FROM phrase ORDER BY word_id, rank"):
         zh = colgl.get(cid_)
         col.setdefault(wid, []).append(text + (" " + zh if zh else ""))
     out["collocation"] = {k: "\n".join(v) for k, v in col.items()}
@@ -459,7 +462,7 @@ def gate2(con, expect):
         ("sense_gloss zh == 期望", q("SELECT count(*) FROM sense_gloss WHERE lang='zh'"),
          expect["gloss_zh"]),
         ("sense_tag == 期望", q("SELECT count(*) FROM sense_tag"), expect["tag"]),
-        ("collocation == 期望", q("SELECT count(*) FROM collocation"), expect["colloc"]),
+        ("collocation == 期望", q("SELECT count(*) FROM phrase"), expect["colloc"]),
         ("孤儿 sense（word_id 不在 dict）",
          q("SELECT count(*) FROM sense s LEFT JOIN dict d ON d.id=s.word_id WHERE d.id IS NULL"), 0),
         ("孤儿 sense_gloss",
@@ -468,9 +471,9 @@ def gate2(con, expect):
         ("孤儿 sense_tag",
          q("SELECT count(*) FROM sense_tag t LEFT JOIN sense s ON s.id=t.sense_id "
            "WHERE s.id IS NULL"), 0),
-        ("孤儿 collocation_gloss",
-         q("SELECT count(*) FROM collocation_gloss g LEFT JOIN collocation c "
-           "ON c.id=g.collocation_id WHERE c.id IS NULL"), 0),
+        ("孤儿 phrase_gloss",
+         q("SELECT count(*) FROM phrase_gloss g LEFT JOIN phrase c "
+           "ON c.id=g.phrase_id WHERE c.id IS NULL"), 0),
         ("没有任何 gloss 的 sense",
          q("SELECT count(*) FROM sense s LEFT JOIN sense_gloss g ON g.sense_id=s.id "
            "WHERE g.sense_id IS NULL"), 0),
@@ -662,7 +665,7 @@ def main():
     print("   %-44s %10s" % ("→ sense_gloss 行", f"{len(glosses):,}"))
     print("   %-44s %10s" % ("→ sense_tag 行", f"{len(tags):,}"))
     print("   %-44s %10s" % ("→ collocation 行", f"{len(cols_):,}"))
-    print("   %-44s %10s" % ("→ collocation_gloss 行", f"{len(colgl):,}"))
+    print("   %-44s %10s" % ("→ phrase_gloss 行", f"{len(colgl):,}"))
     if not a.apply:
         print("\n(未加 --apply，不写库)")
         return 0
@@ -676,8 +679,8 @@ def main():
     expect = {"#sense": len(senses) - now.get("#sense", 0),
               "#sense_gloss": len(glosses) - now.get("#sense_gloss", 0),
               "#sense_tag": len(tags) - now.get("#sense_tag", 0),
-              "#collocation": len(cols_) - now.get("#collocation", 0),
-              "#collocation_gloss": len(colgl) - now.get("#collocation_gloss", 0)}
+              "#phrase": len(cols_) - now.get("#phrase", 0),
+              "#phrase_gloss": len(colgl) - now.get("#phrase_gloss", 0)}
     # 🔴 tag 带 keep：结构大改的备份永不被保留策略淘汰
     with dbtool.session("keep-v3-schema", expect=expect) as s:
         for t in NEW_TABLES:
@@ -690,8 +693,8 @@ def main():
         s.executemany("INSERT INTO sense_gloss (sense_id,lang,kind,seq,text,src) "
                       "VALUES (?,?,?,?,?,?)", glosses)
         s.executemany("INSERT INTO sense_tag (sense_id,kind,value) VALUES (?,?,?)", tags)
-        s.executemany("INSERT INTO collocation (id,word_id,rank,text,src) VALUES (?,?,?,?,?)", cols_)
-        s.executemany("INSERT INTO collocation_gloss (collocation_id,lang,text,src) "
+        s.executemany("INSERT INTO phrase (id,word_id,rank,text,src) VALUES (?,?,?,?,?)", cols_)
+        s.executemany("INSERT INTO phrase_gloss (phrase_id,lang,text,src) "
                       "VALUES (?,?,?,?)", colgl)
 
     con = sqlite3.connect("file:%s?mode=ro" % paths.DB, uri=True)

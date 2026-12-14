@@ -178,21 +178,25 @@ DDL_EXAMPLE_GLOSS = """CREATE TABLE example_gloss (
     PRIMARY KEY(example_id, lang)
 )"""
 
-DDL_COLLOCATION = """CREATE TABLE collocation (
+DDL_PHRASE = """CREATE TABLE phrase (
     id       INTEGER PRIMARY KEY AUTOINCREMENT,
     word_id  INTEGER NOT NULL,
     sense_id INTEGER,
     text     TEXT NOT NULL,
     rank     INTEGER NOT NULL,
+    src      TEXT,
+    text_norm TEXT,
+    kind     TEXT NOT NULL DEFAULT 'collocation',
+    hidden   INTEGER NOT NULL DEFAULT 0,
     UNIQUE(word_id, rank)
 )"""
 
-DDL_COLLOCATION_GLOSS = """CREATE TABLE collocation_gloss (
-    collocation_id INTEGER NOT NULL,
-    lang           TEXT NOT NULL,
-    text           TEXT NOT NULL,
-    src            TEXT,
-    PRIMARY KEY(collocation_id, lang)
+DDL_PHRASE_GLOSS = """CREATE TABLE phrase_gloss (
+    phrase_id INTEGER NOT NULL,
+    lang      TEXT NOT NULL,
+    text      TEXT NOT NULL,
+    src       TEXT,
+    PRIMARY KEY(phrase_id, lang)
 )"""
 
 DDL_AUDIO = """CREATE TABLE audio (
@@ -229,8 +233,8 @@ TABLES = [
     ("pronunciation", DDL_PRONUNCIATION),
     ("example", DDL_EXAMPLE),
     ("example_gloss", DDL_EXAMPLE_GLOSS),
-    ("collocation", DDL_COLLOCATION),
-    ("collocation_gloss", DDL_COLLOCATION_GLOSS),
+    ("phrase", DDL_PHRASE),
+    ("phrase_gloss", DDL_PHRASE_GLOSS),
     ("audio", DDL_AUDIO),
     ("field_src", DDL_FIELD_SRC),
 ]
@@ -261,9 +265,14 @@ INDEXES = [
     "CREATE INDEX idx_pron_region ON pronunciation(region)",
     "CREATE INDEX idx_ex_word ON example(word)",
     "CREATE INDEX idx_ex_sense ON example(sense_id)",
-    "CREATE INDEX idx_col_word ON collocation(word_id)",
-    "CREATE INDEX idx_col_sense ON collocation(sense_id)",
-    "CREATE INDEX idx_colg_lang ON collocation_gloss(lang)",
+    "CREATE INDEX idx_phrase_word ON phrase(word_id)",
+    "CREATE INDEX idx_phrase_sense ON phrase(sense_id)",
+    "CREATE INDEX idx_phrase_gloss_lang ON phrase_gloss(lang)",
+    "CREATE INDEX idx_phrase_text_nocase ON phrase(text COLLATE NOCASE)",
+    "CREATE INDEX idx_phrase_norm_nocase ON phrase(text_norm COLLATE NOCASE)",
+    "CREATE INDEX idx_phrase_text_bin ON phrase(text)",
+    "CREATE INDEX idx_phrase_norm_bin ON phrase(text_norm)",
+    "CREATE INDEX idx_phrase_word_kind ON phrase(word_id, kind)",
     "CREATE INDEX idx_audio_word ON audio(word)",
     "CREATE INDEX idx_fieldsrc_src ON field_src(src)",
 ]

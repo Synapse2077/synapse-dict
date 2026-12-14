@@ -30,7 +30,7 @@
 ═══ 可逆 ═══
 · 义项行不删，置 `hidden=1`
 · 意语证据行 `sense_id` 退回 NULL（可重新裁决）
-· 新增 `collocation` + `collocation_gloss` 行，`src` 记明来路
+· 新增 `collocation` + `phrase_gloss` 行，`src` 记明来路
 
 用法（在 it/ 目录下）：
     python3 fixes/move_pseudo_senses_to_colloc.py
@@ -104,9 +104,9 @@ def gate(con):
     checks = [
         ("🔴 义项层不再有搭配伪义项", len(left), 0),
         ("🔴 搬过去的搭配都带中文",
-         q("SELECT count(*) FROM collocation k WHERE k.id IN "
-           "(SELECT collocation_id FROM collocation_gloss WHERE src=?) "
-           "AND NOT EXISTS(SELECT 1 FROM collocation_gloss g WHERE g.collocation_id=k.id "
+         q("SELECT count(*) FROM phrase k WHERE k.id IN "
+           "(SELECT phrase_id FROM phrase_gloss WHERE src=?) "
+           "AND NOT EXISTS(SELECT 1 FROM phrase_gloss g WHERE g.phrase_id=k.id "
            "AND g.lang='zh')", SRC_TAG), 0),
         ("🔴 被搬走的义项已隐藏、且其意语证据退回未裁决",
          q("SELECT count(*) FROM sense_src x JOIN sense s ON s.id=x.sense_id "
@@ -116,7 +116,7 @@ def gate(con):
            "AND x.sense_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM sense_gloss g "
            "WHERE g.sense_id=x.sense_id AND g.lang='it' AND g.kind='definition')"), 0),
         ("搭配表的 rank 在每个词内不重复",
-         q("SELECT count(*) FROM (SELECT word_id, rank FROM collocation "
+         q("SELECT count(*) FROM (SELECT word_id, rank FROM phrase "
            "GROUP BY 1,2 HAVING count(*)>1)"), 0),
     ]
     ok = True
@@ -147,7 +147,7 @@ def main():
         print("\n(未加 --apply，不写库)")
         return 0
 
-    mx = dict(ro.execute("SELECT word_id, max(rank) FROM collocation GROUP BY word_id"))
+    mx = dict(ro.execute("SELECT word_id, max(rank) FROM phrase GROUP BY word_id"))
     ro.close()
     k_rows, g_rows, hide, unadj = [], [], [], []
     kid = None
@@ -157,17 +157,17 @@ def main():
         hide.append((sid,))
         unadj.append((sid,))
     with dbtool.session("move-pseudo-senses",
-                        expect={"#collocation": len(k_rows),
-                                "#collocation_gloss": sum(1 for r in rows if r[4])}) as s:
+                        expect={"#phrase": len(k_rows),
+                                "#phrase_gloss": sum(1 for r in rows if r[4])}) as s:
         for (wid, phrase, rank), (sid, _wid, _w, _ph, z) in zip(k_rows, rows):
             # 2026-09-12：`collocation.src` 加列后这里也要写 —— 否则重放这个脚本
             # 会插进一批**没有出处**的行，而展示层是按 src 决定标不标「机器生成」的
             # ⇒ 无源的行会被当成有源的展示（`[[replay-scripts-undo-fixes]]`）。
-            cur = s.execute("INSERT INTO collocation (word_id,text,rank,src) VALUES (?,?,?,?)",
+            cur = s.execute("INSERT INTO phrase (word_id,text,rank,src) VALUES (?,?,?,?)",
                             (wid, phrase, rank, "kaikki:pseudo-sense"))
             kid = cur.lastrowid
             if z:
-                s.execute("INSERT INTO collocation_gloss (collocation_id,lang,text,src) "
+                s.execute("INSERT INTO phrase_gloss (phrase_id,lang,text,src) "
                           "VALUES (?,'zh',?,?)", (kid, z, SRC_TAG))
         s.executemany("UPDATE sense SET hidden=1 WHERE id=?", hide)
         s.executemany("UPDATE sense_src SET sense_id=NULL WHERE sense_id=? "

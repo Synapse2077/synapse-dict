@@ -250,7 +250,7 @@ def checks():
         # B29（2026-10-30）：跑批模型写出的繁体（`組織` `經濟`）、中文版白送的（`鸊鷉`）309 行，同一页两种字形。
         #    判据 import 跨门共用的安全版（日文、「讲这个字本身」的、`宫商角徵羽` 不动）。
         ("C5", "scripts/fix_zh_t2s", "10-30", "中文里还有可转的繁体（安全判据，B29）",
-         ZH_ALL + " UNION ALL " + EXZH_ALL + " UNION ALL SELECT text FROM collocation_gloss WHERE lang='zh'",
+         ZH_ALL + " UNION ALL " + EXZH_ALL + " UNION ALL SELECT text FROM phrase_gloss WHERE lang='zh'",
          ZH_PUB + " UNION ALL " + EXZH_VIS, lambda t: _t2s(t) != t),
 
         # ── D 组：撇号归一（全库约定）──────────────────────────────────
@@ -426,7 +426,7 @@ def special(con, trace=False):
     #    报了 2 条假红。判据查的是「代码读没读」，注释不是代码。
     src = re.sub(r"//[^\n]*|/\*.*?\*/", "", raw, flags=re.S)
     miss = [t for t in ("FROM pronunciation", "FROM example", "FROM sense",
-                        "FROM sense_gloss", "FROM inflection", "FROM collocation")
+                        "FROM sense_gloss", "FROM inflection", "FROM phrase")
             if t not in src]
     one("L1", "french.ts", "08-26",
         "🔴 展示层没接 v3 表（缺 %s）" % ("/".join(x.split()[-1] for x in miss) or "无"),

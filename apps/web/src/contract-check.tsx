@@ -145,10 +145,14 @@ const CHECKS: Check[] = [
     name: '🔴 每条例句的原文都必须出现在页面文字里',
     hit: (e, html) => {
       const t = visibleText(html);
-      // 与组件的截断口径一致：义项下最多 3 条，词级最多 8 条（服务端已截）
+      // 与组件的截断口径一致：义项下最多 3 条，词级最多 8 条（服务端已截）。
+      // 2026-12-11（P2）：标了 `collocation` 的例句改走「多词表达」表（可能被拆分），
+      // 不再从例句区渲染 ⇒ 期望里也要排除，否则报 8 条假红。
+      const notColloc = (x: { tags?: string | null }) =>
+        !(x.tags ?? '').split('|').includes('collocation');
       const want = [
-        ...e.senses.flatMap((s) => s.examples.slice(0, 3).map((x) => x.text)),
-        ...e.examples.map((x) => x.text),
+        ...e.senses.flatMap((s) => s.examples.filter(notColloc).slice(0, 3).map((x) => x.text)),
+        ...e.examples.filter(notColloc).map((x) => x.text),
       ];
       const miss = want.filter((x) => !t.includes(x));
       return miss.length ? `${miss.length} 条例句没渲染，例：${miss[0].slice(0, 30)}` : null;
@@ -360,6 +364,12 @@ const CHECKS: Check[] = [
       const dup = t.filter((x, i) => t.indexOf(x) !== i);
       return dup.length ? `重复 ${dup.length} 条，例：${dup[0]}` : null;
     },
+  },
+  {
+    // 2026-12-11（P2）：多词表达不再从例句标签剥离，**直接读 `phrase` 表**。
+    name: '🔴 表里的多词表达必须渲染',
+    hit: (e, h) => (e.collocations.length > 0 && !/class="phrase-item"/.test(h))
+      ? `${e.collocations.length} 条可见多词表达，页面没有搭配块` : null,
   },
   {
     // `la` 的「阳性」是名词「音名拉」的性，冠词/代词是阴性 —— 顶在词头就是错的。

@@ -29,8 +29,8 @@
   `[[dict-framework-doc]]`：**错比缺更伤权威。**
 
 用法（仓库根目录）：
-    python3 scripts/fix_collocation_misplit.py --all
-    python3 scripts/fix_collocation_misplit.py --all --apply
+    python3 scripts/fix_phrase_misplit.py --all
+    python3 scripts/fix_phrase_misplit.py --all --apply
 """
 import argparse
 import importlib
@@ -101,7 +101,7 @@ def resolve(con, lang):
     dels, fixes, adds, misses = [], [], [], []
     for (word, text, src), how in PLAN[lang].items():
         rows = con.execute(
-            "SELECT c.id FROM collocation c JOIN dict d ON d.id=c.word_id "
+            "SELECT c.id FROM phrase c JOIN dict d ON d.id=c.word_id "
             "WHERE d.word=? AND c.text=? AND c.src=?", (word, text, src)).fetchall()
         if len(rows) != 1:
             misses.append((word, text[:32], len(rows)))
@@ -120,17 +120,17 @@ def resolve(con, lang):
 def run(lang, apply_):
     paths, dbtool, norm = load(lang)
     con = sqlite3.connect("file:%s?mode=ro" % paths.DB, uri=True)
-    n_before = con.execute("SELECT COUNT(*) FROM collocation").fetchone()[0]
-    g_before = con.execute("SELECT COUNT(*) FROM collocation_gloss").fetchone()[0]
+    n_before = con.execute("SELECT COUNT(*) FROM phrase").fetchone()[0]
+    g_before = con.execute("SELECT COUNT(*) FROM phrase_gloss").fetchone()[0]
     dels, fixes, adds, misses = resolve(con, lang)
 
     print("\n" + "═" * 62)
     print("══ %s  搭配 %s 条" % (lang, f(n_before)))
     for cid, in dels:
-        t = con.execute("SELECT text FROM collocation WHERE id=?", (cid,)).fetchone()[0]
+        t = con.execute("SELECT text FROM phrase WHERE id=?", (cid,)).fetchone()[0]
         print("   删  %s" % t)
     for new, cid in fixes:
-        t = con.execute("SELECT text FROM collocation WHERE id=?", (cid,)).fetchone()[0]
+        t = con.execute("SELECT text FROM phrase WHERE id=?", (cid,)).fetchone()[0]
         print("   改  %-46s → %s" % (t, new))
     for cid, _l, zh, _s in adds:
         print("   补中文  %s" % zh)
@@ -140,7 +140,7 @@ def run(lang, apply_):
     orphan = 0
     for cid, in dels:
         orphan += con.execute(
-            "SELECT COUNT(*) FROM collocation_gloss WHERE collocation_id=?", (cid,)).fetchone()[0]
+            "SELECT COUNT(*) FROM phrase_gloss WHERE phrase_id=?", (cid,)).fetchone()[0]
     checks = [
         ("🔴 有条目没在库里精确匹配上（或匹配到多条）", len(misses), 0),
         ("要处理的条数", len(dels) + len(fixes), len(PLAN[lang])),
@@ -162,36 +162,36 @@ def run(lang, apply_):
         print("\n(干跑。--apply 才写库)")
         return 0
 
-    expect = {"#collocation": -len(dels)}
+    expect = {"#phrase": -len(dels)}
     if adds:
-        expect["#collocation_gloss"] = len(adds)
+        expect["#phrase_gloss"] = len(adds)
     with dbtool.session("colloc-misplit", expect=expect) as s:
-        s.executemany("DELETE FROM collocation WHERE id=?", dels)
+        s.executemany("DELETE FROM phrase WHERE id=?", dels)
         # 🔴 **`text` 与 `text_norm` 在同一条 UPDATE 里改。**
         #    第一版只改 `text`，然后在结尾打印一句「接下来必须重跑
-        #    build_collocation_search.py」—— 那是**写成文字的约定**，
+        #    build_phrase_search.py」—— 那是**写成文字的约定**，
         #    而 `[[lesson-must-become-mechanism]]` 的账很清楚：
         #    做成机制的全守住了、写成文字的一条没守住。
         #    不同步的话，搜「et patati」会搜不到 —— 而且**一声不吭**。
-        s.executemany("UPDATE collocation SET text=?, text_norm=? WHERE id=?",
+        s.executemany("UPDATE phrase SET text=?, text_norm=? WHERE id=?",
                       [(t, norm(t), cid) for t, cid in fixes])
         if adds:
-            s.executemany("INSERT INTO collocation_gloss (collocation_id,lang,text,src) "
+            s.executemany("INSERT INTO phrase_gloss (phrase_id,lang,text,src) "
                           "VALUES (?,?,?,?)", adds)
 
     con = sqlite3.connect("file:%s?mode=ro" % paths.DB, uri=True)
     q = con.execute
-    left = sum(q("SELECT COUNT(*) FROM collocation c JOIN dict d ON d.id=c.word_id "
+    left = sum(q("SELECT COUNT(*) FROM phrase c JOIN dict d ON d.id=c.word_id "
                  "WHERE d.word=? AND c.text=? AND c.src=?",
                  (w, t, sr)).fetchone()[0] for w, t, sr in PLAN[lang])
     # 🔴 派生值对不对 —— 全表查，不只查改过的那两行：
     #    「改过的行同步了」和「全表都是同步的」是两个问题，后者才是读者的口径
     #    （`[[correct-steps-can-compose-a-hole]]`）。
-    stale = sum(1 for t, n in q("SELECT text, text_norm FROM collocation") if norm(t) != n)
+    stale = sum(1 for t, n in q("SELECT text, text_norm FROM phrase") if norm(t) != n)
     checks = [("原来那 %d 条一条都不剩" % len(PLAN[lang]), left, 0),
-              ("总行数少了正好这么多", n_before - q("SELECT COUNT(*) FROM collocation")
+              ("总行数少了正好这么多", n_before - q("SELECT COUNT(*) FROM phrase")
                .fetchone()[0], len(dels)),
-              ("译文行数多了正好这么多", q("SELECT COUNT(*) FROM collocation_gloss")
+              ("译文行数多了正好这么多", q("SELECT COUNT(*) FROM phrase_gloss")
                .fetchone()[0] - g_before, len(adds)),
               ("🔴 全表 text_norm 与 text 不同步", stale, 0)]
     print("\n═══ 闸②：写库之后 ═══")

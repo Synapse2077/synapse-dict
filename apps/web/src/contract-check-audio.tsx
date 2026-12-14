@@ -84,7 +84,7 @@ type Svc = {
 function render(lang: string, entry: unknown): string {
   return renderToStaticMarkup(
     createElement(VIEW[lang] as never, {
-      entry, speakLocale: 'x-x', onWord: () => {}, speak: () => {}, onColloc: () => {},
+      entry, speakLocale: 'x-x', onWord: () => {}, speak: () => {}, onPhrase: () => {},
     } as never),
   );
 }

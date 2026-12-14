@@ -21,7 +21,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 TS = {"es": "spanish.ts", "fr": "french.ts", "it": "italian.ts"}
-EXPECT = {"es": 20, "fr": 26, "it": 26}      # 2026-10-27 逐条数过（`this.x = this.db.prepare` 的条数）；改了服务层要跟着改
+# 2026-12-11 复核：fr 27（原 26 是 10-27 的数；之后服务层加过一条查询）。
+EXPECT = {"es": 20, "fr": 27, "it": 26}
 ROW_FLOOR = 20000
 # 有意不判红的全表扫：**必须写理由**。
 EXEMPT = {"statsQuery": "`/stats` 接口的全库计数，扫全表就是它的工作本身；词条页与搜索都不走它（vi 同一结论）"}

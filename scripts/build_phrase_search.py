@@ -33,8 +33,8 @@
    `[[criteria-narrower-than-you-think]]`：先做窄的那个。
 
 用法（仓库根目录）：
-    python3 scripts/build_collocation_search.py --all           # 干跑
-    python3 scripts/build_collocation_search.py --all --apply
+    python3 scripts/build_phrase_search.py --all           # 干跑
+    python3 scripts/build_phrase_search.py --all --apply
 """
 import argparse
 import importlib
@@ -50,7 +50,7 @@ SLOW_MS = 5.0
 # 🔴🔴 **两条索引都必须是 `COLLATE NOCASE`。**
 #    SQLite 默认的 `LIKE` 是大小写不敏感的，而**这种 LIKE 只认 NOCASE 索引** ——
 #    建在 BINARY 上的索引它一眼都不看。
-#    第一版只建了 `idx_col_norm ON collocation(text_norm)`（BINARY），结果是
+#    第一版只建了 `idx_col_norm ON phrase(text_norm)`（BINARY），结果是
 #        SCAN collocation USING COVERING INDEX idx_col_norm
 #    —— **索引名在计划里，干的却是全表扫**（es 9.6ms / it 234.7ms / de 13.3ms）。
 #    `dict` 表早就踩过并解决了：它有 `idx_word (word COLLATE NOCASE)` +
@@ -62,10 +62,10 @@ SLOW_MS = 5.0
 #      **服务层真正要跑的那条 SQL**，不是我另写的简化版
 #      （`[[criteria-from-meaning-not-form]]`、`[[correct-steps-can-compose-a-hole]]`）。
 INDEXES = [
-    ("idx_col_text_nocase", "CREATE INDEX idx_col_text_nocase "
-                            "ON collocation(text COLLATE NOCASE)"),
-    ("idx_col_norm_nocase", "CREATE INDEX idx_col_norm_nocase "
-                            "ON collocation(text_norm COLLATE NOCASE)"),
+    ("idx_phrase_text_nocase", "CREATE INDEX idx_phrase_text_nocase "
+                            "ON phrase(text COLLATE NOCASE)"),
+    ("idx_phrase_norm_nocase", "CREATE INDEX idx_phrase_norm_nocase "
+                            "ON phrase(text_norm COLLATE NOCASE)"),
 ]
 # 🔴🔴 **配套的 BINARY 索引 —— 不是可选项。**
 #    只建 NOCASE 的话，`WHERE text = ?`（默认 BINARY 比较）用不上它，
@@ -77,8 +77,8 @@ INDEXES = [
 #      第四次的现场就是"当时确实只有 NOCASE 查询"，后来加的 `WHERE text=?` 没人回头看。
 #      规则是结构性的：**NOCASE 索引一律配一条 BINARY 的。**
 BINARY_TWINS = [
-    ("idx_col_text_bin", "CREATE INDEX idx_col_text_bin ON collocation(text)"),
-    ("idx_col_norm_bin", "CREATE INDEX idx_col_norm_bin ON collocation(text_norm)"),
+    ("idx_phrase_text_bin", "CREATE INDEX idx_phrase_text_bin ON phrase(text)"),
+    ("idx_phrase_norm_bin", "CREATE INDEX idx_phrase_norm_bin ON phrase(text_norm)"),
 ]
 # 服务层真正要跑的那两条（见 packages/dict-core/src/<lang>.ts 的 collocSearchByText/ByNorm）。
 #
@@ -97,17 +97,17 @@ BINARY_TWINS = [
 def service_sql(col, extra=""):
     return """
   SELECT c.text AS phrase, c.src AS colSrc, c.word_id AS wordId, d.word AS owner,
-         (SELECT text FROM collocation_gloss
-           WHERE collocation_id = c.id AND lang = 'zh') AS zh
-    FROM collocation c JOIN dict d ON d.id = c.word_id
+         (SELECT text FROM phrase_gloss
+           WHERE phrase_id = c.id AND lang = 'zh') AS zh
+    FROM phrase c JOIN dict d ON d.id = c.word_id
    WHERE c.{col} LIKE ? COLLATE NOCASE{extra}
    ORDER BY c.{col} COLLATE NOCASE
    LIMIT ?
 """.format(col=col, extra=extra)
 
 
-SERVICE_QUERIES = [("idx_col_text_nocase", service_sql("text")),
-                   ("idx_col_norm_nocase", service_sql("text_norm"))]
+SERVICE_QUERIES = [("idx_phrase_text_nocase", service_sql("text")),
+                   ("idx_phrase_norm_nocase", service_sql("text_norm"))]
 
 f = lambda n: format(n, ",")
 
@@ -149,7 +149,7 @@ def check_same_ruler(con, unaccent, lang):
 
 
 def plan(con, unaccent):
-    rows = [(unaccent(t), cid) for cid, t in con.execute("SELECT id, text FROM collocation")]
+    rows = [(unaccent(t), cid) for cid, t in con.execute("SELECT id, text FROM phrase")]
     empty = sum(1 for n, _ in rows if not n.strip())
     return rows, empty
 
@@ -169,10 +169,10 @@ def timing(con, lang):
     挑到冷门前缀会量出一个漂亮但没意义的数字。
     """
     probes = [p for (p,) in con.execute(
-        "SELECT SUBSTR(text_norm, 1, ?) p FROM collocation GROUP BY p "
+        "SELECT SUBSTR(text_norm, 1, ?) p FROM phrase GROUP BY p "
         "ORDER BY COUNT(*) DESC LIMIT 2", (1,)).fetchall()]
     probes += [p for n in (2, 3) for (p,) in con.execute(
-        "SELECT SUBSTR(text_norm, 1, ?) p FROM collocation GROUP BY p "
+        "SELECT SUBSTR(text_norm, 1, ?) p FROM phrase GROUP BY p "
         "ORDER BY COUNT(*) DESC LIMIT 1", (n,)).fetchall()]
 
     def once(p):
@@ -193,8 +193,8 @@ def timing(con, lang):
 def run(lang, apply_, verify_only=False):
     paths, dbtool, unaccent = load(lang)
     con = sqlite3.connect("file:%s?mode=ro" % paths.DB, uri=True)
-    n_total = con.execute("SELECT COUNT(*) FROM collocation").fetchone()[0]
-    has_col = any(r[1] == "text_norm" for r in con.execute("PRAGMA table_info(collocation)"))
+    n_total = con.execute("SELECT COUNT(*) FROM phrase").fetchone()[0]
+    has_col = any(r[1] == "text_norm" for r in con.execute("PRAGMA table_info(phrase)"))
     print("\n" + "═" * 62)
     print("══ %s  搭配 %s 条  （text_norm 列%s）" % (lang, f(n_total), "已存在" if has_col else "待加"))
 
@@ -215,7 +215,7 @@ def run(lang, apply_, verify_only=False):
         print("   %s %-48s %s / %s" % ("✅" if ok else "🔴", name, f(got), f(want)))
     for w, n, mine in ruler_bad[:5]:
         print("      🔴 %-22s 库里 %-22s 我算的 %s" % (w, n, mine))
-    ex = con.execute("SELECT text FROM collocation LIMIT 3").fetchall()
+    ex = con.execute("SELECT text FROM phrase LIMIT 3").fetchall()
     print("   样例：" + " ／ ".join("%s → %s" % (t, unaccent(t)) for (t,) in ex))
     con.close()
     if bad:
@@ -232,8 +232,8 @@ def run(lang, apply_, verify_only=False):
     if not verify_only:
         with dbtool.session("colloc-search", expect={}) as s:
             if not has_col:
-                s.execute("ALTER TABLE collocation ADD COLUMN text_norm TEXT")
-            s.executemany("UPDATE collocation SET text_norm=? WHERE id=?", rows)
+                s.execute("ALTER TABLE phrase ADD COLUMN text_norm TEXT")
+            s.executemany("UPDATE phrase SET text_norm=? WHERE id=?", rows)
             # 第一版建的 BINARY 索引留着没用还占空间，一并删掉。
             s.execute("DROP INDEX IF EXISTS idx_col_norm")
             for name, ddl in INDEXES + BINARY_TWINS:
@@ -242,8 +242,8 @@ def run(lang, apply_, verify_only=False):
 
     con = sqlite3.connect("file:%s?mode=ro" % paths.DB, uri=True)
     q = con.execute
-    nnull = q("SELECT COUNT(*) FROM collocation WHERE text_norm IS NULL OR text_norm=''").fetchone()[0]
-    now = q("SELECT COUNT(*) FROM collocation").fetchone()[0]
+    nnull = q("SELECT COUNT(*) FROM phrase WHERE text_norm IS NULL OR text_norm=''").fetchone()[0]
+    now = q("SELECT COUNT(*) FROM phrase").fetchone()[0]
     # 🔴 索引到底用上没有 —— 看执行计划，不看快不快；
     #    而且 EXPLAIN 的必须是**服务层真要跑的那条 SQL**。
     #    「快」在 2 万行上永远成立（`[[query-perf-collation-traps]]`：性能要等数据长大才咬人）。
@@ -265,7 +265,7 @@ def run(lang, apply_, verify_only=False):
         sorted_ += any("TEMP B-TREE" in r[3] for r in rows_)
     plan_txt = "\n              ".join(plan_parts)
     have_idx = {r[0] for r in q(
-        "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='collocation'")}
+        "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='phrase'")}
     no_twin = [n for n, _ in BINARY_TWINS if n not in have_idx]
     ms, wq, cold = timing(con, lang)
     checks = [("🔴 还有没算归一形的行", nnull, 0),

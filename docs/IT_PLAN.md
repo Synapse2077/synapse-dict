@@ -1087,11 +1087,11 @@ it 的 23,877 条里 23,198 条无外部出处，**679 条有**
 - **生成侧同步**：`pipeline/build_v2_schema.py` 的 DDL + INSERT 都带上 `src`，
   否则重建一次出处全丢（`[[replay-scripts-undo-fixes]]`）。
 - **展示**：五门原来各抄一份的「搭配 / 固定短语」JSX 合并成共用组件
-  `CollocationSection`，同源时在小标题旁标一次、混源时逐条标
+  `PhraseSection`，同源时在小标题旁标一次、混源时逐条标
   （用户 2026-09-11：「字体样式应该要统一」）。
 - **搜索**：`search()` 在词头填不满时用剩余名额反查搭配，落点是**拥有它的词条**；
   结果行带 `via`，页面上写「机器生成 · 出现在 X 的搭配中」。
-- **闸**：`apps/web/src/contract-check-colloc.tsx`（8 条断言 × 6 种变异，跨五门取样 84 个词）。
+- **闸**：`apps/web/src/contract-check-phrase.tsx`（8 条断言 × 6 种变异，跨五门取样 84 个词）。
 
 🔴 **当天返工一次**：用户报「这些短语好像没有右边详情，只有左侧搜索栏有数据」。
 `App.tsx` 里有 5 处 `selectWord(...)`，我只改了鼠标点击那一处，漏掉自动选中／↑／↓／Enter
@@ -1154,3 +1154,17 @@ it 的 23,877 条里 23,198 条无外部出处，**679 条有**
 **用错键不会报错，只会静默匹配 0 条** —— 下面那条「义项已被搬到别的词头」的护栏
 比的也是 `word`，是照着它才发现的。
 ⇒ **同一段代码里出现两个词形变量时，先问清楚哪个是库里的那个。**
+
+---
+
+## P2：多词表达统一进 `phrase` 表（2026-12-11）
+
+照 de/pt/fr 模板（`docs/PHRASE_AUDIT.md` §10）：
+
+- `pipeline/ingest_phrase_table.py`：A 例句标签 211、B `proverbs` 8,341（全标 expression）、
+  C 短语词条 1,583；LLM 23,176 行全 `hidden=1`；pseudo-sense/subentry 保持可见。
+  总行 33,942，可见 10,703。
+- `fixes/dedupe_phrase_cross_kind.py`：删 54 条跨 kind 同句重复。
+- 服务层三处过滤 `hidden=0`；词条页直接读表（`TABLE_VIEW.it=true`）。
+- 免费补中文 288 行 + flash 翻译 7,422 行；可见有中文 10,322 / 10,703。
+- 账：`docs/BACKLOG.md` G98。

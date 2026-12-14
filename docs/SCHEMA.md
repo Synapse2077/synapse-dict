@@ -90,8 +90,8 @@ dict            1,136,867   词级：身份 / 音标指针 / 语法本质 / 变�
 ├─ pronunciation      待建   读音（多变体、多记法、多地区）
 ├─ example         50,766   例句原文（西语）
 │   └─ example_gloss  ✅建   例句译文（各语言）；`example.sense_id` 已挂 40,113 条
-├─ collocation     28,960   搭配原文（西语）＋ `src` 出处 ＋ `text_norm` 检索归一形
-│   └─ collocation_gloss ✅28,960 搭配译文
+├─ phrase          28,960   多词表达原文（西语）＋ `kind` 类型 ＋ `src` 出处 ＋ `text_norm`
+│   └─ phrase_gloss  ✅28,960 译文（`phrase_id` 外键）
 └─ audio           11,203   真人录音元数据
 ```
 
@@ -528,13 +528,60 @@ pronunciation_entry(
 （"从 `dict.collocation` 那一列迁过来的"），不是出处。一个叫 `src` 的列装着搬运记录，
 下一个读它的人一定会当成出处用。已一并改成真出处。
 
+### 7.0.1 多词表达统一进 `phrase` 表（2026-12-11，P1-de 试点；当日由 `collocation` 改名）
+
+用户定：任何一门语言，只要是**源头明示**的固定搭配/固定表达/习语/谚语，都写进
+`phrase` 表，带 `kind`，展示直接查表、不在渲染时剥离例句。
+
+| 列 | 说明 |
+|---|---|
+| `kind` | `collocation / expression / idiom / proverb / saying`（de/pt/fr 落 3～4 个：collocation/expression/proverb[/idiom]） |
+| `hidden` | 0 = 可见；1 = 不显示（de/pt/fr 的 LLM 行全 1，B41 全下线；B 的碎片先入库也标 1） |
+| `src` | 新增 `kaikki:expressions` / `kaikki:proverbs` / `example:*`（本地版 dump 字段与例句标签）、`dict:phrase-entry`（词头级短语词条连到组成词）、`example:collocation` 等（例句标签，A 信号） |
+
+- de 试点后的规模：**39,302 行** —— LLM 16,783（全 hidden）＋ B 14,281（expressions/proverbs，
+  2,132 条借到了短语词条的中文）＋ C 8,238（短语词条连到实词，全部有中文）。
+- pt 推广后的规模（2026-12-11，P2）：**34,367 行** —— LLM 15,359（全 hidden）＋
+  B 10,056（`expressions`，其中碎片 153 条 hidden）＋ C 8,834（`phr`/`prov` 词条连到实词）
+  ＋ A 118（例句标签；另有 10 行把同键 LLM 行升级成有出处的行）。可见 **18,855 行**。
+  中文来自 C 11,597 行 + A 118 行 + 免费补的 834 行 B + flash 5,359 行；可见 18,855 行中 17,908 有中文（B 剩 947 条模型留空）。
+- C 的连接判据：只连**实词**，功能词（冠词/代词/介词/连词/否定/助动词）不连；
+  中文把短语词条自己的义项合并，**丢掉「X 的异体形式」这类元描述**。
+- fr 推广后的规模（2026-12-11，P2）：**28,144 行** —— LLM 13,826（全 hidden）＋
+  A 例句标签 3,117（按 `splitColloc()` 拆分）＋ B `proverbs` 5,679（碎片 18 hidden）
+  ＋ C 短语词条 5,522。可见 **14,300**，有中文 **13,919**（免费 1,842 + flash 3,182）。
+- it 推广后的规模（2026-12-11，P2）：**33,942 行** —— LLM 23,176（全 hidden）＋
+  A 例句标签 211 ＋ B `proverbs` 8,341（混装，用户定全标 expression）＋ C 短语词条 1,583
+  ＋ 既有 pseudo-sense 376 / subentry 303（可见）。可见 **10,703**，有中文 **10,322**（免费 288 + flash 7,422）。
+- es 推广后的规模（2026-12-11，P2 收官）：**71,347 行** —— LLM 28,914（全 hidden）
+  ＋ A 583 ＋ B `idioms` 31,385（过宽，全标 expression）＋ B `proverbs` 779
+  ＋ C 短语词条 9,196。可见 **41,943**，有中文 **35,815**（免费 1,035 + flash 22,584；6,128 条模型留空）。
+- en（2026-12-11，第六门）：**19,963 行，全部可见** —— A 7,538 ＋ B 0 ＋ C 12,425；
+  19,950 有中文（零翻译成本）。原先两张空表列不全，已删表按新结构重建。
+- 2026-12-14 元描述变体继承后（G102）：各门总行 de 39,395 / pt 34,504 / fr 28,252 /
+  it 34,006 / es 71,351 / en 22,725；可见有中文 de 21,414 / pt 18,045 / fr 14,025 /
+  it 10,385 / es 35,819 / en 22,712。继承来的中文 `phrase_gloss.src='dict:variant-base'`。
+- 词条页的「短语与习语」板块按 kind 分三组：搭配 / 固定表达 / 谚语。
+- B41 在 de/pt 是**全下线**：词条页、详情页 `#c/…`、搜索反查都会过滤 `hidden=1`。
+  ⚠️ 详情页按**文本**查：同一条文本若还有可见行（pt `a fim de` 这种跨 kind 重合），
+  详情页本来就该打开 —— 闸的负控只取「**只**以隐藏行存在」的文本。
+
+⚠️ **表名**：2026-12-11 五门统一把 `collocation` / `collocation_gloss` 改名为
+`phrase` / `phrase_gloss`，外键列 `collocation_id` 改名 `phrase_id`（`scripts/rename_phrase_tables.py`、
+`scripts/rename_phrase_column.py`）。下文 §7.0 与各门历史计划里的 `collocation` 是**当时的名字**。
+⚠️ **六门已全部读表**：de/it/fr/pt/es/en 的词条页都直接查 `phrase`（2026-12-11 P2）。历史说明保留：
+表只喂详情/搜索），它们的视图不读这张表 —— `contract-check-phrase.tsx` 用 `TABLE_VIEW`
+明确区分，别把「表里有行但词条页没画」误报成回归。
+⚠️ `UNIQUE(word_id, rank)` 未改（rank 仍是一词内的全局顺序）；B/C 去重键是
+`(word_id, kind, text_norm)`，由写入脚本保证。
+
 ⚠️ **不写具体模型 id**：跑批用的是环境变量 `DOUBAO_MODEL_BATCH_LITE`，
 当时解析成哪个版本现在查不到了。写 `llm:doubao` 是我知道的，写版本号是我编的。
 
-**同时加了 `collocation.text_norm`**（口径与 `dict.word_norm` 逐字一致，各门用各门自己的
+**同时加了 `phrase.text_norm`**（口径与 `dict.word_norm` 逐字一致，各门用各门自己的
 `pipeline/build.unaccent`）＋ 两条 `COLLATE NOCASE` 索引，让搜索能反查到拥有它的词条。
-落地脚本：`scripts/mark_collocation_src.py` / `scripts/build_collocation_search.py`；
-闸：`apps/web/src/contract-check-colloc.tsx`（5 条断言 × 6 种变异）。
+落地脚本：`scripts/mark_phrase_src.py` / `scripts/build_phrase_search.py`；
+闸：`apps/web/src/contract-check-phrase.tsx`（5 条断言 × 6 种变异）。
 
 **加一门语言 = 往这三张表加行，别的地方一个字节不动。** 这是整套重构的验收标准。
 

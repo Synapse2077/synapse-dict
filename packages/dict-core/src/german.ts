@@ -53,7 +53,7 @@ import { DatabaseSync } from 'node:sqlite';
 // 词源号解析：与 en 共用一份（两门的 `sense` 都没有 `entry_id`）。
 import { etymKeyOfSrcRef } from './etym.js';
 // 词条级关系去重：义项下已经印过的，词条级不再印一遍（见 relations.ts 的实测数字）。
-import { collocationParts, looseForms, type CollocationDetail } from './collocation.js';
+import { phraseParts, looseForms, phraseHeadword, type PhraseDetail } from './phrase.js';
 import { dropDuplicatedAtSenseLevel } from './relations.js';
 import { sourcesForWord, type SourceLink } from './sources.js';
 import { isEmptyEntry } from './blank.js';
@@ -113,10 +113,15 @@ export type GermanForm = { form: string; label: string | null };
 // `src` 是那条搭配的出处（`llm:doubao` / `kaikki:*`），展示层据此标「机器生成」。
 export type GermanSearchVia = { word: string; kind: 'collocation'; src: string | null };
 
-export type GermanCollocation = {
+export type GermanPhrase = {
   text: string; zh: string | null; src: string | null;
+  /** 2026-12-11 P1：多词表达的类型（collocation/expression/idiom/proverb/saying）。
+   *  显示分组：搭配 / 固定表达（expression+idiom） / 谚语（proverb+saying）。 */
+  kind: string;
+  /** 挂到哪条义项（A 例句标签有；B 的 sense_index 能挂上时也有；C 为 null）。 */
+  senseId: number | null;
   /** 本语言的原文定义。**本门恒为 null** —— 只有 it 从 kaikki 子条目搬来的 303 条有。
-   *  字段留着是为了让五门共用的 `CollocationSection` 不必写分支
+   *  字段留着是为了让五门共用的 `PhraseSection` 不必写分支
    *  （`[[multilang-decoupling-essence]]`：按本质设计，不为某一门的数据现状开洞）。 */
   srcText?: string | null;
 };
@@ -192,7 +197,7 @@ export type GermanEntry = {
   readings: GermanReading[];
   senses: GermanSense[];
   examples: GermanExample[];
-  collocations: GermanCollocation[];
+  collocations: GermanPhrase[];
   inflections: GermanInflection[];   // ③ 这个词是谁的变形
   derivations: GermanInflection[];   // ③ 构词，**单独一区**
   forms: GermanForm[];               // 词元页反过来看：它有哪些形式
@@ -251,15 +256,15 @@ export class GermanDictService {
     // 🔴 一条短语可能挂在多个词条下 ⇒ 这里**不加 LIMIT 1**，由调用方合并。
     this.collocDetailQuery = this.db.prepare(`
       SELECT c.text AS text, d.word AS owner,
-             (SELECT text FROM collocation_gloss
-               WHERE collocation_id = c.id AND lang = 'zh') AS zh,
+             (SELECT text FROM phrase_gloss
+               WHERE phrase_id = c.id AND lang = 'zh') AS zh,
              -- 本语言原文释义：只有 it 那 303 条有，其余四门这一列恒 null。
              -- ⚠️ 照查不误 —— 少查一列的代价是「唯一有人写过释义的那批永远看不到」，
              --    2026-09-12 已经因为服务层没 SELECT 它而漏过一次。
-             (SELECT text FROM collocation_gloss
-               WHERE collocation_id = c.id AND lang = 'de') AS srcText
-      FROM collocation c JOIN dict d ON d.id = c.word_id
-      WHERE c.text = ? COLLATE NOCASE
+             (SELECT text FROM phrase_gloss
+               WHERE phrase_id = c.id AND lang = 'de') AS srcText
+      FROM phrase c JOIN dict d ON d.id = c.word_id
+      WHERE c.text = ? COLLATE NOCASE AND c.hidden = 0
       ORDER BY d.word
     `);
 
@@ -401,7 +406,7 @@ export class GermanDictService {
       //
       // 🔴 两列都查：从页面抄下来的是带重音的原文（命中 `text`），
       //    自己敲的多半不带重音（命中 `text_norm` —— 归一口径与 `dict.word_norm`
-      //    逐字一致，由 `scripts/build_collocation_search.py` 的尺子闸守着）。
+      //    逐字一致，由 `scripts/build_phrase_search.py` 的尺子闸守着）。
       // 🔴 两条索引**都必须是 `COLLATE NOCASE`**：SQLite 默认的大小写不敏感 `LIKE`
       //    不认 BINARY 索引。第一版建成 BINARY，执行计划写着
       //    `SCAN collocation USING COVERING INDEX idx_col_norm` —— 索引名在、干的是
@@ -414,28 +419,31 @@ export class GermanDictService {
     //    ⚠️ 代价是排序从"短的在前"变成字母序；读者抄一整条短语来搜时命中唯一，看不见。
       collocSearchByText: this.db.prepare(`
         SELECT c.text AS phrase, c.src AS colSrc, c.word_id AS wordId, d.word AS owner,
-               (SELECT text FROM collocation_gloss
-                 WHERE collocation_id = c.id AND lang = 'zh') AS zh
-          FROM collocation c JOIN dict d ON d.id = c.word_id
-         WHERE c.text LIKE ? COLLATE NOCASE
+               (SELECT text FROM phrase_gloss
+                 WHERE phrase_id = c.id AND lang = 'zh') AS zh
+          FROM phrase c JOIN dict d ON d.id = c.word_id
+         WHERE c.text LIKE ? COLLATE NOCASE AND c.hidden = 0
          ORDER BY c.text COLLATE NOCASE
          LIMIT ?
       `),
 
       collocSearchByNorm: this.db.prepare(`
         SELECT c.text AS phrase, c.src AS colSrc, c.word_id AS wordId, d.word AS owner,
-               (SELECT text FROM collocation_gloss
-                 WHERE collocation_id = c.id AND lang = 'zh') AS zh
-          FROM collocation c JOIN dict d ON d.id = c.word_id
-         WHERE c.text_norm LIKE ? COLLATE NOCASE
+               (SELECT text FROM phrase_gloss
+                 WHERE phrase_id = c.id AND lang = 'zh') AS zh
+          FROM phrase c JOIN dict d ON d.id = c.word_id
+         WHERE c.text_norm LIKE ? COLLATE NOCASE AND c.hidden = 0
          ORDER BY c.text_norm COLLATE NOCASE
          LIMIT ?
       `),
 
+      // 2026-12-11 P1：只给**可见**的多词表达；LLM 行 hidden=1（B41 全下线）。
+      //   kind 决定页面分组；sense_id 给「跳到义项」。
       colloc: this.db.prepare(`
-        SELECT c.text, c.src,
-               (SELECT text FROM collocation_gloss WHERE collocation_id=c.id AND lang='zh') AS zh
-          FROM collocation c WHERE c.word_id = ? ORDER BY c.rank`),
+        SELECT c.text, c.src, c.kind, c.sense_id AS senseId,
+               (SELECT text FROM phrase_gloss WHERE phrase_id=c.id AND lang='zh') AS zh
+          FROM phrase c WHERE c.word_id = ? AND c.hidden = 0
+         ORDER BY CASE c.kind WHEN 'collocation' THEN 2 WHEN 'proverb' THEN 1 ELSE 0 END, c.rank`),
 
       // ① 走 word_id，**不走 entry**（90.7% 的 entry_id 为空）。
       // ③ 变形与构词分开查，不是同一个列表。
@@ -679,7 +687,7 @@ export class GermanDictService {
       examples: (this.q.examples.all(row.word) as Array<{
         sense_id: number | null; text: string; ref: string | null; zh: string | null; tags: string | null;
       }>).map((e) => ({ senseId: e.sense_id, text: e.text, zh: e.zh, ref: e.ref, tags: e.tags })),
-      collocations: this.q.colloc.all(row.id) as GermanCollocation[],
+      collocations: this.q.colloc.all(row.id) as GermanPhrase[],
       inflections: inf(this.q.inflOf.all(row.id)),
       derivations: inf(this.q.derivOf.all(row.id)),
       forms: this.q.forms.all(row.id) as GermanForm[],
@@ -762,18 +770,18 @@ export class GermanDictService {
    * 🔴 同一条短语可能挂在**多个词条**下（本门实测有几百条），所以 `owners` 是数组
    *    不是单值 —— 取第一条的老写法会让读者以为这个短语只跟一个词有关。
    */
-  getCollocation(text: string): CollocationDetail | null {
+  getPhrase(text: string): PhraseDetail | null {
     const rows = this.collocDetailQuery.all(text) as Array<{
       text: string; owner: string; zh: string | null; srcText: string | null;
     }>;
     if (rows.length === 0) return null;
     const canonical = rows[0].text;
     // 词头判断：短语本身就是词条时，前端直接跳真词条页（用户 2026-09-14 定）。
-    const head = this.collocWordQuery.get(canonical, canonical) as { word: string } | undefined;
+    // 2026-12-11：只有目标词条有内容才改跳（见 phraseHeadword）。
     return {
       lang: 'de',
       text: canonical,
-      headword: head ? head.word : null,
+      headword: phraseHeadword(this.db as never, canonical),
       // 多条行里挑第一条有值的：同一短语挂在两个词条下时，两行的译文是同一份，
       // 但**不保证两边都填了**（译文是按 collocation.id 落的，不是按 text）。
       zh: rows.map((r) => r.zh).find((x) => x) ?? null,
@@ -782,7 +790,7 @@ export class GermanDictService {
       // 🔴 逐个候选写法去查，**第一个查得到的就用它**（`looseForms`：先原样、
       //    再剥首尾标点）。查得到的一律回填**库里那一版的写法** ——
       //    源头短语里 `Chile.` 带句点，词条是 `Chile`，链接文字得是后者。
-      parts: collocationParts(canonical).map((w) => {
+      parts: phraseParts(canonical).map((w) => {
         for (const cand of looseForms(w)) {
           const hit = this.collocWordQuery.get(cand, cand) as { word: string } | undefined;
           if (hit) return { word: hit.word, clickable: true };

@@ -16,6 +16,7 @@
 ③ **可续跑**：已在落盘文件里的原串不再请求。
 """
 import asyncio
+import datetime as _dt
 import json
 import re
 from pathlib import Path
@@ -31,6 +32,29 @@ CONC = 8
 RETRY = 5
 
 ROOT = Path(__file__).resolve().parent.parent.parent
+
+# ══ 花钱之前必须让人看见现在是什么价（2026-12-11 从 pt/de 补过来）══════════
+# 🔴 es/it/fr 三份拷件一直没有这段 —— 教训写进了语种账本，别的拷件读不到
+#    （`[[deepseek-pricing-window]]`：做成机制，别做成文字）。fr 这次先补上。
+#    高峰＝北京时间周一至周五 09:00–12:00、14:00–18:00；其余（含周末）半价。
+CST = _dt.timezone(_dt.timedelta(hours=8))
+
+
+def is_peak(now=None):
+    t = (now or _dt.datetime.now(CST)).astimezone(CST)
+    if t.weekday() >= 5:
+        return False
+    m = t.hour * 60 + t.minute
+    return 9 * 60 <= m < 12 * 60 or 14 * 60 <= m < 18 * 60
+
+
+def announce_window():
+    t = _dt.datetime.now(CST)
+    pk = is_peak(t)
+    print("■ 北京时间 %s 星期%s ⇒ %s"
+          % (t.strftime("%F %H:%M"), "一二三四五六日"[t.weekday()],
+             "🔴 **高峰时段，全价**（空闲时段是它的一半）" if pk else "✅ 空闲时段，半价"))
+    return pk
 
 
 def env():
@@ -233,6 +257,7 @@ def translate(items, sys_prompt, out_path, fields=("fr", "ctx"), keep=("fr", "ki
                              % (land, n, len(items)))
     if not todo:
         return {"done": 0, "tok": 0, "miss": 0}
+    announce_window()
     stat = asyncio.run(_run(todo, env()["DEEPSEEK_API_KEY"].strip(),
                             sys_prompt, out_path, list(fields), list(keep),
                             key_field=key_field, answer_field=answer_field))

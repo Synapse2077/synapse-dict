@@ -524,6 +524,12 @@ const CHECKS: Check[] = [
       return bad.length ? `标成可点却查不到：${[...new Set(bad)].slice(0, 3).join('、')}` : null;
     },
   },
+  {
+    // 2026-12-11（P2）：多词表达不再从例句标签剥离，**直接读 `phrase` 表**。
+    name: '🔴 表里的多词表达必须渲染',
+    hit: (e, h) => (e.collocations.length > 0 && !/class="phrase-item"/.test(h))
+      ? `${e.collocations.length} 条可见多词表达，页面没有搭配块` : null,
+  },
 ];
 
 /** 高风险面：阶段 8 新接的四样各自的全集 + 常用词。 */

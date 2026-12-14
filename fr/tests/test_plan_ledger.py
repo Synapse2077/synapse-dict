@@ -68,7 +68,7 @@ DELIVERABLE = {
     # 🔴 阶段 5 是本闸的头号案例：例句和搭配都做了，**关系和频次没做**，
     #    而阶段表当时标着未完成、实际另外几层已完成 —— 表里读不出任何一边。
     "5": [("example 例句层", "SELECT COUNT(*) FROM example"),
-          ("collocation 搭配层", "SELECT COUNT(*) FROM collocation"),
+          ("collocation 搭配层", "SELECT COUNT(*) FROM phrase"),
           ("关系层（不含 alt_of —— 那是变形指针不是语义关系）",
            "SELECT COUNT(*) FROM sense_relation WHERE kind<>'alt_of'"),
           ("频次层", "SELECT COUNT(*) FROM pragma_table_info('dict') WHERE name='freq_zipf'")],

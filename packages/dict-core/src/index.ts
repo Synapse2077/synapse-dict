@@ -21,7 +21,7 @@ export * from './portuguese.js';
 export * from './german.js';
 export * from './etym.js';
 export * from './relations.js';
-export * from './collocation.js';
+export * from './phrase.js';
 export * from './sources.js';
 export * from './blank.js';
 

@@ -54,7 +54,7 @@ from split_case_forms import APOSTROPHES   # noqa: E402
 # 搬家的表与列。`inflection` 两列都要（它既可能是变形也可能是原形）。
 MOVES = [("sense", "word_id"), ("sense_src", "word_id"), ("entry", "word_id"),
          ("inflection", "word_id"), ("inflection", "base_id"),
-         ("collocation", "word_id")]
+         ("phrase", "word_id")]
 # 词级列：只填空不覆盖
 FILL = ["ipa", "pos", "aux", "conj", "transitivity", "pronominal", "gender",
         "plural", "plural_gender", "number_note", "level", "infl", "exchange",

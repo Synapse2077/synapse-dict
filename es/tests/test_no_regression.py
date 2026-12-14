@@ -387,7 +387,7 @@ def run_infl(con):
                 "关系目标里的括号残渣（读取路径）", n))
 
     n = con.execute("""SELECT COALESCE(SUM(k-1),0) FROM (
-        SELECT COUNT(*) k FROM collocation WHERE COALESCE(hidden,0)=0
+        SELECT COUNT(*) k FROM phrase WHERE COALESCE(hidden,0)=0
          GROUP BY word_id, text HAVING k>1)""").fetchone()[0]
     out.append(("D2", "hide_relation_colloc_residue.py", "08-21",
                 "同一个词的搭配重复出现（读取路径）", n))
@@ -427,7 +427,7 @@ def run_infl(con):
     out.append(("D4", "hide_english_relation_notes.py", "08-21",
                 "关系区里混进英语说明文字（读取路径）", n))
     # B29（2026-10-30）：跑批模型写出的繁体（`鸊鷉` `黃海`）34 行，判据 import 跨门共用的安全版
-    n = sum(1 for tb in ("sense_gloss", "example_gloss", "collocation_gloss")
+    n = sum(1 for tb in ("sense_gloss", "example_gloss", "phrase_gloss")
             for (t,) in con.execute("SELECT text FROM %s WHERE lang='zh'" % tb) if t and zh_t2s(t) != t)
     out.append(("D5", "scripts/fix_zh_t2s.py", "10-30", "中文里还有可转的繁体（安全判据，B29）", n))
     return out
@@ -544,9 +544,9 @@ MUTATIONS = [
      "  SELECT id FROM sense_relation WHERE COALESCE(hidden,0)=0"
      "   AND target NOT LIKE '%(%' AND target NOT LIKE '%)%' LIMIT 1)"),
     ("D2 复制一条搭配（rank 另给）",
-     "INSERT INTO collocation (word_id,sense_id,text,rank) "
-     "SELECT word_id,sense_id,text,9999 FROM collocation c "
-     " WHERE NOT EXISTS(SELECT 1 FROM collocation c2 WHERE c2.word_id=c.word_id"
+     "INSERT INTO phrase (word_id,sense_id,text,rank) "
+     "SELECT word_id,sense_id,text,9999 FROM phrase c "
+     " WHERE NOT EXISTS(SELECT 1 FROM phrase c2 WHERE c2.word_id=c.word_id"
      "                  AND c2.rank=9999) LIMIT 1"),
     # D3 判据读的是 `sense.pos` 集合 ⇒ 变异要打在那儿：挑一个义项**全是名词性**
     # 且词头带 gender 的词，把其中一条义项改成介词，性/复数立刻归属不明。

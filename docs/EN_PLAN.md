@@ -234,7 +234,7 @@ pos 前五：noun 810,627 ／ verb 217,909 ／ name 193,471 ／ adj 182,437 ／ 
 | `inflection` 变形 | 阶段 2 | 阶段 2 + **2c 收词后必须重跑** | 两个源：kaikki `forms` + ECDICT `exchange` |
 | `pronunciation` 音标 | 阶段 0 | **阶段 4** | 🔴 **必须带 `region` 列**，见 §2.2 |
 | `example` / `example_gloss` | 阶段 0 | 阶段 5 | 老包 731,518 条 |
-| `collocation` / `collocation_gloss` | 阶段 0 | 阶段 0 | en 有没有这一族**未知**，阶段 -1 量 |
+| `phrase` / `phrase_gloss`（原 `collocation` / `collocation_gloss`） | 阶段 0 | 2026-12-11 P2 | en 原先这两张表留空；A+C 信号入表后填上 |
 | `audio` 录音 | 阶段 0 | 阶段 6 | 只落 URL，不下载 |
 | `search_prefix` / `_meta` | 阶段 9 | 阶段 9 | |
 | **`legacy_dict`** | **阶段 0** | — | 🔴 老 `stardict` 表**整表原样搬进来，一个字节不动** |
@@ -831,7 +831,8 @@ vs flash 2.6%）大概率不如 flash，贴进新库＝把旧模型的错误固�
 🔴 **不用模型生成搭配** —— 生成的搭配是编的、没有语料支撑，
 `FRAMEWORK §一`「错比缺更伤权威」。
 
-⇒ **`collocation` / `collocation_gloss` 两张表留空**，阶段 7 验收时按"有意为空"记账。
+⇒ **两张表当年留空**（阶段 7 按"有意为空"记账）。2026-12-11 P2：把例句标签里的
+7,332 条搭配（A）与 7,679 条短语词条（C）灌进 `phrase`，表不再为空。
 ⚠️ de 那 16,783 条是**它自己老库自带的**，en 的老库从来没有这份数据 ——
 不是我们漏收，是源头就没有。
 
@@ -1866,3 +1867,17 @@ it 缺的只是「没印词源标题」这一半，已补。
 `Haus` 页上「Hausaltar」出现 2 次、`-ette` 页上「-cule」出现 2 次。
 ⚠️ 而「同一条关系两级各印一遍」这条断言**只有 pt 的闸有，pt 恰好是 0 组** ——
 **一条守着零缺陷的断言，和没有断言是一样的。**
+
+
+---
+
+## P2：多词表达统一进 `phrase` 表（2026-12-11）
+
+- 空表重建：`collocation`/`collocation_gloss` → `phrase`/`phrase_gloss`
+  （含 kind/hidden/text_norm + 索引），dbtool TRACK 与测试同步改名。
+- `pipeline/ingest_phrase_table.py`：A 例句标签 7,538、B 0、C 短语词条 12,425；
+  总行 19,963，全部可见，19,950 有中文；**零翻译成本**。
+- 服务层 `english.ts`：`collocations` 字段、`getPhrase()`、搜索 `via` 反查。
+- 展示：词条页直接读表，搭配可点详情；`contract-check-en` 30 条、
+  共享 phrase 闸覆盖六门。
+- 账：`docs/BACKLOG.md` G100。

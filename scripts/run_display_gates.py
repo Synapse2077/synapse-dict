@@ -51,7 +51,7 @@ GATES = {
     "gate:fr-display": "apps/web/src/contract-check-fr.tsx",
     "gate:pt-display": "apps/web/src/contract-check-pt.tsx",
     "gate:it-display": "apps/web/src/contract-check.tsx",   # B34（11-12）：it 那道文件名不带「-」，名册 glob 认不到 ⇒ 从来没进汇总
-    "gate:colloc-display": "apps/web/src/contract-check-colloc.tsx",
+    "gate:phrase-display": "apps/web/src/contract-check-phrase.tsx",
     "gate:audio-labels": "apps/web/src/contract-check-audio.tsx",
     "gate:etym-display": "apps/web/src/contract-check-etym.tsx",
     "gate:layout": "apps/web/src/contract-check-layout.tsx",
@@ -271,8 +271,8 @@ def main():
         print("  %s %-24s → %s" % ("✅" if hit else "🔴 没逮到", name, got))
     # 名册：假装多了一个没进名单的闸文件
     GATES_BAK = dict(GATES)
-    GATES.pop("gate:colloc-display")
-    hit = any("contract-check-colloc" in b for b in roster())
+    GATES.pop("gate:phrase-display")
+    hit = any("contract-check-phrase" in b for b in roster())
     GATES.clear(); GATES.update(GATES_BAK)
     dead += not hit
     print("  %s %-24s" % ("✅" if hit else "🔴 没逮到", "有文件而不在名单里"))

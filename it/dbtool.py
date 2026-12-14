@@ -69,7 +69,7 @@ TRACK_TABLES = [
                 'etymology','entry', 'sense', 'sense_src', 'sense_gloss', 'sense_tag', 'sense_relation',
                 'inflection',
                 'pronunciation', 'example', 'example_gloss',
-                'collocation', 'collocation_gloss', 'audio',
+                'phrase', 'phrase_gloss', 'audio',
                 # 🔴 B7（2026-10-31）：八门里**只有 it 真有** `pronunciation_entry`（282,060 行），
                 #    而它恰恰不在 it 的清单里 —— 另四门列着却没有这张表。T3 逮到的。
                 #    `build_pron_entry_link.py` 一直声明着 `#pronunciation_entry`，只是闸没在数。

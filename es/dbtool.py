@@ -58,7 +58,7 @@ TRACK_TABLES = ['entry', 'sense', 'sense_src', 'sense_gloss', 'sense_tag', 'sens
                 'sense_add', 'sense_es', 'sense_owner',
                 'inflection', 'etymology',
                 'pronunciation', 'example', 'example_gloss',
-                'collocation', 'collocation_gloss', 'audio',
+                'phrase', 'phrase_gloss', 'audio',
                 'search_prefix', 'search_prefix_meta']
 
 

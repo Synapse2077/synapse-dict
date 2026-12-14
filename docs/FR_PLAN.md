@@ -4161,11 +4161,11 @@ fr 的 13,984 条**全部**无外部出处；查不到佐证的 6,731 条（48.1
 - **生成侧同步**：`pipeline/build_v3_schema.py` 的 DDL + INSERT 都带上 `src`，
   否则重建一次出处全丢（`[[replay-scripts-undo-fixes]]`）。
 - **展示**：五门原来各抄一份的「搭配 / 固定短语」JSX 合并成共用组件
-  `CollocationSection`，同源时在小标题旁标一次、混源时逐条标
+  `PhraseSection`，同源时在小标题旁标一次、混源时逐条标
   （用户 2026-09-11：「字体样式应该要统一」）。
 - **搜索**：`search()` 在词头填不满时用剩余名额反查搭配，落点是**拥有它的词条**；
   结果行带 `via`，页面上写「机器生成 · 出现在 X 的搭配中」。
-- **闸**：`apps/web/src/contract-check-colloc.tsx`（8 条断言 × 6 种变异，跨五门取样 84 个词）。
+- **闸**：`apps/web/src/contract-check-phrase.tsx`（8 条断言 × 6 种变异，跨五门取样 84 个词）。
 
 🔴 **当天返工一次**：用户报「这些短语好像没有右边详情，只有左侧搜索栏有数据」。
 `App.tsx` 里有 5 处 `selectWord(...)`，我只改了鼠标点击那一处，漏掉自动选中／↑／↓／Enter
@@ -4197,3 +4197,17 @@ fr 的 13,984 条**全部**无外部出处；查不到佐证的 6,731 条（48.1
 ⚠️ `SRC_LABELS` 留着，因为闸还在用它：① 库里每个 `src` 取值都必须有名字（数据闸）；
   ② 它是反向断言的词表。删了这两条就没有依据了。
 
+
+---
+
+## P2：多词表达统一进 `phrase` 表（2026-12-11）
+
+照 de/pt 模板把 fr 的固定表达统一进 `phrase`（`docs/PHRASE_AUDIT.md` §9）：
+
+- `pipeline/ingest_phrase_table.py`：A 例句标签 3,117（按 `splitColloc()` 拆分入表）、
+  B `proverbs` 5,679、C 短语词条 5,522；LLM 13,981 行全 `hidden=1`。
+  总行 28,144，可见 14,300。
+- 服务层 `packages/dict-core/src/french.ts` 三处过滤 `hidden=0`；
+  词条页直接读表（`TABLE_VIEW.fr=true`），B42 的临时剥离收掉。
+- 免费补中文 1,842 行；可见有中文 10,737。B 剩 3,549、A 剩 14 条，翻译待报价。
+- 账：`docs/BACKLOG.md` G96。

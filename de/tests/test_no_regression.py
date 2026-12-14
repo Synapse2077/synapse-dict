@@ -108,8 +108,8 @@ GERMAN_TS = ROOT / "packages" / "dict-core" / "src" / "german.ts"
 #    加表要**同时**改三处：这里、`build_v3_schema.NEW_TABLES`/`DDL`、以及 L1 的基线与理由。
 #    漏掉任何一处，闸要么漏看这张表，要么因为它红而没人说得清为什么。
 TABLES = ("sense_src", "sense", "sense_gloss", "sense_tag", "sense_relation", "entry",
-          "pronunciation", "example", "example_gloss", "collocation",
-          "collocation_gloss", "audio", "inflection", "field_src")
+          "pronunciation", "example", "example_gloss", "phrase",
+          "phrase_gloss", "audio", "inflection", "field_src")
 
 # 变化类：连写 bug（C15）的判据 —— 一个标签里出现多个变化类就是那个 bug。
 # **按含义写**：不是"标签太长"，是"三种互斥的变化类被拼进了同一个词"。
@@ -134,6 +134,19 @@ ACCEPT = {
         "2026-10-29 B25 改回 6 条之后剩的 48 条，**都证明不了是转换造成的**：`unknown` 源 34 条（`𬭛`/`𬬻`/`𫟼` "
         "这类化学元素名，规范简体字本来就在扩展平面）＋ 模型自己写的 14 条（答案文件里原样就是 `𫛭`，"
         "`de/examples/example_zh.jsonl` 查过）。多了 ⇒ 有人又整段 t2s 了，或模型又写了生僻字形，逐条看"),
+    "A2c B 信号未翻中文（试点，基线锁数字）": (
+        721,
+        "2026-12-11 P1-de 两轮翻译后剩 709 条 B 行没有中文，**全部是模型主动留空**"
+        "（第一轮 973 留空 + 489 hidden 碎片；第二轮按用户「藏归藏，翻译归翻译」"
+        "把两者一起重试，补了 754 条）。免费来源另补 1,271 条。"
+        "两轮 flash 合计 618,441 tokens，约 1.16 元（空闲档）。"
+        "剩下的都是残缺/方言/过短表达，模型判定给不给得出 —— **缺不是错**。"
+        "🔴 2026-12-14：709 → **721**。`scripts/clean_visible_meta_gloss.py` 删掉了 12 条"
+        "误挂在 B 行上的元描述（`wo gehobelt wird 的异体形式` 这类）——它们不是译文，"
+        "留着等于把「变体关系」当释义印给读者。删掉后这 12 行从「有中文」变成「无中文」，"
+        "是**拿「错」换「缺」**，基线跟着走；不是回归。"
+        "B 行之外没有中文的搭配仍由 A2b 守 0。"),
+
     "A3 义项没有中文": (
         416,   # 🔴 2026-09-05 从 436 收紧到 416：收尾单 C38 删掉 27 条「释义是解析残渣」
                #    的义项，其中 20 条本来就没有中文。**是闸自己报「⬇ 该收紧」我才来改的**，
@@ -320,28 +333,40 @@ def build(con, trace=None, only=None):
     #    旧 A2 查 `dict.collocation`（一行「德语 中文」）能不能被 `roundtrip` 原样拼回。
     #    那是**迁移锚点列**，阶段 0 计划里写着「阶段 8 之后降列」，2026-09-05 已降。
     #    降之前用**真的切分器** `split_colloc` 逐行验过：16,783 行**一条不差**
-    #    地对应到 v3 的 (`collocation.text`, `collocation_gloss.text`) 三元组
+    #    地对应到 v3 的 (`collocation.text`, `phrase_gloss.text`) 三元组
     #    ⇒ 内容没丢，只是问题的形状变了。
     #    ⚠️ 旧问题（一个串里德中混着、切不开）在 v3 结构下**不可能再发生** ——
     #      德语和中文本来就在两张表。新口径问的是「**切的时候有没有切干净**」。
     #    ⇒ **退役一条断言，必须用同一件事的 v3 形状替换，不许直接删。**
     #      判据 import `build_v3_schema.CJK`，不在闸里另写一个汉字正则。
-    add("A", "A2 搭配的德中没切干净（v3 口径）",
-        sum(1 for (t,) in con.execute("SELECT text FROM collocation") if CJK.search(t or ""))
-        + (con.execute("SELECT COUNT(*) FROM collocation c WHERE NOT EXISTS("
-                       "SELECT 1 FROM collocation_gloss g WHERE g.collocation_id=c.id "
-                       "AND g.lang='zh')").fetchone()[0]
-           if _has(con, "collocation_gloss")
-           # 🔴 表整个没了 ⇒ **所有搭配都没有中文**，这就是 A2 该报的数。
-           #    变异 M10 (`DROP TABLE collocation_gloss`) 逮到过：第一版直接查这张表，
-           #    表一没就**整个闸崩掉**。A1 会报「少了一张表」，但那不该让 A2 连跑都跑不起来 ——
-           #    **会崩的闸比会误报的闸更糟：它一条结论都给不出。**
-           #    ⚠️ 这个洞是我 2026-09-05 换 A2 取数对象时引入的（旧版查 `dict.collocation`，
-           #      碰不到这张表）。**换取数对象时不只要问「断言对不对」，还要问
-           #      「它依赖的东西不在时会怎样」。**
-           else con.execute("SELECT COUNT(*) FROM collocation").fetchone()[0])
-        + (sum(1 for (t,) in con.execute("SELECT text FROM collocation_gloss WHERE lang='zh'")
-               if not CJK.search(t or "")) if _has(con, "collocation_gloss") else 0))
+    # A2（v3 口径）2026-12-11 拆成四条。原来一条断言里混了三件事，
+    #    而 P1-de 把 B 信号（kaikki expressions/proverbs）入表、**试点先不翻中文**
+    #    ⇒「没有中文」现在有两种含义：故意没翻 vs 该翻没翻。混在一条里，
+    #    加 ACCEPT 会把「德语原文混进中文」「中文里没有汉字」两条真红一起盖住。
+    add("A", "A2a 搭配的德语原文里混进了中文",
+        sum(1 for (t,) in con.execute("SELECT text FROM phrase") if CJK.search(t or "")))
+    if _has(con, "phrase_gloss"):
+        add("A", "A2b 该有中文的搭配没有中文（B 试点除外）",
+            con.execute("SELECT COUNT(*) FROM phrase c WHERE c.src NOT IN "
+                        "('kaikki:expressions','kaikki:proverbs') AND NOT EXISTS("
+                        "SELECT 1 FROM phrase_gloss g WHERE g.phrase_id=c.id "
+                        "AND g.lang='zh')").fetchone()[0])
+        add("A", "A2c B 信号未翻中文（试点，基线锁数字）",
+            con.execute("SELECT COUNT(*) FROM phrase c WHERE c.src IN "
+                        "('kaikki:expressions','kaikki:proverbs') AND NOT EXISTS("
+                        "SELECT 1 FROM phrase_gloss g WHERE g.phrase_id=c.id "
+                        "AND g.lang='zh')").fetchone()[0])
+        add("A", "A2d 搭配中文里没有汉字",
+            sum(1 for (t,) in con.execute("SELECT text FROM phrase_gloss WHERE lang='zh'")
+                if not CJK.search(t or "")))
+    else:
+        # 表整个没了 ⇒ **所有搭配都没有中文**，这就是 A2b 该报的数。
+        # 变异 M10 (`DROP TABLE phrase_gloss`) 逮到过：第一版直接查这张表，
+        # 表一没就**整个闸崩掉**。A1 会报「少了一张表」，但那不该让 A2 连跑都跑不起来。
+        add("A", "A2b 该有中文的搭配没有中文（B 试点除外）",
+            con.execute("SELECT COUNT(*) FROM phrase").fetchone()[0])
+        add("A", "A2c B 信号未翻中文（试点，基线锁数字）", 0)
+        add("A", "A2d 搭配中文里没有汉字", 0)
     add("A", "A3 义项没有中文", q1(Q_SENSE_NO_ZH))
     # B25（2026-10-29）：繁简。判据 import `fix_traditional_to_simplified`（安全版 t2s），不在这儿重写。
     #    09-18 两次**整段** opencc 把 6 条转成扩展平面豆腐块（`宽翅鵟→宽翅𫛭`），已从原文改回；
@@ -763,9 +788,13 @@ def mutate():
         #    第一版打 `collocation.text` 而断言查 `dict.collocation` ⇒ 空转；
         #    2026-09-05 `dict.collocation` 降列、断言换成 v3 口径 ⇒ **对象又变回来了**。
         #    ⇒ 每次改断言的取数对象，都要回来核这条变异还打不打得中。
-        check("M1", "UPDATE collocation SET text=text||'中' "
-                    "WHERE rowid IN (SELECT rowid FROM collocation LIMIT 40)",
-              "A2 搭配的德中没切干净（v3 口径）")
+        check("M1", "UPDATE phrase SET text=text||'中' "
+                    "WHERE rowid IN (SELECT rowid FROM phrase LIMIT 40)",
+              "A2a 搭配的德语原文里混进了中文")
+        check("M-A2b", "DELETE FROM phrase_gloss WHERE rowid=(SELECT MIN(g.rowid) "
+                       "FROM phrase_gloss g JOIN phrase c ON c.id=g.phrase_id "
+                       "WHERE c.src='llm:doubao')",
+              "A2b 该有中文的搭配没有中文（B 试点除外）")
         check("M2", "DELETE FROM sense_gloss WHERE lang='zh' AND rowid IN "
                     "(SELECT rowid FROM sense_gloss WHERE lang='zh' LIMIT 500)",
               "A3 义项没有中文")
@@ -803,7 +832,7 @@ def mutate():
                     "(SELECT rowid FROM sense_relation LIMIT 15)", "F3 关系 kind 值域外")
         check("M9", "UPDATE audio SET region='de-XX', region_src=NULL WHERE rowid IN "
                     "(SELECT rowid FROM audio LIMIT 8)", "H3 有地区却说不出是怎么判的")
-        check("M10", "DROP TABLE collocation_gloss", "A1 v3 的十四张表少了任何一张")
+        check("M10", "DROP TABLE phrase_gloss", "A1 v3 的十四张表少了任何一张")
         # 🔴 2026-09-05：D2 的判据换了形状（`truncated` 第四版加了连字符，收尾单 C42），
         #    而**它一直没有变异**。判据改了、没人打它一下，就不知道它还咬不咬得住
         #    —— 这正是 M4 逮到「恒假的 GLOB 模式」那次的教训。

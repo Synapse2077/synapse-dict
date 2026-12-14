@@ -69,6 +69,7 @@ import { sourcesForWord, type SourceLink } from './sources.js';
 import { isEmptyEntry } from './blank.js';
 // 词条级关系去重：义项下已经印过的，词条级不再印一遍（见 relations.ts 的实测数字）。
 import { dropDuplicatedAtSenseLevel } from './relations.js';
+import { phraseParts, looseForms, phraseHeadword, type PhraseDetail } from './phrase.js';
 
 export type EnglishSearchItem = {
   id: number;
@@ -77,6 +78,8 @@ export type EnglishSearchItem = {
   brief: string | null;
   /** 该词形有没有 v3 义项；false = 只有 ECDICT 释义（六成的词是这种） */
   v3: boolean;
+  /** 命中来自多词表达时，指向拥有它的词条（展示层据此显示来源与跳转）。 */
+  via?: { word: string; kind: 'collocation'; src: string | null } | null;
 };
 
 export type EnglishRelationTarget = { word: string; clickable: boolean };
@@ -162,6 +165,14 @@ export type EnglishRulers = {
   freqZipf: number | null;
 };
 
+export type EnglishPhrase = {
+  text: string; zh: string | null; src: string | null;
+  /** 2026-12-11 P2：固定表达类型（页面按它分三组）。 */
+  kind: 'collocation' | 'expression' | 'idiom' | 'proverb' | 'saying';
+  /** 挂在哪条义项上（A 有；C 为 null）。 */
+  senseId: number | null;
+};
+
 export type EnglishEntry = {
   /**
    * 我们**抽过哪些维基版**的词源正文（2026-09-14）。
@@ -191,6 +202,8 @@ export type EnglishEntry = {
    *  全库 131 条 / 82 词。原来算例句用的是 `JOIN sense`（内连接），这批**一条都没取过** ——
    *  契约闸 E1 改成「从库里查期望值」之后当场逮到。 */
   looseExamples: EnglishExample[];
+  /** 2026-12-11 P2：多词表达（`phrase` 表，hidden=0）。 */
+  collocations: EnglishPhrase[];
   /** 这个词有哪些变形（查 `inflection.base`）*/
   forms: EnglishForm[];
   /** 这个词是谁的变形（查 `inflection.word_id`）；`saw` 两者都非空是**合法**的 */
@@ -322,6 +335,31 @@ export class EnglishDictService {
            FROM sense_relation r JOIN sense s ON s.id = r.sense_id
           WHERE s.word_id = ? AND r.kind = 'alt_of' AND r.hidden = 0`),
       // 2026-12-01：词条级例句（`sense_id IS NULL`）—— 内连接取不到，单独查。
+      collocDetail: this.db.prepare(
+        `SELECT c.text AS text, d.word AS owner,
+                (SELECT text FROM phrase_gloss WHERE phrase_id=c.id AND lang='zh') AS zh
+           FROM phrase c JOIN dict d ON d.id = c.word_id
+          WHERE c.text = ? COLLATE NOCASE AND COALESCE(c.hidden,0)=0
+          ORDER BY d.word`),
+      collocWord: this.db.prepare(
+        `SELECT word FROM dict WHERE word = ? OR word_norm = ? LIMIT 1`),
+      collocSearchByText: this.db.prepare(
+        `SELECT c.text AS phrase, c.src AS colSrc, c.word_id AS wordId, d.word AS owner,
+                (SELECT text FROM phrase_gloss WHERE phrase_id=c.id AND lang='zh') AS zh
+           FROM phrase c JOIN dict d ON d.id = c.word_id
+          WHERE c.text LIKE ? COLLATE NOCASE AND COALESCE(c.hidden,0)=0
+          ORDER BY c.text COLLATE NOCASE LIMIT ?`),
+      collocSearchByNorm: this.db.prepare(
+        `SELECT c.text AS phrase, c.src AS colSrc, c.word_id AS wordId, d.word AS owner,
+                (SELECT text FROM phrase_gloss WHERE phrase_id=c.id AND lang='zh') AS zh
+           FROM phrase c JOIN dict d ON d.id = c.word_id
+          WHERE c.text_norm LIKE ? COLLATE NOCASE AND COALESCE(c.hidden,0)=0
+          ORDER BY c.text_norm COLLATE NOCASE LIMIT ?`),
+      collocations: this.db.prepare(
+        `SELECT c.text, c.src, c.kind, c.sense_id AS senseId,
+                (SELECT text FROM phrase_gloss WHERE phrase_id = c.id AND lang = 'zh') AS zh
+           FROM phrase c WHERE c.word_id = ? AND COALESCE(c.hidden, 0) = 0
+          ORDER BY CASE c.kind WHEN 'collocation' THEN 2 WHEN 'proverb' THEN 1 ELSE 0 END, c.rank`),
       looseExamples: this.db.prepare(
         `SELECT e.sense_id AS senseId, e.text, e.ref, e.src_translation AS modern, e.tags,
                 (SELECT text FROM example_gloss WHERE example_id = e.id AND lang='zh') AS zh
@@ -419,13 +457,57 @@ export class EnglishDictService {
       const esc = kw.replace(/[\\%_]/g, (m) => `\\${m}`);
       rows = this.q.prefix.all(`${esc}%`, kw, limit) as Row[];
     }
-    return rows.map((r) => ({
+    const items: EnglishSearchItem[] = rows.map((r) => ({
       id: r.id,
       word: r.word,
       pos: r.pos,
       v3: !!r.v3,
       brief: this.briefOf(r.id),
     }));
+    // 词头没填满时，用剩下的名额反查多词表达（与五门同一口径：词头永远优先）。
+    if (items.length < limit) {
+      const like = `${kw}%`;
+      const seen = new Set(items.map((x) => x.word.toLowerCase()));
+      type ColHit = { phrase: string; colSrc: string | null; wordId: number;
+        owner: string; zh: string | null };
+      const hits = [
+        ...(this.q.collocSearchByText.all(like, limit) as ColHit[]),
+        ...(this.q.collocSearchByNorm.all(like, limit) as ColHit[]),
+      ];
+      for (const c of hits) {
+        if (items.length >= limit) break;
+        const k = c.phrase.toLowerCase();
+        if (seen.has(k)) continue;
+        seen.add(k);
+        items.push({ id: c.wordId, word: c.phrase, pos: null, brief: c.zh,
+          v3: false, via: { word: c.owner, kind: 'collocation', src: c.colSrc } });
+      }
+    }
+    return items;
+  }
+
+  /** 多词表达详情页（2026-12-11 P2）。`hidden=1` 的行不返回（B41）。 */
+  getPhrase(text: string): PhraseDetail | null {
+    const rows = this.q.collocDetail.all(text) as Array<{
+      text: string; owner: string; zh: string | null }>;
+    if (rows.length === 0) return null;
+    const canonical = rows[0].text;
+    // 2026-12-11：只有目标词条有内容才改跳（见 phraseHeadword）。
+    return {
+      lang: 'en',
+      text: canonical,
+      headword: phraseHeadword(this.db as never, canonical),
+      zh: rows.map((r) => r.zh).find((x) => x) ?? null,
+      srcText: null,
+      owners: [...new Set(rows.map((r) => r.owner))],
+      parts: phraseParts(canonical).map((w) => {
+        for (const cand of looseForms(w)) {
+          const hit = this.q.collocWord.get(cand, cand) as { word: string } | undefined;
+          if (hit) return { word: hit.word, clickable: true };
+        }
+        return { word: w, clickable: false };
+      }),
+    };
   }
 
   /** 摘要：v3 中文 → ECDICT 中文。**没有 v3 义项不等于没有内容**（约束①） */
@@ -506,6 +588,7 @@ export class EnglishDictService {
         bnc: row.bnc, freqRank: row.freq_rank, freqZipf: row.freq_zipf,
       },
       looseExamples: this.q.looseExamples.all(row.word) as EnglishExample[],
+      collocations: this.q.collocations.all(row.id) as EnglishPhrase[],
       readings: (this.q.readings.all(row.id) as Array<EnglishReading & { tags: string | null }>)
         .map((r) => {
           // 只在 `region` 为空时才看 tags —— region 已经有了就不拿标签覆盖它。

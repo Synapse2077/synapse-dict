@@ -128,7 +128,7 @@ def build(con):
 
     # ── A 组：阶段 0 表结构与可逆性 ─────────────────────────────
     add("A", "A1 搭配分隔符不可逆（`fix_colloc_separator` 的判据）",
-        sum(1 for (t,) in con.execute("SELECT text FROM collocation") if roundtrip(t) != t))
+        sum(1 for (t,) in con.execute("SELECT text FROM phrase") if roundtrip(t) != t))
     # 🔴 判据要问的是「**读者会看到空行吗**」：
     #    ① 只算 `hidden=0` 的（隐掉的义项读者看不见）
     #    ② 第一版还带了个写死的 `- 45` 基线 —— 字面量闸看不见它（藏在算式里），
@@ -139,8 +139,8 @@ def build(con):
     add("A", "A3 v3 的 11 张表少了任何一张",
         11 - q1("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN "
                 "('sense_src','sense','sense_gloss','sense_tag','sense_relation',"
-                "'pronunciation','example','example_gloss','collocation',"
-                "'collocation_gloss','audio')"))
+                "'pronunciation','example','example_gloss','phrase',"
+                "'phrase_gloss','audio')"))
 
     # ── B 组：阶段 1/2/2c 词条层与变形层 ────────────────────────
     add("B", "B1 entry 孤儿（word_id 不在 dict）",
@@ -282,7 +282,7 @@ def build(con):
             if "北里奥格兰德" not in zh and ("里约格兰德" in zh or "里奥格兰德" in zh or "北大河" in zh)))
     # B29（2026-10-30）：中文版白送的变位说明原样是繁体（`第一人稱單數…`）605 行，判据 import 跨门共用的安全版。
     add("A", "A10 中文里还有可转的繁体（安全判据，B29）",
-        sum(1 for tb in ("sense_gloss", "example_gloss", "collocation_gloss")
+        sum(1 for tb in ("sense_gloss", "example_gloss", "phrase_gloss")
             for (t,) in con.execute("SELECT text FROM %s WHERE lang='zh'" % tb) if t and zh_t2s(t) != t))
     # B30（2026-10-30）：中文版错译的改译（两层判官都判错、写前逐条读过）34 行。账本是答案文件 `applied.jsonl`；
     #    回滚/重建把源头原译写回来（「艰辛岁月」）就红。
@@ -383,7 +383,7 @@ def build(con):
     #    于是这条判据报 0（假绿）。判据比它要描述的东西**窄**了。
     #    ⇒ 按含义写：**内容列还在从扁平表 `dict` 取**。
     # 🔴 第二版：**子串匹配误报**。`infl` 命中了 `inflection`、`collocation` 命中了**表名**
-    #    `FROM collocation c` —— 阶段 8 切完之后 L1 仍报 4，全是假的。
+    #    `FROM phrase c` —— 阶段 8 切完之后 L1 仍报 4，全是假的。
     #    ⇒ 加词边界，且列表只留**没有 v3 家的老内容列**。
     # ⚠️ `ipa_br`/`ipa_pt` **不算债务**：它们是阶段 4a 的源列，服务用它们兜底 ——
     #    实测 **12 行有 `ipa_br` 却没有 `pronunciation` 行**，去掉兜底那些词的音标就没了。

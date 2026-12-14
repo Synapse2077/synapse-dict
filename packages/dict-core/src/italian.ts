@@ -12,7 +12,7 @@ import { DatabaseSync } from 'node:sqlite';
 // 词源键：**带来源的不透明键**，理由见 etym.ts（两套编号不是同一个命名空间）。
 import { etymKeyOfEntry } from './etym.js';
 // 词条级关系去重：义项下已经印过的，词条级不再印一遍（见 relations.ts）。
-import { collocationParts, looseForms, type CollocationDetail } from './collocation.js';
+import { phraseParts, looseForms, phraseHeadword, type PhraseDetail } from './phrase.js';
 import { dropDuplicatedAtSenseLevel } from './relations.js';
 import { sourcesForWord, type SourceLink } from './sources.js';
 import { isEmptyEntry } from './blank.js';
@@ -77,8 +77,12 @@ export type ItalianSense = {
 // `src` 是那条搭配的出处（`llm:doubao` / `kaikki:*`），展示层据此标「机器生成」。
 export type ItalianSearchVia = { word: string; kind: 'collocation'; src: string | null };
 
-export type ItalianCollocation = {
+export type ItalianPhrase = {
   text: string; zh: string | null; src: string | null;
+  /** 2026-12-11 P2：固定表达类型（页面按它分三组）。 */
+  kind: 'collocation' | 'expression' | 'idiom' | 'proverb' | 'saying';
+  /** 挂在哪条义项上（A/B 有；C 与 LLM 行为 null）。 */
+  senseId: number | null;
   /** 本语言的原文定义。**只有 kaikki 子条目那 303 条有**（平均 106 字符）——
    *  它们是从维基词典的子条目搬来的，带着人家写的意语释义。
    *  🔴 2026-09-12 之前服务层压根没 SELECT 它，页面上一个字都没显示过。 */
@@ -220,7 +224,7 @@ export type ItalianEntry = {
   level: string | null;         // CEFR 难度等级 A1-C2（豆包填）
   // —— 释义与关联 ——
   senses: ItalianSense[];
-  collocations: ItalianCollocation[];
+  collocations: ItalianPhrase[];
   baseForms: string[];          // 变位 → 原形（exchange "0:原形"）
   bases: ItalianBase[];         // 原形词连同词义（服务端解析，供内联展示）
   audios: ItalianAudio[];       // 真人录音（方针④第一级）
@@ -303,9 +307,9 @@ function firstLine(s: string | null): string | null {
   return first || null;
 }
 
-// ⚠️ 2026-08-12 删掉了 parseCollocations：搭配曾经把意语短语和中文粘在一个字符串里，
+// ⚠️ 2026-08-12 删掉了 parsePhrases：搭配曾经把意语短语和中文粘在一个字符串里，
 //    靠正则**在每次渲染时**切开（切错不留痕，且越南语这类拉丁字母语言直接崩，
-//    见 docs/SCHEMA.md §7.1）。现在 collocation / collocation_gloss 两张表已经切好落库。
+//    见 docs/SCHEMA.md §7.1）。现在 collocation / phrase_gloss 两张表已经切好落库。
 
 // exchange 每行 "0:原形"，收集去重原形词。
 function parseBaseForms(raw: string | null): string[] {
@@ -423,15 +427,15 @@ export class ItalianDictService {
     // 🔴 一条短语可能挂在多个词条下 ⇒ 这里**不加 LIMIT 1**，由调用方合并。
     this.collocDetailQuery = this.db.prepare(`
       SELECT c.text AS text, d.word AS owner,
-             (SELECT text FROM collocation_gloss
-               WHERE collocation_id = c.id AND lang = 'zh') AS zh,
+             (SELECT text FROM phrase_gloss
+               WHERE phrase_id = c.id AND lang = 'zh') AS zh,
              -- 本语言原文释义：只有 it 那 303 条有，其余四门这一列恒 null。
              -- ⚠️ 照查不误 —— 少查一列的代价是「唯一有人写过释义的那批永远看不到」，
              --    2026-09-12 已经因为服务层没 SELECT 它而漏过一次。
-             (SELECT text FROM collocation_gloss
-               WHERE collocation_id = c.id AND lang = 'it') AS srcText
-      FROM collocation c JOIN dict d ON d.id = c.word_id
-      WHERE c.text = ? COLLATE NOCASE
+             (SELECT text FROM phrase_gloss
+               WHERE phrase_id = c.id AND lang = 'it') AS srcText
+      FROM phrase c JOIN dict d ON d.id = c.word_id
+      WHERE c.text = ? COLLATE NOCASE AND c.hidden = 0
       ORDER BY d.word
     `);
 
@@ -598,7 +602,7 @@ export class ItalianDictService {
     //
     // 🔴 两列都查：从页面抄下来的是带重音的原文（命中 `text`），
     //    自己敲的多半不带重音（命中 `text_norm` —— 归一口径与 `dict.word_norm`
-    //    逐字一致，由 `scripts/build_collocation_search.py` 的尺子闸守着）。
+    //    逐字一致，由 `scripts/build_phrase_search.py` 的尺子闸守着）。
     // 🔴 两条索引**都必须是 `COLLATE NOCASE`**：SQLite 默认的大小写不敏感 `LIKE`
     //    不认 BINARY 索引。第一版建成 BINARY，执行计划写着
     //    `SCAN collocation USING COVERING INDEX idx_col_norm` —— 索引名在、干的是
@@ -611,36 +615,38 @@ export class ItalianDictService {
     //    ⚠️ 代价是排序从"短的在前"变成字母序；读者抄一整条短语来搜时命中唯一，看不见。
     this.collocSearchByText = this.db.prepare(`
       SELECT c.text AS phrase, c.src AS colSrc, c.word_id AS wordId, d.word AS owner,
-             (SELECT text FROM collocation_gloss
-               WHERE collocation_id = c.id AND lang = 'zh') AS zh
-        FROM collocation c JOIN dict d ON d.id = c.word_id
-       WHERE c.text LIKE ? COLLATE NOCASE
+             (SELECT text FROM phrase_gloss
+               WHERE phrase_id = c.id AND lang = 'zh') AS zh
+        FROM phrase c JOIN dict d ON d.id = c.word_id
+       WHERE c.text LIKE ? COLLATE NOCASE AND c.hidden = 0
        ORDER BY c.text COLLATE NOCASE
        LIMIT ?
     `);
 
     this.collocSearchByNorm = this.db.prepare(`
       SELECT c.text AS phrase, c.src AS colSrc, c.word_id AS wordId, d.word AS owner,
-             (SELECT text FROM collocation_gloss
-               WHERE collocation_id = c.id AND lang = 'zh') AS zh
-        FROM collocation c JOIN dict d ON d.id = c.word_id
-       WHERE c.text_norm LIKE ? COLLATE NOCASE
+             (SELECT text FROM phrase_gloss
+               WHERE phrase_id = c.id AND lang = 'zh') AS zh
+        FROM phrase c JOIN dict d ON d.id = c.word_id
+       WHERE c.text_norm LIKE ? COLLATE NOCASE AND c.hidden = 0
        ORDER BY c.text_norm COLLATE NOCASE
        LIMIT ?
     `);
 
+    // 2026-12-11 P2：只给**可见**的多词表达；LLM 行 hidden=1（B41 全下线）。
+    //   `kaikki:pseudo-sense` / `kaikki:subentry` 不属 B41，照常可见。
     this.colsQuery = this.db.prepare(`
-      SELECT c.text, c.src,
-             (SELECT text FROM collocation_gloss
-               WHERE collocation_id = c.id AND lang = 'zh') AS zh,
+      SELECT c.text, c.src, c.kind, c.sense_id AS senseId,
+             (SELECT text FROM phrase_gloss
+               WHERE phrase_id = c.id AND lang = 'zh') AS zh,
              -- 意语原文定义：只有 kaikki:subentry 那 303 条有。
              -- ⚠️ 别假设"搭配就只有原文+中文" —— 有源的那一批比机器生成的多一层，
              --    不取出来，读者就永远看不到**唯一有人写过释义**的那 303 条的释义。
-             (SELECT text FROM collocation_gloss
-               WHERE collocation_id = c.id AND lang = 'it') AS srcText
-      FROM collocation c
-      WHERE c.word_id = ?
-      ORDER BY c.rank
+             (SELECT text FROM phrase_gloss
+               WHERE phrase_id = c.id AND lang = 'it') AS srcText
+      FROM phrase c
+      WHERE c.word_id = ? AND c.hidden = 0
+     ORDER BY CASE c.kind WHEN 'collocation' THEN 2 WHEN 'proverb' THEN 1 ELSE 0 END, c.rank
     `);
 
     // 列表项的一行摘要 = 第一条义项的中文。
@@ -1055,13 +1061,17 @@ export class ItalianDictService {
       collocations: (() => {
         const at = new Map<string, number>();
         const out: { text: string; zh: string | null; src: string | null;
-          srcText: string | null }[] = [];
+          srcText: string | null; kind: ItalianPhrase['kind'];
+          senseId: number | null }[] = [];
         for (const c of this.colsQuery.all(row.id) as unknown as ColRow[]) {
           const i = at.get(c.text);
           if (i === undefined) {
             at.set(c.text, out.length);
             out.push({ text: c.text, zh: c.zh ?? null, src: c.src ?? null,
-              srcText: c.srcText ?? null });
+              srcText: c.srcText ?? null,
+              kind: (c as unknown as { kind?: ItalianPhrase['kind'] }).kind
+                ?? 'collocation',
+              senseId: (c as unknown as { senseId?: number | null }).senseId ?? null });
             continue;
           }
           const kept = out[i];
@@ -1245,18 +1255,18 @@ export class ItalianDictService {
    * 🔴 同一条短语可能挂在**多个词条**下（本门实测有几百条），所以 `owners` 是数组
    *    不是单值 —— 取第一条的老写法会让读者以为这个短语只跟一个词有关。
    */
-  getCollocation(text: string): CollocationDetail | null {
+  getPhrase(text: string): PhraseDetail | null {
     const rows = this.collocDetailQuery.all(text) as Array<{
       text: string; owner: string; zh: string | null; srcText: string | null;
     }>;
     if (rows.length === 0) return null;
     const canonical = rows[0].text;
     // 词头判断：短语本身就是词条时，前端直接跳真词条页（用户 2026-09-14 定）。
-    const head = this.collocWordQuery.get(canonical, canonical) as { word: string } | undefined;
+    // 2026-12-11：只有目标词条有内容才改跳（见 phraseHeadword）。
     return {
       lang: 'it',
       text: canonical,
-      headword: head ? head.word : null,
+      headword: phraseHeadword(this.db as never, canonical),
       // 多条行里挑第一条有值的：同一短语挂在两个词条下时，两行的译文是同一份，
       // 但**不保证两边都填了**（译文是按 collocation.id 落的，不是按 text）。
       zh: rows.map((r) => r.zh).find((x) => x) ?? null,
@@ -1265,7 +1275,7 @@ export class ItalianDictService {
       // 🔴 逐个候选写法去查，**第一个查得到的就用它**（`looseForms`：先原样、
       //    再剥首尾标点）。查得到的一律回填**库里那一版的写法** ——
       //    源头短语里 `Chile.` 带句点，词条是 `Chile`，链接文字得是后者。
-      parts: collocationParts(canonical).map((w) => {
+      parts: phraseParts(canonical).map((w) => {
         for (const cand of looseForms(w)) {
           const hit = this.collocWordQuery.get(cand, cand) as { word: string } | undefined;
           if (hit) return { word: hit.word, clickable: true };

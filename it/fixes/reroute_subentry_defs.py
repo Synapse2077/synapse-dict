@@ -129,8 +129,8 @@ def gate(con):
     #    没有指回 sense_src 的字段）。所以 B 半的判据不能是「split 后为空」——
     #    那永远做不到。正确判据是「每条 B 都已经在 collocation 里有对应行」。
     done = {(w, t) for w, t in con.execute(
-        "SELECT k.word_id, k.text FROM collocation k JOIN collocation_gloss g "
-        "ON g.collocation_id=k.id AND g.src=?", (SRC_TAG,))}
+        "SELECT k.word_id, k.text FROM phrase k JOIN phrase_gloss g "
+        "ON g.phrase_id=k.id AND g.src=?", (SRC_TAG,))}
     left_b = [x for x in colloc if (x[1], x[3]) not in done]
     # 归还过的：凡是文本形如 `X: …` 且 X 是库里词形的证据，其 word_id 必须就是 X
     wid_of = {}
@@ -156,17 +156,17 @@ def gate(con):
         #    目标词条已有逐字相同的释义，`split()` 故意跳过（源头两处重复收录）。
         ("`X: …` 的证据挂在 X 自己词形下（基线 2，源头重复）", misplaced, 2),
         ("🔴 本步搬进搭配的都带中文",
-         q("SELECT count(*) FROM collocation k WHERE EXISTS("
-           "SELECT 1 FROM collocation_gloss g WHERE g.collocation_id=k.id AND g.src=?) "
-           "AND NOT EXISTS(SELECT 1 FROM collocation_gloss g WHERE g.collocation_id=k.id "
+         q("SELECT count(*) FROM phrase k WHERE EXISTS("
+           "SELECT 1 FROM phrase_gloss g WHERE g.phrase_id=k.id AND g.src=?) "
+           "AND NOT EXISTS(SELECT 1 FROM phrase_gloss g WHERE g.phrase_id=k.id "
            "AND g.lang='zh')", SRC_TAG), 0),
         ("🔴 本步搬进搭配的都带意语原文",
-         q("SELECT count(*) FROM collocation k WHERE EXISTS("
-           "SELECT 1 FROM collocation_gloss g WHERE g.collocation_id=k.id AND g.src=?) "
-           "AND NOT EXISTS(SELECT 1 FROM collocation_gloss g WHERE g.collocation_id=k.id "
+         q("SELECT count(*) FROM phrase k WHERE EXISTS("
+           "SELECT 1 FROM phrase_gloss g WHERE g.phrase_id=k.id AND g.src=?) "
+           "AND NOT EXISTS(SELECT 1 FROM phrase_gloss g WHERE g.phrase_id=k.id "
            "AND g.lang='it')", SRC_TAG), 0),
         ("搭配表 rank 在每个词内不重复",
-         q("SELECT count(*) FROM (SELECT word_id, rank FROM collocation "
+         q("SELECT count(*) FROM (SELECT word_id, rank FROM phrase "
            "GROUP BY 1,2 HAVING count(*)>1)"), 0),
     ]
     ok = True
@@ -223,7 +223,7 @@ def main():
 
     if a.apply_colloc:
         zh = load_zh()
-        mx = dict(ro.execute("SELECT word_id, max(rank) FROM collocation GROUP BY word_id"))
+        mx = dict(ro.execute("SELECT word_id, max(rank) FROM phrase GROUP BY word_id"))
         seen = set()
         krows, grows, skip = [], [], 0
         for xid, wid, _mw, ph, body in colloc:
@@ -241,16 +241,16 @@ def main():
         if not krows:
             return 0
         with dbtool.session("subentry-to-colloc",
-                            expect={"#collocation": len(krows),
-                                    "#collocation_gloss": 2 * len(krows)}) as s:
+                            expect={"#phrase": len(krows),
+                                    "#phrase_gloss": 2 * len(krows)}) as s:
             for wid, ph, rk, _x, body, z in krows:
                 # 2026-09-12：`collocation.src` 加列后这里也要写，理由同
                 # `move_pseudo_senses_to_colloc.py`（`[[replay-scripts-undo-fixes]]`）。
-                cur = s.execute("INSERT INTO collocation (word_id, sense_id, text, rank, src) "
+                cur = s.execute("INSERT INTO phrase (word_id, sense_id, text, rank, src) "
                                 "VALUES (?, NULL, ?, ?, ?)", (wid, ph, rk, "kaikki:subentry"))
                 cid = cur.lastrowid
                 grows += [(cid, "zh", z, SRC_TAG), (cid, "it", body, SRC_TAG)]
-            s.executemany("INSERT INTO collocation_gloss (collocation_id, lang, text, src) "
+            s.executemany("INSERT INTO phrase_gloss (phrase_id, lang, text, src) "
                           "VALUES (?,?,?,?)", grows)
         print("\n■ 已新增搭配 %s 条" % f"{len(krows):,}")
         return 0

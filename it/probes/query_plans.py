@@ -65,7 +65,7 @@ HOT = [
     ("取一个词条下的义项",
      "SELECT id FROM sense WHERE entry_id = ?", (1,)),
     ("取一个词形的搭配",
-     "SELECT text FROM collocation WHERE word_id = ?", (1,)),
+     "SELECT text FROM phrase WHERE word_id = ?", (1,)),
 ]
 
 

@@ -2,7 +2,7 @@
 """建 `example_gloss`，并把例句从「挂在词上」升级成「挂在义项上」。2026-08-07。
 
 见 `docs/SCHEMA.md` §7.2。这是 v2 三处「目标语言出口」的第三处，也是最后一处
-（`sense_gloss` ✅ / `collocation_gloss` ✅ / 本文件）。做完之后
+（`sense_gloss` ✅ / `phrase_gloss` ✅ / 本文件）。做完之后
 「**加一门语言 = 往这三张表加行，别的地方一个字节不动**」这个验收标准才真正成立。
 
 ═══ 两件事 ═══
@@ -179,7 +179,7 @@ def main() -> None:
     assert q("SELECT COUNT(*) FROM example") == n_ex
     verify(con)
     print("\n⭐ 三处目标语言出口now全部就位："
-          "sense_gloss / collocation_gloss / example_gloss")
+          "sense_gloss / phrase_gloss / example_gloss")
     con.close()
 
 

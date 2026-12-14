@@ -97,7 +97,7 @@ TRACK_TABLES = ['entry', 'sense', 'sense_src', 'sense_gloss', 'sense_tag', 'sens
                 # 增删多少行都不会被发现，那正是这张清单存在的理由。
                 'etymology',
                 'pronunciation', 'example', 'example_gloss',
-                'collocation', 'collocation_gloss', 'audio',
+                'phrase', 'phrase_gloss', 'audio',
                 'search_prefix', 'search_prefix_meta', 'field_src',
                 # ⬇ en 独有：冻结的老库底片（见 FROZEN_TABLES）＋它的释义表
                 #   🔴 B7（2026-10-31）：`stardict` 阶段 0 已改名 `legacy_dict`，留在这里是死条目 ⇒ 删

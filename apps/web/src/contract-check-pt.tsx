@@ -224,13 +224,14 @@ const CHECKS: Check[] = [
     },
   },
   {
-    // 2026-12-10（pt / B42）：源头标 `collocation` 的例句已拆进「搭配」区；
-    //    有这类例句就必须真的渲染出搭配块（不能只从例句里过滤掉、然后什么都不显示）。
-    name: '🔴 从例句剥离的搭配必须渲染',
+    // 2026-12-11（P2）：多词表达不再从例句标签剥离，**直接读 `phrase` 表**。
+    //    表里有可见行（`hidden=0`）就必须真的渲染出板块；LLM 行已全下线，
+    //    不能再拿「例句里有没有 collocation 标签」当作页面上该有搭配的依据。
+    name: '🔴 表里的多词表达必须渲染',
     hit: (e, h) => {
-      const n = e.examples.filter((x: Entry) => (x.tags ?? '').split('|').includes('collocation')).length;
-      return n > 0 && !/class="colloc-item"/.test(h)
-        ? `${n} 条搭配例句，页面没有搭配块` : null;
+      const n = ((e.collocations ?? []) as Array<unknown>).length;
+      return n > 0 && !/class="phrase-item"/.test(h)
+        ? `${n} 条可见多词表达，页面没有搭配块` : null;
     },
   },
   {

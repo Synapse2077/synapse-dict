@@ -75,7 +75,7 @@ TRACK_TABLES = [
                 'etymology','entry', 'sense', 'sense_src', 'sense_gloss', 'sense_tag', 'sense_relation',
                 'inflection',
                 'pronunciation', 'example', 'example_gloss',
-                'collocation', 'collocation_gloss', 'audio',
+                'phrase', 'phrase_gloss', 'audio',
                 # B7（2026-10-31）：搜索前缀两张原先不在清单里（`scripts/test_track_gate.py` T3 逮到），
                 #   由 `build_search_prefix` 声明 None
                 'search_prefix', 'search_prefix_meta']

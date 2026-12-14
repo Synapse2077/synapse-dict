@@ -99,7 +99,7 @@ TRACK_TABLES = [
                 'etymology','entry', 'sense', 'sense_src', 'sense_gloss', 'sense_tag', 'sense_relation',
                 'inflection',
                 'pronunciation', 'example', 'example_gloss',
-                'collocation', 'collocation_gloss', 'audio',
+                'phrase', 'phrase_gloss', 'audio',
                 # B7：库里有而清单没有的三张（T3 逮到）。`field_src` 由 `fixes/backfill_field_src.py`
                 #   声明行数；搜索前缀由 `build_search_prefix` 声明 None
                 'field_src', 'search_prefix', 'search_prefix_meta']

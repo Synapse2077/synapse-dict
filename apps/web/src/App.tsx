@@ -95,6 +95,10 @@ type EnEntry = {
   senses: EnSense[];
   /** 2026-12-01：词条级例句（`sense_id IS NULL`，131 条 / 82 词） */
   looseExamples: EnExample[];
+  /** 2026-12-11 P2：多词表达（`phrase` 表，hidden=0）。 */
+  collocations: { text: string; zh: string | null; src: string | null;
+    kind?: 'collocation' | 'expression' | 'idiom' | 'proverb' | 'saying';
+    senseId?: number | null }[];
   forms: EnForm[];
   formOf: EnFormOf[];
   relations: { kind: string; targets: { word: string; clickable: boolean }[] }[];
@@ -122,11 +126,14 @@ type SpanishSense = {
   registers: string[];
   numbers: string[];
 };
-type SpanishCollocation = { text: string; zh: string | null;
+type SpanishPhrase = { text: string; zh: string | null;
   /** 出处：`llm:doubao`（模型生成，无外部来源）/ `kaikki:*`（词典收录）。
-   *  由 `CollocationSection` 翻成人话。**别在这里判断可信不可信** ——
+   *  由 `PhraseSection` 翻成人话。**别在这里判断可信不可信** ——
    *  那张表只有一份，在 `dict-labels/src/common.ts` 的 `SRC_LABELS`。 */
   src: string | null;
+  /** 2026-12-11 P2：固定表达类型，页面按它分三组。 */
+  kind?: 'collocation' | 'expression' | 'idiom' | 'proverb' | 'saying';
+  senseId?: number | null;
   /** 本语言的原文定义。**只有 it 从 kaikki 子条目搬来的 303 条有**；
    *  其余四门恒为 undefined。 */
   srcText?: string | null };
@@ -184,7 +191,7 @@ type SpanishEntry = {
   comparative: string | null;    // 不规则比较级
   level: string | null;          // CEFR
   senses: SpanishSense[];
-  collocations: SpanishCollocation[];
+  collocations: SpanishPhrase[];
   examples: SpanishExample[];
   relations: SpanishRelation[];
   audios: SpanishAudio[];
@@ -290,11 +297,14 @@ type ItPlural = { form: string; gender: string | null };
 type ItRelationGroup = {
   kind: string; targets: { word: string; linkable: boolean }[];
 };
-type ItCollocation = { text: string; zh: string | null;
+type ItPhrase = { text: string; zh: string | null;
   /** 出处：`llm:doubao`（模型生成，无外部来源）/ `kaikki:*`（词典收录）。
-   *  由 `CollocationSection` 翻成人话。**别在这里判断可信不可信** ——
+   *  由 `PhraseSection` 翻成人话。**别在这里判断可信不可信** ——
    *  那张表只有一份，在 `dict-labels/src/common.ts` 的 `SRC_LABELS`。 */
   src: string | null;
+  /** 2026-12-11 P2：固定表达类型，页面按它分三组。 */
+  kind?: 'collocation' | 'expression' | 'idiom' | 'proverb' | 'saying';
+  senseId?: number | null;
   /** 本语言的原文定义。**只有 it 从 kaikki 子条目搬来的 303 条有**；
    *  其余四门恒为 undefined。 */
   srcText?: string | null };
@@ -329,7 +339,7 @@ type ItEntry = {
   numberNote: string | null;
   level: string | null;
   senses: ItSense[];
-  collocations: ItCollocation[];
+  collocations: ItPhrase[];
   baseForms: string[];
   bases: ItBase[];
   // —— 阶段 8 接上展示层的四样（数据分别在阶段 4/5/6a 就落库了，界面一条没显示过）——
@@ -369,11 +379,14 @@ type FrSense = {
   /** 2026-12-09：这条义项自己的 alt_of（异体/省略形式）。 */
   altOf: FrAltOf[];
 };
-type FrCollocation = { text: string; zh: string | null;
+type FrPhrase = { text: string; zh: string | null;
   /** 出处：`llm:doubao`（模型生成，无外部来源）/ `kaikki:*`（词典收录）。
-   *  由 `CollocationSection` 翻成人话。**别在这里判断可信不可信** ——
+   *  由 `PhraseSection` 翻成人话。**别在这里判断可信不可信** ——
    *  那张表只有一份，在 `dict-labels/src/common.ts` 的 `SRC_LABELS`。 */
   src: string | null;
+  /** 2026-12-11 P2：固定表达类型，页面按它分三组。 */
+  kind?: 'collocation' | 'expression' | 'idiom' | 'proverb' | 'saying';
+  senseId?: number | null;
   /** 本语言的原文定义。**只有 it 从 kaikki 子条目搬来的 303 条有**；
    *  其余四门恒为 undefined。 */
   srcText?: string | null };
@@ -433,7 +446,7 @@ type FrEntry = {
   senses: FrSense[];
   readings: FrReading[];
   examples: FrExample[];
-  collocations: FrCollocation[];
+  collocations: FrPhrase[];
   forms: FrForm[];
   altOf: FrAltOf[];
   relations: FrRelationGroup[];   // 近义/反义/上下位…（阶段 5 补做 2026-08-27）
@@ -492,11 +505,11 @@ type PtRelationTarget = { word: string; clickable: boolean };
 type PtRelationGroup = { kind: string; targets: PtRelationTarget[] };
 
 // 搭配详情页的载荷（2026-09-14）。
-// ⚠️ 这是 `packages/dict-core/src/collocation.ts` 里 `CollocationDetail` 的**前端副本** ——
+// ⚠️ 这是 `packages/dict-core/src/phrase.ts` 里 `PhraseDetail` 的**前端副本** ——
 //    `dict-core` 依赖 `node:sqlite`，浏览器端引不进来，所以本文件里所有跨端类型
 //    都是抄一份（见 FrEntry / PtEntry 那两处同样的说明）。改一边记得改另一边；
-//    契约闸 `contract-check-colloc.tsx` 直接拿服务层的真数据喂这个组件，抄漂了当场就红。
-type CollocationDetail = {
+//    契约闸 `contract-check-phrase.tsx` 直接拿服务层的真数据喂这个组件，抄漂了当场就红。
+type PhraseDetail = {
   lang: string;
   text: string;
   headword: string | null;
@@ -508,11 +521,14 @@ type CollocationDetail = {
 type PtAudio = {
   url: string; region: string | null; regionSrc: string | null; speaker: string | null;
 };
-type PtCollocation = { text: string; zh: string | null;
+type PtPhrase = { text: string; zh: string | null;
   /** 出处：`llm:doubao`（模型生成，无外部来源）/ `kaikki:*`（词典收录）。
-   *  由 `CollocationSection` 翻成人话。**别在这里判断可信不可信** ——
+   *  由 `PhraseSection` 翻成人话。**别在这里判断可信不可信** ——
    *  那张表只有一份，在 `dict-labels/src/common.ts` 的 `SRC_LABELS`。 */
   src: string | null;
+  /** 2026-12-11 P2：固定表达类型，页面按它分三组。 */
+  kind?: 'collocation' | 'expression' | 'idiom' | 'proverb' | 'saying';
+  senseId?: number | null;
   /** 本语言的原文定义。**只有 it 从 kaikki 子条目搬来的 303 条有**；
    *  其余四门恒为 undefined。 */
   srcText?: string | null };
@@ -553,7 +569,7 @@ type PtEntry = {
   senses: PtSense[];
   readings: PtReading[];
   examples: PtExample[];
-  collocations: PtCollocation[];
+  collocations: PtPhrase[];
   inflections: PtInflection[];
   forms: PtForm[];
   relations: PtRelationGroup[];
@@ -594,11 +610,15 @@ type DeExample = { senseId: number | null; text: string; zh: string | null; ref:
 type DeInflection = { base: string; label: string | null; clickable: boolean };
 type DeForm = { form: string; label: string | null };
 type DeAudio = { url: string; region: string | null; regionSrc: string | null; speaker: string | null };
-type DeCollocation = { text: string; zh: string | null;
-  /** 出处：`llm:doubao`（模型生成，无外部来源）/ `kaikki:*`（词典收录）。
-   *  由 `CollocationSection` 翻成人话。**别在这里判断可信不可信** ——
+type DePhrase = { text: string; zh: string | null;
+  /** 出处：`llm:doubao` / `kaikki:expressions` / `kaikki:proverbs` / `dict:phrase-entry`。
+   *  由 `PhraseSection` 翻成人话。**别在这里判断可信不可信** ——
    *  那张表只有一份，在 `dict-labels/src/common.ts` 的 `SRC_LABELS`。 */
   src: string | null;
+  /** 2026-12-11 P1：多词表达类型，决定页面分组（见 `DePhraseSection`）。 */
+  kind: string;
+  /** 挂到哪条义项（B 的 sense_index 能挂上时才有；C 为 null）。 */
+  senseId: number | null;
   /** 本语言的原文定义。**只有 it 从 kaikki 子条目搬来的 303 条有**；
    *  其余四门恒为 undefined。 */
   srcText?: string | null };
@@ -637,7 +657,7 @@ type DeEntry = {
   government: string | null;    // 支配 Rektion（helfen +Dat、warten auf +Akk）
   level: string | null;
   senses: DeSense[];
-  collocations: DeCollocation[];
+  collocations: DePhrase[];
   bases: DeBase[];
   // —— v3 多表（阶段 8 接上）——
   readings: DeReading[];
@@ -986,14 +1006,14 @@ export function capAudios<T extends { url: string | null; region?: string | null
 // ⇒ 决定：**留着搭配、去掉标识。**（另一个选项"整段不展示"代价太大：
 //   85% 是正常词组合，为一个没量过的错误率砍掉 9.9 万条可用内容不划算。）
 // ⚠️ **数据一个字节不动**：`collocation.src` 那 98,968 行照常写、照常查
-//   （`scripts/mark_collocation_src.py`），要重新标是改这一个组件的事。
+//   （`scripts/mark_phrase_src.py`），要重新标是改这一个组件的事。
 //   `[[record-the-negative-decision]]`：「决定不做」也是结论，不落账下次分不清
 //   是"没想到"还是"想过了不做"。
 // 🔴 契约闸里那几条「必须出现来源标记」的断言已**反向**改成「不许出现」
 //   —— `[[fix-regression-and-gate]]`：判据过期就改判据，留着恒红或删掉都是错的。
 // 🔴🔴 **2026-09-14：短语从死文字变成可点的入口。**
 //    用户：「搭配我希望也有详情页，请按照现有格式配置」。
-//    ⚠️ `onColloc` 是**可选**的：契约闸会单独渲染这些视图，不给这个回调；
+//    ⚠️ `onPhrase` 是**可选**的：契约闸会单独渲染这些视图，不给这个回调；
 //       没给就退回原来的纯文字，而不是渲染一个点了会炸的按钮。
 //    ⚠️ 用 `<a href>` 而不是 `<button>`：与关系词/异体/变形形那些跳转保持同一种可点物，
 //       读者能中键新开、能看见地址。`.rel-link` 那条 CSS 是给 `<a>` 写的，
@@ -1035,17 +1055,141 @@ function useSenseJump(
   };
 }
 
-function CollocationSection({ items, lang, onColloc, onJumpSense, className = '' }: {
-  items: { text: string; zh: string | null; src: string | null; srcText?: string | null; senseId?: number | null }[];
+type PhraseItemView = {
+  text: string; zh: string | null; src: string | null;
+  srcText?: string | null; senseId?: number | null; kind?: string;
+};
+
+/**
+ * 一条多词表达的渲染（2026-12-11 用户定）：
+ *   · 文字 → 详情页（有 `src` 时）
+ *   · 行尾「↗」→ 本页对应义项（有 `senseId` 时）
+ * 两个落点分开，点击语义不歧义；`PhraseSection` 与 `DePhraseSection` 共用这一份。
+ */
+function PhraseRow({ c, onPhrase, onJumpSense, withSrcText, lang }: {
+  c: PhraseItemView;
+  onPhrase?: (text: string) => void;
+  onJumpSense?: (id: number) => void;
+  withSrcText: boolean;
   lang: string;
-  onColloc?: (text: string) => void;
+}) {
+  return (
+    <li className="phrase-item">
+      {c.src != null && onPhrase
+        ? (
+          <a
+            className="phrase-text phrase-link"
+            href={`#c/${hashFor(c.text)}`}
+            onClick={(ev) => { ev.preventDefault(); onPhrase(c.text); }}
+          >{c.text}</a>
+        )
+        : c.senseId != null && onJumpSense
+          ? (
+            <button className="phrase-text phrase-jumpable" type="button"
+                    title="跳到对应义项"
+                    onClick={() => onJumpSense(c.senseId as number)}>{c.text}</button>
+          )
+          : <span className="phrase-text">{c.text}</span>}
+      {c.zh && <span className="phrase-zh">{c.zh}</span>}
+      {/* 2026-12-11：文字已经去详情页的，行尾补一个「↗」回本页义项。
+          `src == null` 的行文字本身就是跳义项，不再重复给箭头。 */}
+      {c.senseId != null && onJumpSense && c.src != null && (
+        <button className="phrase-sense-jump" type="button"
+                title="跳到对应义项"
+                onClick={() => onJumpSense(c.senseId as number)}>↑</button>
+      )}
+      {withSrcText && c.srcText && (
+        <div className="sense-src" lang={lang}>
+          <span className="sense-src-lang">{lang.toUpperCase()}</span>{c.srcText}
+        </div>
+      )}
+    </li>
+  );
+}
+
+/** 用户 2026-12-14 定：每组默认 5 条，展开规则照例句
+ *  （「再显示 N 条（剩 M）」+「收起」，`expandAll()` 下全量给闸）。 */
+const PHRASE_PREVIEW = 5;
+const PHRASE_STEP = 10;
+
+function PhraseGroup({ label, rows, lang, onPhrase, onJumpSense }: {
+  label: string; rows: PhraseItemView[]; lang: string;
+  onPhrase?: (text: string) => void;
+  onJumpSense?: (id: number) => void;
+}) {
+  const { limit, rest, more, less } = usePaged(rows.length, PHRASE_PREVIEW, PHRASE_STEP);
+  return (
+    <div className="phrase-group">
+      <div className="phrase-group-label">{label}</div>
+      <ul className="phrase-list phrase-flow">
+        {rows.slice(0, limit).map((c, i) => (
+          <PhraseRow key={`${c.text}-${i}`} c={c} onPhrase={onPhrase}
+            onJumpSense={onJumpSense} withSrcText lang={lang} />
+        ))}
+        {(rest > 0 || (!expandAll() && limit > PHRASE_PREVIEW)) && (
+          <li className="sense-more-row">
+            {rest > 0 && (
+              <button className="rel-more" type="button" onClick={more}>
+                再显示 {Math.min(PHRASE_STEP, rest)} 条（剩 {rest}）
+              </button>
+            )}
+            {!expandAll() && limit > PHRASE_PREVIEW && (
+              <button className="rel-more" type="button" onClick={less}>收起</button>
+            )}
+          </li>
+        )}
+      </ul>
+    </div>
+  );
+}
+
+/** 板块标题 +（有义项跳转时）符号图例。用户 2026-12-14 定：第三列回到符号，
+ *  并在标题旁说明「↑ 跳到对应义项」。 */
+function PhraseHead({ showLegend }: { showLegend: boolean }) {
+  return (
+    <div className="phrase-head">
+      <h3>{PHRASE_SECTION_TITLE}</h3>
+      {showLegend && (
+        <span className="phrase-legend">
+          <span className="phrase-legend-glyph">↑</span> 跳到对应义项
+        </span>
+      )}
+    </div>
+  );
+}
+
+function PhraseSection({ items, lang, onPhrase, onJumpSense, className = '' }: {
+  items: PhraseItemView[];
+  lang: string;
+  onPhrase?: (text: string) => void;
   /** 2026-12-01：搭配挂在具体义项上时，给一个「↗」跳回那条义项。
-   *  2026-12-10：en/es/it/fr/pt 都接了（pt 从例句标签剥离后带 senseId）。 */
+   *  2026-12-10：en/es/it/fr/pt 都接了。 */
   onJumpSense?: (id: number) => void;
   /** 2026-12-02：en 的「仅释义」模式要整块藏起来，挂在 section 上才好选。 */
   className?: string;
 }) {
   if (items.length === 0) return null;
+  const row = (c: PhraseItemView, i: number) => (
+    <PhraseRow key={`${c.text}-${i}`} c={c} onPhrase={onPhrase}
+      onJumpSense={onJumpSense} withSrcText lang={lang} />
+  );
+  // 2026-12-11（P2-pt）：`kind` 在场就按「固定表达 / 谚语 / 搭配」分组 ——
+  //   与 de 的多词表达板块同一套分组和顺序（用户定：习语/固定表达比搭配重要）。
+  if (items.some((x) => x.kind)) {
+    return (
+      <section className={`entry-section phrase-groups${className ? ` ${className}` : ''}`}>
+        <PhraseHead showLegend={!!onJumpSense && items.some((x) => x.senseId != null && x.src != null)} />
+        {PHRASE_GROUPS.map(([label, kinds]) => {
+          const rows = items.filter((x) => x.kind && kinds.includes(x.kind));
+          if (rows.length === 0) return null;
+          return (
+            <PhraseGroup key={label} label={label} rows={rows} lang={lang}
+              onPhrase={onPhrase} onJumpSense={onJumpSense} />
+          );
+        })}
+      </section>
+    );
+  }
   return (
     <section className={`entry-section${className ? ` ${className}` : ''}`}>
       {/* ⚠️ 标题后面原来跟着一个条数（`.section-count`）。用户 2026-09-12：
@@ -1060,44 +1204,8 @@ function CollocationSection({ items, lang, onColloc, onJumpSense, className = ''
           2026-12-03（用户定）：es 跟上，文字样式与 en 一致。
           2026-12-04（用户定）：it 也走文本流；其余门保持整块换行。 */}
       {/* 2026-12-08（fr 美化，照 it G38）：中文紧跟原文、自然折行。 */}
-      <ul className={`colloc-list${['en', 'es', 'it', 'fr', 'pt'].includes(lang) ? ' colloc-flow' : ''}`}>
-        {items.map((c, i) => (
-            <li className="colloc-item" key={`${c.text}-${i}`}>
-              {/* 2026-12-01（用户选 A）：搭配文字**本身**就是跳转入口 —— 悬停变蓝下划线，
-                  点击跳到它所属的义项。不再额外放一个 ↗ 符号。 */}
-              {/* 2026-12-10（用户报 `boa parte` 点进去是空页）：
-                  详情页只对**搭配表里有行**的（`src != null`：LLM / kaikki）成立；
-                  从例句标签剥离出来的 `src == null`，若带义项就跳义项，
-                  没有义项归属（`boa parte`）就只能是纯文本 —— 不给死链接。 */}
-              {c.src != null && onColloc
-                ? (
-                  <a
-                    className="colloc-text colloc-link"
-                    href={`#c/${hashFor(c.text)}`}
-                    onClick={(ev) => { ev.preventDefault(); onColloc(c.text); }}
-                  >{c.text}</a>
-                )
-                : c.senseId != null && onJumpSense
-                  ? (
-                    <button className="colloc-text colloc-jumpable" type="button"
-                            title="跳到对应义项"
-                            onClick={() => onJumpSense(c.senseId as number)}>{c.text}</button>
-                  )
-                  : <span className="colloc-text">{c.text}</span>}
-              {c.zh && <span className="colloc-zh">{c.zh}</span>}
-              {/* 🔴 2026-09-12：**有源的那一批比机器生成的多一层，而我们一直没显示。**
-                  用户问「那非生成的那些有详情吗」才查出来：it 从 kaikki 子条目搬来的
-                  303 条带着人家写的意语释义（平均 106 字符），**服务层压根没 SELECT 它**。
-                  ⇒ 用释义区那一套 `.sense-src` + 语种徽标渲染，与义项层保持一致
-                    （用户 2026-09-11：「字体样式应该要统一」；
-                     用户 2026-09-10：「你不要擅自折叠信息」）。 */}
-              {c.srcText && (
-                <div className="sense-src" lang={lang}>
-                  <span className="sense-src-lang">{lang.toUpperCase()}</span>{c.srcText}
-                </div>
-              )}
-            </li>
-        ))}
+      <ul className={`phrase-list${['en', 'es', 'it', 'fr', 'pt'].includes(lang) ? ' phrase-flow' : ''}`}>
+        {items.map(row)}
       </ul>
     </section>
   );
@@ -1118,8 +1226,8 @@ function CollocationSection({ items, lang, onColloc, onJumpSense, className = ''
 //    另起一套类名就是 de 那 16 个孤儿类名的长法。
 // ⚠️ **短语本身就是词头时根本走不到这里**：`App` 拿到 `headword` 直接改跳真词条页
 //    （用户 2026-09-14 定）。真词条有音标/义项/例句/关系，这一页在那种情况下没有价值。
-export function CollocationView({ detail, onWord }: {
-  detail: CollocationDetail; onWord: (w: string) => void;
+export function PhraseView({ detail, onWord }: {
+  detail: PhraseDetail; onWord: (w: string) => void;
 }) {
   const link = (w: string) => (
     <a
@@ -1662,7 +1770,7 @@ export default function App() {
   const [entryNotFound, setEntryNotFound] = useState(false);
   // 搭配详情页（2026-09-14）。与 `selectedWord` **互斥**：右栏同时只显示一样东西。
   const [selectedColloc, setSelectedColloc] = useState<string | null>(null);
-  const [colloc, setColloc] = useState<CollocationDetail | null>(null);
+  const [colloc, setColloc] = useState<PhraseDetail | null>(null);
   const [collocNotFound, setCollocNotFound] = useState(false);
   const [loading, setLoading] = useState(false);
   const [entryLoading, setEntryLoading] = useState(false);
@@ -1767,11 +1875,17 @@ export default function App() {
   const applyHash = useCallback((h: string) => {
     if (!h) return;
     if (h.startsWith('c/')) {
-      setSelectedColloc(decodeURIComponent(h.slice(2)));
+      const text = decodeURIComponent(h.slice(2));
+      setSelectedColloc(text);
       setSelectedWord(null);
+      // 2026-12-11：后退/前进时搜索框跟着走 —— 否则从搭配页返回词条后，
+      //   搜索框还停在那条搭配上，读者会以为页面没退。
+      setQuery(text);
     } else {
-      setSelectedWord(decodeURIComponent(h));
+      const word = decodeURIComponent(h);
+      setSelectedWord(word);
       setSelectedColloc(null);
+      setQuery(word);
     }
   }, []);
 
@@ -1817,7 +1931,7 @@ export default function App() {
   //    ⇒ 抽成一个函数，5 个调用点全走它。同一个教训今天已经记过一次
   //      （`docs/PITFALLS.md` 54：上一次记的教训要 grep 同一个写法的**所有实例**）——
   //      **这次是我自己新写的代码，当天就复现了。**
-  //      契约闸 `contract-check-colloc.tsx` 逮不到它：那道闸验的是
+  //      契约闸 `contract-check-phrase.tsx` 逮不到它：那道闸验的是
   //      `svc.search()` 与 `svc.getEntry(via.word)`，**服务层全对，组件没读**
   //      （`[[it-display-layer-stage8]]` 的又一例）。
   const targetOf = useCallback(
@@ -1960,9 +2074,19 @@ export default function App() {
           return;
         }
         classifyResponse(response);
-        const data = await response.json() as CollocationDetail;
+        const data = await response.json() as PhraseDetail;
         if (cancelled) return;
-        if (data.headword) { selectWord(data.headword); return; }
+        // 🔴 2026-12-11：短语本身是词头时改跳真词条 —— **必须用 replace，不能用 push**。
+        //    en 的 C 行全部是「短语词条」⇒ 每次点搭配都会走到这里；用 `selectWord`
+        //    会再压一条 `#词头` 历史。按后退：回到 `#c/…` → 本效应又redirect一次 →
+        //    又回到 `#词头`，**后退键被钉死在原地**。replace 把 `#c/…` 这一格换成
+        //    词头，后退直接回到上一个词条页。
+        if (data.headword) {
+          setSelectedWord(data.headword);
+          setSelectedColloc(null);
+          history.replaceState(null, '', `#${hashFor(data.headword)}`);
+          return;
+        }
         setColloc(data);
         setCollocNotFound(false);
       } catch (e) {
@@ -2164,7 +2288,7 @@ export default function App() {
               {item.via && (
                 // 读者得知道**为什么点它会跳到别的词**。
                 // ⚠️ 这里原来还带着出处（「机器生成 · 出现在 X 的搭配中」），
-                //    2026-09-12 与搭配区的标识一并去掉，理由见 `CollocationSection` 抬头。
+                //    2026-09-12 与搭配区的标识一并去掉，理由见 `PhraseSection` 抬头。
                 <span className="result-via">{`出现在 ${item.via.word} 的搭配中`}</span>
               )}
             </button>
@@ -2207,23 +2331,23 @@ export default function App() {
         )}
 
         {entry && !blankEntry && entry.lang === 'en' && (
-          <EnglishEntryView entry={entry as EnEntry} speakLocale={speakLocale} onWord={goToWord} speak={speakWord} />
+          <EnglishEntryView entry={entry as EnEntry} speakLocale={speakLocale} onWord={goToWord} speak={speakWord} onPhrase={goToColloc} />
         )}
 
         {entry && !blankEntry && entry.lang === 'it' && (
-          <ItalianEntryView entry={entry as ItEntry} speakLocale={speakLocale} onWord={goToWord} speak={speakWord} onColloc={goToColloc} />
+          <ItalianEntryView entry={entry as ItEntry} speakLocale={speakLocale} onWord={goToWord} speak={speakWord} onPhrase={goToColloc} />
         )}
 
         {entry && !blankEntry && entry.lang === 'fr' && (
-          <FrenchEntryView entry={entry as FrEntry} speakLocale={speakLocale} onWord={goToWord} speak={speakWord} onColloc={goToColloc} />
+          <FrenchEntryView entry={entry as FrEntry} speakLocale={speakLocale} onWord={goToWord} speak={speakWord} onPhrase={goToColloc} />
         )}
 
         {entry && !blankEntry && entry.lang === 'pt' && (
-          <PortugueseEntryView entry={entry as PtEntry} onWord={goToWord} speak={speakWord} onColloc={goToColloc} />
+          <PortugueseEntryView entry={entry as PtEntry} onWord={goToWord} speak={speakWord} onPhrase={goToColloc} />
         )}
 
         {entry && !blankEntry && entry.lang === 'de' && (
-          <GermanEntryView entry={entry as DeEntry} speakLocale={speakLocale} onWord={goToWord} speak={speakWord} onColloc={goToColloc} />
+          <GermanEntryView entry={entry as DeEntry} speakLocale={speakLocale} onWord={goToWord} speak={speakWord} onPhrase={goToColloc} />
         )}
 
         {entry && !blankEntry && entry.lang === 'ja' && (
@@ -2253,7 +2377,7 @@ export default function App() {
               而在此之前**没有任何东西对账** ⇒ 已做成闸 `dispatch-audit.ts`。 */}
         {entry && !blankEntry && !['en', 'it', 'fr', 'pt', 'de', 'ja', 'ko', 'vi', 'ru'].includes(entry.lang) && (
           entry.lang === 'es'
-            ? <SpanishEntryView entry={entry as SpanishEntry} speakLocale={speakLocale} onWord={goToWord} speak={speakWord} onColloc={goToColloc} />
+            ? <SpanishEntryView entry={entry as SpanishEntry} speakLocale={speakLocale} onWord={goToWord} speak={speakWord} onPhrase={goToColloc} />
             : (
               <div className="detail-error">
                 <p>「{entry.lang}」的展示层还没接上 —— 数据可能在库里，但这一版读不出来。</p>
@@ -2261,7 +2385,7 @@ export default function App() {
             )
         )}
 
-        {colloc && <CollocationView detail={colloc} onWord={goToWord} />}
+        {colloc && <PhraseView detail={colloc} onWord={goToWord} />}
 
         {!entry && !colloc && entryLoading && <div className="detail-loading">加载中…</div>}
 
@@ -2291,7 +2415,7 @@ export default function App() {
             ⚠️ `!colloc` 与 `!selectedColloc` 两个都要：前者挡"已经拿到数据"，
                后者挡"正在加载"那一瞬 —— 少任何一个都会闪一下欢迎页。
             ⚠️ 再加第三种落点时**必须回来加一条**。契约闸
-               `contract-check-colloc.tsx` 的 `checkEmptyStateGuard()` 会盯着这一行：
+               `contract-check-phrase.tsx` 的 `checkEmptyStateGuard()` 会盯着这一行：
                它把所有 `selected*` 状态从源码里读出来，逐个要求出现在这个判据里，
                所以漏加会当场报红，而不是等用户截图
                （`[[lesson-must-become-mechanism]]`）。 */}
@@ -2685,9 +2809,10 @@ export function splitColloc(text: string, zh: string | null): { text: string; zh
   return ts.map((t, i) => ({ text: t, zh: zs[i] ?? null }));
 }
 
-export function EnglishEntryView({ entry, speakLocale, onWord, speak }: {
+export function EnglishEntryView({ entry, speakLocale, onWord, speak, onPhrase }: {
   entry: EnEntry; speakLocale: string; onWord: (w: string) => void;
   speak: (word: string, locale: string) => void;
+  onPhrase?: (text: string) => void;
 }) {
   const r = entry.rulers;
   // 2026-12-01（用户定）：ECDICT 的「暂无…释义」不是释义。`paternate` 只有这一句，
@@ -2840,21 +2965,11 @@ export function EnglishEntryView({ entry, speakLocale, onWord, speak }: {
   // 2026-12-01（用户定）：搭配的「↗」跳到它所属的那条义项。义项 `<li>` 上有
   //   `id="sense-<id>"`，只加属性、不加任何视觉元素；滚到中间并短暂高亮。
   // 2026-12-09：跳转逻辑抽到 `useSenseJump`（en/es/it/fr 共用）。
-  // 2026-11-30（用户定）：把带 `collocation` 标签的例句（短语级用法，7,331 条）
-  //   从义项例句里拆出来，单独成「搭配 / 固定短语」区块 —— 它们不是整句。
-  // 拆分规则在模块级 `splitColloc()`（导出给展示闸 F6 共用同一份判据）。
-  //   ⚠️ 也收词条级里带 `collocation` 标签的（`synplanar conformation` 那一类）——
-  //   它们性质就是搭配，只是没挂义项、不能跳转；原来按「有没有义项」分流，会被
-  //   错放进「其他例句」。
+  // 2026-11-30（用户定）：带 `collocation` 标签的例句不进普通例句区。
+  // 2026-12-11（P2）：多词表达**直接读 `phrase` 表**（A 已按 splitColloc 拆分、
+  //   `/` 已归一后入表；C 把 7,679 条短语词条连到组成词）。
   const isColloc = (x: EnExample) => (x.tags ?? '').split('|').includes('collocation');
-  const collocationItems = [...new Map([
-    ...entry.senses.flatMap((s) => s.examples.filter(isColloc)
-      .flatMap((x) => splitColloc(x.text, x.zh)
-        .map((c) => [c.text, { ...c, text: normCollocSlash(c.text), src: null, senseId: x.senseId }] as const))),
-    ...entry.looseExamples.filter(isColloc)
-      .flatMap((x) => splitColloc(x.text, x.zh)
-        .map((c) => [c.text, { ...c, text: normCollocSlash(c.text), src: null, senseId: x.senseId }] as const)),
-  ]).values()];
+  const phraseItems = entry.collocations;
   // 词源编号：**按出场顺序重排**，理由见 `etymOrder()`（两个来源的编号不同源）。
   const enEtymOrder = etymOrder(senseGroups);
   // 2026-11-30（用户定）：每个词源分支下有多少条义项 —— 给词源标题用。
@@ -3327,8 +3442,7 @@ export function EnglishEntryView({ entry, speakLocale, onWord, speak }: {
                   <div className="sense-altof">
                     {/* 🔴 同上：**3,132 条义项有 ≥2 个异体目标**。 */}
                     异体：{s.altOf.map((a, i) => (
-                      <span className="rel-item" key={i}>
-                        {a.clickable
+                      <span className="rel-item" key={i}>{i > 0 && '、'}{a.clickable
                           ? <a className="rel-link" href={`#${hashFor(a.target)}`}
                               onClick={(ev) => { ev.preventDefault(); onWord(a.target); }}>{a.target}</a>
                           : a.target}
@@ -3526,7 +3640,7 @@ export function EnglishEntryView({ entry, speakLocale, onWord, speak }: {
       />
 
       {/* 2026-11-30（用户定）：搭配独立成区块（源头标 `collocation` 的短语用法）。 */}
-      <CollocationSection items={collocationItems} lang="en" onJumpSense={jumpToSense} />
+      <PhraseSection items={phraseItems} lang="en" onPhrase={onPhrase} onJumpSense={jumpToSense} />
 
       {/* 2026-12-01：词条级例句（没挂到任何义项的那些，131 条 / 82 词）。
           原来服务层的 `JOIN sense` 把它们全滤掉了，一条到不了读者。 */}
@@ -3642,9 +3756,9 @@ function SenseChips({ sense }: { sense: SpanishSense | SpanishUnifiedSense }) {
 //      「只断言首屏那一段」也要跟着改回去 —— 它们现在断言的是**全部义项**。
 
 
-export function SpanishEntryView({ entry, speakLocale, onWord, speak, onColloc }: {
+export function SpanishEntryView({ entry, speakLocale, onWord, speak, onPhrase }: {
   entry: SpanishEntry; speakLocale: string; onWord: (w: string) => void;
-  onColloc?: (text: string) => void;
+  onPhrase?: (text: string) => void;
   speak: (word: string, locale: string) => void;
 }) {
   // 2026-11-30（用户定）：**本机没有该语言的语音时，发音按钮不再装作能读**。
@@ -3703,16 +3817,11 @@ export function SpanishEntryView({ entry, speakLocale, onWord, speak, onColloc }
   //   「其他例句」只收 `senseId == null` 的，于是这批在页面上彻底消失。
   //   ⇒ 「其他例句」的判据改成**所有没落到可见义项的例句**，一条都不丢。
   const esVisibleSenseIds = new Set(entry.unifiedSenses.map((s) => s.id));
-  // 2026-12-09（B42 的 es 先行）：例句标签里的 `collocation` 是真搭配（617 条），
-  //   从普通例句拆出来放「搭配」区；LLM 的 `entry.collocations` 先不显示（B41）。
+  // 2026-12-09（B42 的 es 先行）：例句标签里的 `collocation` 不进普通例句区。
+  // 2026-12-11（P2）：多词表达**直接读 `phrase` 表**（A 已按 splitColloc 拆分入表）。
   const isCollocEs = (x: (typeof entry.examples)[number]) =>
     (x.tags ?? '').split('|').includes('collocation');
-  // es 这 617 条本来就是短搭配；**不拆**分号/逗号（`quedar bien; quedar mal`
-  //   拆开后原文不在页面上，契约闸会按原文逐条查）。整条保留。
-  const esCollocationItems = [...new Map(
-    entry.examples.filter(isCollocEs).map((x) =>
-      [x.text, { text: x.text, zh: x.zh, src: null, senseId: x.senseId }] as const),
-  ).values()];
+  const esPhraseItems = entry.collocations;
   const esLooseExamples = entry.examples.filter(
     (x) => (x.senseId == null || !esVisibleSenseIds.has(x.senseId)) && !isCollocEs(x));
   // 2026-12-02（用户定，照 en 的释义板块）：
@@ -4363,7 +4472,7 @@ export function SpanishEntryView({ entry, speakLocale, onWord, speak, onColloc }
       />
 
       {/* 2026-12-09（B42 es 先行）：只显示有出处的例句搭配；LLM 表先不显示。 */}
-      <CollocationSection items={esCollocationItems} lang="es" onJumpSense={jumpToSense} />
+      <PhraseSection items={esPhraseItems} lang="es" onPhrase={onPhrase} onJumpSense={jumpToSense} />
 
       {/* 没落到可见义项的例句（`src_gloss` 匹配不上，或义项本身没有中文）：
           仍要显示，只是归不到某条义项下。判据见 `esLooseExamples`。 */}
@@ -4579,20 +4688,22 @@ function CollapsibleExamples<T>({ items, limit, render, step = 10, inList = fals
 }) {
   const { limit: n, rest, more, less } = usePaged(items.length, limit, step);
   const More = inList ? 'li' : 'span';
+  const showMore = rest > 0;
+  const showLess = !expandAll() && n > limit;
   return (
     <>
       {items.slice(0, n).map(render)}
-      {rest > 0 && (
-        <More className={inList ? 'sense-more-row' : undefined}>
-          {/* `ex-more` ＝「这是例句的展开按钮」，例句总开关按它一起隐藏（`hide-examples`）。 */}
-          <button className="rel-more ex-more" type="button" onClick={more}>
-            再显示 {Math.min(step, rest)} 条（剩 {rest}）
-          </button>
-        </More>
-      )}
-      {!expandAll() && n > limit && (
-        <More className={inList ? 'sense-more-row' : undefined}>
-          <button className="rel-more ex-more" type="button" onClick={less}>收起</button>
+      {/* 2026-12-14：展开与收起合并到**同一个容器**（原来各占一个 li，会排成两行）。 */}
+      {(showMore || showLess) && (
+        <More className={inList ? 'sense-more-row' : 'ex-more-row'}>
+          {showMore && (
+            <button className="rel-more ex-more" type="button" onClick={more}>
+              再显示 {Math.min(step, rest)} 条（剩 {rest}）
+            </button>
+          )}
+          {showLess && (
+            <button className="rel-more ex-more" type="button" onClick={less}>收起</button>
+          )}
         </More>
       )}
     </>
@@ -4737,9 +4848,9 @@ function FrRelationGroups({ groups, onWord, allowAll = false }: {
   );
 }
 
-export function ItalianEntryView({ entry, speakLocale, onWord, speak, onColloc }: {
+export function ItalianEntryView({ entry, speakLocale, onWord, speak, onPhrase }: {
   entry: ItEntry; speakLocale: string; onWord: (w: string) => void;
-  onColloc?: (text: string) => void;
+  onPhrase?: (text: string) => void;
   speak: (word: string, locale: string) => void;
 }) {
   // 2026-11-30（用户定）：**本机没有该语言的语音时，发音按钮不再装作能读**。
@@ -4784,20 +4895,11 @@ export function ItalianEntryView({ entry, speakLocale, onWord, speak, onColloc }
   const [openMorePron, setOpenMorePron] = useState(false);
   // 分组结果在两处用到（渲染、以及算词源序号），先算一次。
   // 2026-12-08（用户定 B）：先按词源聚拢（it 385 个词形受影响，如 `cocco`）。
-  // 2026-12-09（B42 的 it 先行）：例句标签里的 `collocation` 是真搭配（210 条），
-  //   从普通例句拆出来放「搭配」区；LLM 的 `entry.collocations` 先不显示（B41）。
+  // 2026-12-09（B42 的 it 先行）：例句标签里的 `collocation` 不进普通例句区。
+  // 2026-12-11（P2）：多词表达**直接读 `phrase` 表**（A 已入表）。
   const isCollocIt = (x: { tags?: string | null }) =>
     (x.tags ?? '').split('|').includes('collocation');
-  // ⚠️ it 的义项例句在 `s.examples`，`entry.examples` 只有挂不上义项的那批 ——
-  //   只扫后者会漏掉 `coatto` 的 `domicilio coatto` 这类义项级搭配。
-  const itAllExamples = [...entry.senses.flatMap((s) => s.examples), ...entry.examples];
-  const itCollocationItems = [...new Map(
-    itAllExamples.filter(isCollocIt).map((x) =>
-      [x.text, {
-        text: x.text, zh: (x as { zh?: string | null }).zh ?? null, src: null,
-        senseId: (x as { senseId?: number | null }).senseId ?? null,
-      }] as const),
-  ).values()];
+  const itPhraseItems = entry.collocations;
   const itLooseExamples = entry.examples.filter((x) => !isCollocIt(x));
   const itGroups = groupItSenses(sensesByEtymFirstSeen(entry.senses));
   const jumpToSense = useSenseJump(itGroups, setOpenItGroups);
@@ -5123,7 +5225,7 @@ export function ItalianEntryView({ entry, speakLocale, onWord, speak, onColloc }
                         {s.altOf.length > 0 && (
                           <div className="sense-altof">
                             异体：{s.altOf.map((a, i) => (
-                              <span className="rel-item" key={i} title={a.zh ?? undefined}>{a.target}</span>
+                              <span className="rel-item" key={i} title={a.zh ?? undefined}>{i > 0 && '、'}{a.target}</span>
                             ))}
                           </div>
                         )}
@@ -5312,7 +5414,7 @@ export function ItalianEntryView({ entry, speakLocale, onWord, speak, onColloc }
       />
 
       {/* 2026-12-09（B42 it 先行）：只显示有出处的例句搭配；LLM/kaikki 表先不显示。 */}
-      <CollocationSection items={itCollocationItems} lang="it" onJumpSense={jumpToSense} />
+      <PhraseSection items={itPhraseItems} lang="it" onPhrase={onPhrase} onJumpSense={jumpToSense} />
 
       {/* 挂不上具体义项的例句（39.0% 挂上了，其余在这里成块）。
           🔴 不硬塞进第一条义项 —— 那等于替源头做了一个它没做的判断，
@@ -5546,9 +5648,9 @@ function FrText({ text: raw }: { text: string }) {
   );
 }
 
-export function FrenchEntryView({ entry, speakLocale, onWord, speak, onColloc }: {
+export function FrenchEntryView({ entry, speakLocale, onWord, speak, onPhrase }: {
   entry: FrEntry; speakLocale: string; onWord: (w: string) => void;
-  onColloc?: (text: string) => void;
+  onPhrase?: (text: string) => void;
   speak: (word: string, locale: string) => void;
 }) {
   // 2026-11-30（用户定）：**本机没有该语言的语音时，发音按钮不再装作能读**。
@@ -5575,13 +5677,10 @@ export function FrenchEntryView({ entry, speakLocale, onWord, speak, onColloc }:
     return () => document.body.classList.remove('fr-minimal');
   }, [applyMinimal, minimal]);
   // 2026-12-08（用户定 B）：分组前按词源聚拢，同一支词源不再被别的词源切成两块。
-  // 2026-12-09（B42 的 fr 先行）：源头标 `collocation` 的例句是**真搭配**
-  //   （3,080 条里 98% ≤8 词），从普通例句里拆出来单独成「搭配」区。
+  // 2026-12-09（B42 的 fr 先行）：源头标 `collocation` 的例句不进普通例句区。
+  // 2026-12-11（P2）：多词表达**直接读 `phrase` 表**（A 信号已按 splitColloc 拆分入表）。
   const isCollocFr = (x: FrExample) => (x.tags ?? '').split('|').includes('collocation');
-  const frCollocationItems = [...new Map(
-    entry.examples.filter(isCollocFr).flatMap((x) =>
-      splitColloc(x.text, x.zh).map((c) => [c.text, { ...c, src: null, senseId: x.senseId }] as const)),
-  ).values()];
+  const frPhraseItems = entry.collocations;
   const frGroups = groupFrSenses(sensesByEtymFirstSeen(entry.senses));
   const jumpToSense = useSenseJump(frGroups, setOpenFrGroups);
   const frEtymOrder = etymOrder(frGroups);
@@ -5922,8 +6021,7 @@ export function FrenchEntryView({ entry, speakLocale, onWord, speak, onColloc }:
                     {s.altOf.length > 0 && (
                       <div className="sense-altof">
                         异体：{s.altOf.map((a, ai) => (
-                          <span className="rel-item" key={ai} title={a.zh ?? undefined}>
-                            {a.clickable
+                          <span className="rel-item" key={ai} title={a.zh ?? undefined}>{ai > 0 && '、'}{a.clickable
                               ? <a className="rel-link" href={`#${hashFor(a.target)}`}
                                    onClick={(e) => { e.preventDefault(); onWord(a.target); }}>{a.target}</a>
                               : a.target}
@@ -6121,7 +6219,7 @@ export function FrenchEntryView({ entry, speakLocale, onWord, speak, onColloc }:
 
       {/* 2026-12-09（B42 fr 先行）：只显示**有出处**的例句搭配；LLM 生成的
           `entry.collocations` 暂不显示（B41 的方向，其余门后续统一）。 */}
-      <CollocationSection items={frCollocationItems} lang="fr" onJumpSense={jumpToSense} />
+      <PhraseSection items={frPhraseItems} lang="fr" onPhrase={onPhrase} onJumpSense={jumpToSense} />
 
       {/* 没挂上义项的例句（22.6%，见 docs/FR_PLAN.md 阶段 5 补记）。
           🔴 仍要显示，只是归不到某条义项下 —— 它们挂不上是**我们挂载失败或义项缺口**，
@@ -6270,8 +6368,8 @@ function ptCleanRef(raw: string | null): string | null {
   return s.length >= 2 ? s : null;     // 剩不到两个字符的（`.`、`,`）不展示
 }
 
-export function PortugueseEntryView({ entry, onWord, speak, onColloc }: {
-  onColloc?: (text: string) => void;
+export function PortugueseEntryView({ entry, onWord, speak, onPhrase }: {
+  onPhrase?: (text: string) => void;
   entry: PtEntry; onWord: (w: string) => void;
   speak: (word: string, locale: string) => void;
 }) {
@@ -6289,14 +6387,11 @@ export function PortugueseEntryView({ entry, onWord, speak, onColloc }: {
   // 2026-12-10（用户定 B）：分组前按词源首次出现聚拢，同一支词源不再被别的词源切成两块。
   const ptGroups = groupPtSenses(sensesByEtymFirstSeen(entry.senses));
   const ptEtymOrder = etymOrder(ptGroups);
-  // 2026-12-10（B42 pt 先行）：源头标 `collocation` 的例句是**真搭配**，
-  // 从普通例句里拆出来单独成「搭配」区；LLM 生成的 `entry.collocations`
-  // 先不显示（B41 方向，其余门后续统一）。
+  // 2026-12-10（B42 pt 先行）：源头标 `collocation` 的例句不进普通例句区。
+  // 2026-12-11（P2）：多词表达改成**直接读 `phrase` 表**（与 de 同一条路），
+  //   A 信号那 118 条已入表；不再在渲染时从例句里剥离。
   const isCollocPt = (x: PtExample) => (x.tags ?? '').split('|').includes('collocation');
-  const ptCollocationItems = [...new Map(
-    entry.examples.filter(isCollocPt).flatMap((x) =>
-      splitColloc(x.text, x.zh).map((c) => [c.text, { ...c, src: null, senseId: x.senseId }] as const)),
-  ).values()];
+  const ptPhraseItems = entry.collocations;
   const jumpToSense = useSenseJump(ptGroups, setOpenPtGroups);
   const posParts = entry.pos ? entry.pos.split('/') : [];
   // 🔴 2026-11-26：例句不再限量（见 `deShownExamples` 注释）—— 全部进
@@ -6523,9 +6618,8 @@ export function PortugueseEntryView({ entry, onWord, speak, onColloc }: {
                     {s.altOf.length > 0 && (
                       <div className="sense-altof">
                         {/* 2026-12-10（用户定）：与词条级、与 fr/es/it 统一「异体：」，不用裸箭头。 */}
-                        异体：{s.altOf.map((a) => (
-                          <span className="alt-of" key={a.target}>
-                            {a.clickable
+                        异体：{s.altOf.map((a, i) => (
+                          <span className="alt-of" key={a.target}>{i > 0 && '、'}{a.clickable
                               ? <a className="rel-link" href={`#${hashFor(a.target)}`}
                                    onClick={(e) => { e.preventDefault(); onWord(a.target); }}>{a.target}</a>
                               : <span className="alt-of-plain">{a.target}</span>}
@@ -6687,7 +6781,7 @@ export function PortugueseEntryView({ entry, onWord, speak, onColloc }: {
         baseLabel={entry.inflections.length > 0 ? '所属词条' : '参见'}
       />
 
-      <CollocationSection items={ptCollocationItems} lang="pt" onColloc={onColloc} onJumpSense={jumpToSense} />
+      <PhraseSection items={ptPhraseItems} lang="pt" onPhrase={onPhrase} onJumpSense={jumpToSense} />
 
       {/* 🔴 真人录音。fr 那轮的头号事故就在这里：库里 39 万条 URL，
           而 `french.ts` 里 `FROM audio` 出现 **0 次** —— 一个用户都看不见。
@@ -6900,9 +6994,46 @@ function groupDeSenses(senses: DeSense[]): {
   return groups;
 }
 
-export function GermanEntryView({ entry, speakLocale, onWord, speak, onColloc }: {
+/** 多词表达：按 kind 分三组渲染（2026-12-11 P1-de）。
+ *  数据来自 `collocation` 表（服务层已按 `hidden=0` 过滤），不再在渲染时剥离例句。
+ *  ⚠️ 组序按用户 2026-12-11 的决定：固定表达 / 谚语 在「搭配」之前。 */
+// 用户 2026-12-11 定：不用「多词表达」（MWE 直译、偏术语），改用「短语与习语」。
+const PHRASE_SECTION_TITLE = '短语与习语';
+
+// 2026-12-14 用户定：**不做映射**，5 个 kind 各自成组，让读者自己判断。
+//   每个词条只显示实际有数据的组（多数词只有 1～2 组）。
+const PHRASE_GROUPS: Array<[string, string[]]> = [
+  ['固定表达', ['expression']],
+  ['谚语', ['proverb']],
+  ['搭配', ['collocation']],
+  ['习语', ['idiom']],
+  ['格言', ['saying']],
+];
+
+function DePhraseSection({ items, onPhrase, onJumpSense }: {
+  items: DePhrase[];
+  onPhrase?: (text: string) => void;
+  onJumpSense?: (id: number) => void;
+}) {
+  if (items.length === 0) return null;
+  return (
+    <section className="entry-section de-phrases">
+      <PhraseHead showLegend={!!onJumpSense && items.some((x) => x.senseId != null && x.src != null)} />
+      {PHRASE_GROUPS.map(([label, kinds]) => {
+        const rows = items.filter((x) => kinds.includes(x.kind));
+        if (rows.length === 0) return null;
+        return (
+          <PhraseGroup key={label} label={label} rows={rows} lang="de"
+            onPhrase={onPhrase} onJumpSense={onJumpSense} />
+        );
+      })}
+    </section>
+  );
+}
+
+export function GermanEntryView({ entry, speakLocale, onWord, speak, onPhrase }: {
   entry: DeEntry; speakLocale: string; onWord: (w: string) => void;
-  onColloc?: (text: string) => void;
+  onPhrase?: (text: string) => void;
   speak: (word: string, locale: string) => void;
 }) {
   // 2026-11-30（用户定）：**本机没有该语言的语音时，发音按钮不再装作能读**。
@@ -6929,10 +7060,6 @@ export function GermanEntryView({ entry, speakLocale, onWord, speak, onColloc }:
   // B42：源头标 `collocation` 的例句是真搭配。de 实测 **0 条**（例句标签只有 190 条
   // `figurative`）。规则先接上：将来某版补了标签，这一处不用再改一遍。
   const isCollocDe = (x: DeExample) => (x.tags ?? '').split('|').includes('collocation');
-  const deCollocationItems = [...new Map(
-    entry.examples.filter(isCollocDe).flatMap((x) =>
-      splitColloc(x.text, x.zh).map((c) => [c.text, { ...c, src: null, senseId: x.senseId }] as const)),
-  ).values()];
   const jumpToSense = useSenseJump(deGroups, setOpenDeGroups);
   const posParts = entry.pos ? entry.pos.split('/') : [];
   const isVerb = posParts.includes('v');
@@ -7025,7 +7152,6 @@ export function GermanEntryView({ entry, speakLocale, onWord, speak, onColloc }:
   const basePaged = usePaged(baseInfl.length, 24, 24);
   const derivPaged = usePaged(entry.derivedForms.length, 24, 24);
   const deWordRelations = entry.relations.filter((g) => !DE_IDIOM_RELATION_KINDS.has(g.kind));
-  const deIdiomRelations = entry.relations.filter((g) => DE_IDIOM_RELATION_KINDS.has(g.kind));
 
   return (
     <article className="entry-detail">
@@ -7183,9 +7309,8 @@ export function GermanEntryView({ entry, speakLocale, onWord, speak, onColloc }:
                             )}
                             {s.altOf.length > 0 && (
                               <div className="sense-altof">
-                                异体：{s.altOf.map((a) => (
-                                  <span className="alt-of" key={a.target}>
-                                    {a.clickable
+                                异体：{s.altOf.map((a, i) => (
+                                  <span className="alt-of" key={a.target}>{i > 0 && '、'}{a.clickable
                                       ? <a className="rel-link" href={`#${hashFor(a.target)}`}
                                            onClick={(e) => { e.preventDefault(); onWord(a.target); }}>{a.target}</a>
                                       : <span className="alt-of-plain">{a.target}</span>}
@@ -7194,9 +7319,13 @@ export function GermanEntryView({ entry, speakLocale, onWord, speak, onColloc }:
                                 ))}
                               </div>
                             )}
-                            {s.relations.length > 0 && (
+                            {/* 2026-12-11 P1：习语/谚语已进 `collocation` 表、在「多词表达」区渲染；
+                                关系边里的同类不再画第二遍（数据仍在，只是不展示）。 */}
+                            {s.relations.some((g) => !DE_IDIOM_RELATION_KINDS.has(g.kind)) && (
                               <div className="sense-rels">
-                                <DeRelationGroups groups={s.relations} onWord={onWord} />
+                                <DeRelationGroups
+                                  groups={s.relations.filter((g) => !DE_IDIOM_RELATION_KINDS.has(g.kind))}
+                                  onWord={onWord} />
                               </div>
                             )}
                             <CollapsibleExamples
@@ -7424,21 +7553,11 @@ export function GermanEntryView({ entry, speakLocale, onWord, speak, onColloc }:
         </section>
       )}
 
-      {/* 习语/谚语不是「词」，按 DISPLAY_STANDARD §7.1 不进词汇关系表；
-          de 把它们存在关系边里（entry 级 9,802 条），单独成一块，数据一条不丢。
-          🔴 2026-12-11（用户定）：这个板块放在「搭配」**之前** ——
-            习语/谚语比搭配更重要（搭配表全是豆包、按 B41 隐藏，习语有 kaikki 出处）。 */}
-      {deIdiomRelations.length > 0 && (
-        <section className="entry-section de-idiom-relations">
-          <h3>习语与谚语</h3>
-          <DeRelationGroups groups={deIdiomRelations} onWord={onWord} allowAll />
-        </section>
-      )}
-
-      {/* 搭配：2026-12-07 用户定 B41 —— LLM 生成的 `entry.collocations` 词条页不显示。
-          de 的搭配表 **100% 是豆包**（16,783 条），例句里没有 `collocation` 标签
-          ⇒ 词条页现在没有「搭配」区（用户 2026-12-10 确认）。B42 的替代层先接上。 */}
-      <CollocationSection items={deCollocationItems} lang="de" onColloc={onColloc} onJumpSense={jumpToSense} />
+      {/* 2026-12-11（P1）：多词表达统一从 `collocation` 表读，不再从关系边/例句现剥离。
+          并列三组：固定表达（expression+idiom）/ 谚语（proverb+saying）/ 搭配（collocation）。
+          用户定：习语/谚语比搭配重要 ⇒ 这两组排在搭配之前。
+          LLM 行 hidden=1、服务层已经过滤 ⇒ 这里只会有 B/C 行。 */}
+      <DePhraseSection items={entry.collocations} onPhrase={onPhrase} onJumpSense={jumpToSense} />
 
       {entry.examples.some((x) => x.senseId === null && !isCollocDe(x)) && (
         <section className="entry-section examples-section">

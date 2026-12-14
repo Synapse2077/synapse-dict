@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""把 `dict.collocation` 拆成 `collocation` + `collocation_gloss` 两张表。2026-08-07。
+"""把 `dict.collocation` 拆成 `collocation` + `phrase_gloss` 两张表。2026-08-07。
 
 见 `docs/SCHEMA.md` §7.1。这是 v2 三处「目标语言出口」的第二处
 （第一处 `sense_gloss` 已建，第三处 `example_gloss` 待建）。
@@ -30,8 +30,8 @@
 实测 **28,960 条 100% 干净切开**（旧判据 99.48%），西语部分无一含汉字。
 
 ═══ 结构 ═══
-    collocation(id, word_id, sense_id, text, rank)
-    collocation_gloss(collocation_id, lang, text, src)
+    phrase(id, word_id, sense_id, text, rank, src, text_norm)
+    phrase_gloss(phrase_id, lang, text, src)
 
 `sense_id` 本轮全为 NULL：`pie de página`(页脚) 与 `pie de mesa`(桌脚) 分属不同义项，
 但把搭配挂回义项需要语义判断，是编纂工作，不是这一步的机械转换。列先建出来。
@@ -42,8 +42,8 @@
 ③ 抽样：本步骤是确定性转换，无需判断的部分，故不适用
 
 用法（在仓库根）：
-    python3 -m es.pipeline.build_collocation_layer
-    python3 -m es.pipeline.build_collocation_layer --apply
+    python3 -m es.pipeline.build_phrase_layer
+    python3 -m es.pipeline.build_phrase_layer --apply
 """
 import argparse
 import collections
@@ -62,9 +62,9 @@ CJK = re.compile(r"[一-鿿　-〿＀-￯]")
 # 出处：整层来自 `b_translate.py` 的 `col` 字段，豆包凭记忆写的，无外部来源。
 # ⚠️ 不写具体模型 id —— 当时 `DOUBAO_MODEL_BATCH_LITE` 解析成哪个版本已查不到了。
 SRC = "llm:doubao"
-TABLES = ("collocation", "collocation_gloss")
+TABLES = ("phrase", "phrase_gloss")
 DDL = [
-    """CREATE TABLE collocation (
+    """CREATE TABLE phrase (
          id       INTEGER PRIMARY KEY AUTOINCREMENT,
          word_id  INTEGER NOT NULL,     -- → dict.id
          sense_id INTEGER,              -- → sense.id；本轮全 NULL，挂回义项是编纂工作
@@ -77,18 +77,18 @@ DDL = [
          src      TEXT,
          UNIQUE(word_id, rank)
        )""",
-    """CREATE TABLE collocation_gloss (
-         collocation_id INTEGER NOT NULL,
+    """CREATE TABLE phrase_gloss (
+         phrase_id INTEGER NOT NULL,
          lang           TEXT NOT NULL,  -- zh / vi …（加语言只往这里加行）
          text           TEXT NOT NULL,
          src            TEXT,
-         PRIMARY KEY(collocation_id, lang)
+         PRIMARY KEY(phrase_id, lang)
        )""",
 ]
 IDX = [
-    "CREATE INDEX idx_col_word ON collocation(word_id)",
-    "CREATE INDEX idx_col_sense ON collocation(sense_id)",
-    "CREATE INDEX idx_colg_lang ON collocation_gloss(lang)",
+    "CREATE INDEX idx_phrase_word ON phrase(word_id)",
+    "CREATE INDEX idx_phrase_sense ON phrase(sense_id)",
+    "CREATE INDEX idx_phrase_gloss_lang ON phrase_gloss(lang)",
 ]
 
 
@@ -135,10 +135,10 @@ def verify(con) -> None:
     """闸① 从新表重建 `dict.collocation`，逐字节比对（100%，非抽样）。"""
     print("\n═══ 闸① 可逆性回核（全量，非抽样）═══")
     zh = dict(con.execute(
-        "SELECT collocation_id, text FROM collocation_gloss WHERE lang='zh'"))
+        "SELECT phrase_id, text FROM phrase_gloss WHERE lang='zh'"))
     rebuilt = collections.defaultdict(list)
     for cid, did, rank, text in con.execute(
-            "SELECT id, word_id, rank, text FROM collocation ORDER BY word_id, rank"):
+            "SELECT id, word_id, rank, text FROM phrase ORDER BY word_id, rank"):
         z = zh.get(cid)
         rebuilt[did].append(f"{text} {z}" if z else text)
 
@@ -170,8 +170,8 @@ def main() -> None:
     con.close()
     for k, v in stat.most_common():
         print(f"  {k:<22}{v:>8,}")
-    print(f"\ncollocation       {len(cols):>8,}")
-    print(f"collocation_gloss {len(glosses):>8,}")
+    print(f"\nphrase            {len(cols):>8,}")
+    print(f"phrase_gloss {len(glosses):>8,}")
 
     print("\n═══ 闸② 不变量断言 ═══")
     ids = {c[0] for c in cols}
@@ -195,7 +195,7 @@ def main() -> None:
         print("\n未加 --apply，不写库。")
         return
 
-    with dbtool.session("build-collocation-layer", expect={}) as s:
+    with dbtool.session("build-phrase-layer", expect={}) as s:
         for t in TABLES:
             s.execute(f"DROP TABLE IF EXISTS {t}")
         for d in DDL:
@@ -203,9 +203,9 @@ def main() -> None:
         for i in IDX:
             s.execute(i)
         s.executemany(
-            "INSERT INTO collocation (id, word_id, rank, text, src) VALUES (?,?,?,?,?)", cols)
+            "INSERT INTO phrase (id, word_id, rank, text, src) VALUES (?,?,?,?,?)", cols)
         s.executemany(
-            "INSERT INTO collocation_gloss (collocation_id, lang, text, src) "
+            "INSERT INTO phrase_gloss (phrase_id, lang, text, src) "
             "VALUES (?,?,?,?)", glosses)
 
     con = sqlite3.connect(f"file:{paths.DB}?mode=ro", uri=True)
@@ -213,12 +213,12 @@ def main() -> None:
     print("\n落库核对：")
     for t in TABLES:
         print(f"  {t:<20}{q(f'SELECT COUNT(*) FROM {t}'):>8,}")
-    print(f"  悬空 word_id {q('SELECT COUNT(*) FROM collocation WHERE word_id NOT IN (SELECT id FROM dict)')}")
+    print(f"  悬空 word_id {q('SELECT COUNT(*) FROM phrase WHERE word_id NOT IN (SELECT id FROM dict)')}")
     verify(con)
-    need_vi = q("SELECT COUNT(*) FROM collocation c WHERE NOT EXISTS ("
-                "SELECT 1 FROM collocation_gloss g "
-                "WHERE g.collocation_id=c.id AND g.lang='vi')")
-    print(f"\n⭐ 加一门语言 = 往 collocation_gloss 加行。缺越南语的搭配：{need_vi:,}")
+    need_vi = q("SELECT COUNT(*) FROM phrase c WHERE NOT EXISTS ("
+                "SELECT 1 FROM phrase_gloss g "
+                "WHERE g.phrase_id=c.id AND g.lang='vi')")
+    print(f"\n⭐ 加一门语言 = 往 phrase_gloss 加行。缺越南语的搭配：{need_vi:,}")
     con.close()
 
 

@@ -80,7 +80,7 @@ def texts_of(o):
 
 def main(lang):
     con = sqlite3.connect('file:data/db/synapse-dict-%s.sqlite?mode=ro' % lang, uri=True)
-    rows = con.execute("SELECT id, text, src FROM collocation").fetchall()
+    rows = con.execute("SELECT id, text, src FROM phrase").fetchall()
     con.close()
     # 短语 → 词序列；按首词建索引，扫语料时只比首词相同的那几条
     byfirst = defaultdict(list)

@@ -57,8 +57,8 @@ def scan(con):
     # 搭配去重：同 word_id+text 只留 rank 最小（＝ id 最小）的那条
     col = []
     for wid, text in con.execute(
-            "SELECT word_id, text FROM collocation GROUP BY word_id, text HAVING COUNT(*)>1"):
-        rows = con.execute("SELECT c.id, d.word, c.text FROM collocation c JOIN dict d ON d.id=c.word_id "
+            "SELECT word_id, text FROM phrase GROUP BY word_id, text HAVING COUNT(*)>1"):
+        rows = con.execute("SELECT c.id, d.word, c.text FROM phrase c JOIN dict d ON d.id=c.word_id "
                            "WHERE c.word_id=? AND c.text=? ORDER BY c.rank, c.id",
                            (wid, text)).fetchall()
         col.extend(rows[1:])              # 留第一条，其余藏掉
@@ -67,7 +67,7 @@ def scan(con):
 
 def gate(con):
     ok = True
-    for t, col in (("sense_relation", "target"), ("collocation", "text")):
+    for t, col in (("sense_relation", "target"), ("phrase", "text")):
         cols = {r[1] for r in con.execute("PRAGMA table_info(%s)" % t)}
         if "hidden" not in cols:
             print("🔴 %s 还没有 hidden 列" % t)
@@ -77,7 +77,7 @@ def gate(con):
     n1 = sum(1 for (t,) in con.execute(
         "SELECT target FROM sense_relation WHERE COALESCE(hidden,0)=0") if classify(t))
     n2 = con.execute("""SELECT COALESCE(SUM(k-1),0) FROM (
-        SELECT COUNT(*) k FROM collocation WHERE COALESCE(hidden,0)=0
+        SELECT COUNT(*) k FROM phrase WHERE COALESCE(hidden,0)=0
          GROUP BY word_id, text HAVING k>1)""").fetchone()[0]
     print("■ 读取路径上的括号残渣：%s 条" % f(n1))
     print("■ 读取路径上的重复搭配：%s 行" % f(n2))
@@ -105,7 +105,7 @@ def main():
         print("\n(未加 --apply，不写库)")
         return 0
     with dbtool.session("hide-relation-colloc-residue", expect={"__rows__": 0}) as s:
-        for t in ("sense_relation", "collocation"):
+        for t in ("sense_relation", "phrase"):
             cols = {r[1] for r in s.execute("PRAGMA table_info(%s)" % t)}
             if "hidden" not in cols:
                 s.execute("ALTER TABLE %s ADD COLUMN hidden INTEGER DEFAULT 0" % t)
@@ -113,7 +113,7 @@ def main():
             s.execute("UPDATE sense_relation SET hidden=1 WHERE id IN (%s)"
                       % ",".join(str(r[0]) for r in rel))
         if col:
-            s.execute("UPDATE collocation SET hidden=1 WHERE id IN (%s)"
+            s.execute("UPDATE phrase SET hidden=1 WHERE id IN (%s)"
                       % ",".join(str(r[0]) for r in col))
         s.written = len(rel) + len(col)
     print("\n■ 已藏关系 %s 条、搭配 %s 行" % (f(len(rel)), f(len(col))))

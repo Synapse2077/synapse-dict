@@ -53,6 +53,8 @@ type EsEntry = {
   unifiedSenses: Array<{ id: number; pos: string | null; title: string; detail: string | null;
     grammar: string[] }>;
   baseForms: string[]; inflNotes: string[];
+  /** 2026-12-11 P2：多词表达（`phrase` 表，hidden=0）。 */
+  collocations?: Array<{ text: string }>;
   /** 2026-12-03：短变化从词头徽标移到「变化形式」槽。 */
   plural: string | null; feminine: string | null;
   comparative: string | null; pp: string | null;
@@ -269,13 +271,23 @@ const CHECKS: Check[] = [
     hit: (e, html) => {
       const t = visibleText(html);
       const want: string[] = [];
+      // 2026-12-11（P2）：标了 `collocation` 的例句改走「多词表达」表（可能被拆分），
+      // 不再从例句区渲染 ⇒ 期望里也要排除。
+      const notColloc = (y: { tags?: string | null }) =>
+        !(y.tags ?? '').split('|').includes('collocation');
       for (const s of e.unifiedSenses) {   // 折叠已去掉，全部义项都铺例句
-        for (const x of e.examples.filter((y) => y.senseId === s.id).slice(0, 3)) want.push(x.text);
+        for (const x of e.examples.filter((y) => y.senseId === s.id && notColloc(y)).slice(0, 3)) want.push(x.text);
       }
-      for (const x of e.examples.filter((y) => !y.senseId).slice(0, 6)) want.push(x.text);
+      for (const x of e.examples.filter((y) => !y.senseId && notColloc(y)).slice(0, 6)) want.push(x.text);
       const miss = want.filter((x) => x && !t.includes(x.slice(0, 24)));
       return miss.length ? `${miss.length} 条组件挑中的例句没渲染` : null;
     },
+  },
+  {
+    // 2026-12-11（P2）：多词表达不再从例句标签剥离，**直接读 `phrase` 表**。
+    name: '🔴 表里的多词表达必须渲染',
+    hit: (e, html) => ((e.collocations ?? []).length > 0 && !/class="phrase-item"/.test(html))
+      ? `${(e.collocations ?? []).length} 条可见多词表达，页面没有搭配块` : null,
   },
   {
     // 2026-12-02（照 en）：es 库 `example.ref` 非空 31,589 条（62%），
@@ -336,7 +348,7 @@ const CHECKS: Check[] = [
       const stripped = html
         .replace(/<div class="sense-src[^"]*"[\s\S]*?<\/div>/g, '')   // EN/ES 原文锚点（可能带 is-clamped）
         .replace(/<div class="ex-es"[\s\S]*?<\/div>/g, '')       // 例句原文
-        .replace(/<div class="colloc-text"[\s\S]*?<\/div>/g, '');
+        .replace(/<div class="phrase-text"[\s\S]*?<\/div>/g, '');
       const t = visibleText(stripped);
       // 🔴 2026-09-13：`NaN` 不能用 `includes` 查。取样面扩到「有录音的 9,709 个词形」后
       //    `salitre` 当场报红 —— 它的中文详解里写着 **NaNO₂**（亚硝酸钠的化学式），

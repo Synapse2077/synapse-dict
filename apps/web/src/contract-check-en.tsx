@@ -318,16 +318,19 @@ const CHECKS: Check[] = [
       //    今天踩过一次：服务层把 `sense_id` 改名后构造处没跟，所有例句挂到 undefined 键上，
       //    服务层返回 0 条 ⇒ `want = 0` ⇒ 这条闸直接跳过、报绿，而页面上例句和搭配全没了。
       //    闸锚在「源头有多少条」，才能在数据丢了的时候响。
+      // 2026-12-11（P2）：标了 `collocation` 的例句改走「多词表达」表（可能被拆分），
+      // 不再从例句区渲染 ⇒ 期望只数**非搭配**例句。
       const want = (db.prepare(
-        'SELECT COUNT(*) AS c FROM example WHERE word = ? AND hidden = 0',
+        "SELECT COUNT(*) AS c FROM example WHERE word = ? AND hidden = 0 "
+        + "AND NOT (','||COALESCE(tags,'')||',') LIKE '%,collocation,%'",
       ).all(e.word) as Array<{ c: number }>)[0].c;
       // 🔴 2026-09-10 类名跟着组件换：`.example-chip` 原来是**首页药丸按钮**的样式，
       //    en 的书证错用了它，已改成共用的 `.sense-example` + `.ex-en`。
       // 2026-11-30：搭配类例句（`collocation`）已拆到独立的「搭配 / 固定短语」区块，
-      //   渲染成 `.colloc-text`。全是搭配的词（如 `637`、`%`）义项里没有 `.ex-en`，
+      //   渲染成 `.phrase-text`。全是搭配的词（如 `637`、`%`）义项里没有 `.ex-en`，
       //   但它们确实到达了读者 ⇒ 两种类名任一存在都算渲染过。
-      return want > 0 && !/class="ex-en"/.test(h) && !/class="colloc-text(?:\s|")/.test(h)
-        ? `${want} 条例句，HTML 里一条 .ex-en / .colloc-text 都没有` : null;
+      return want > 0 && !/class="ex-en"/.test(h) && !/class="phrase-text(?:\s|")/.test(h)
+        ? `${want} 条例句，HTML 里一条 .ex-en / .phrase-text 都没有` : null;
     },
   },
   {
@@ -338,6 +341,8 @@ const CHECKS: Check[] = [
         // 🔴 2026-09-10 不再折叠（用户：「不要擅自折叠信息」）⇒ 全部都该渲染
         for (const x of s.examples) {
           if (!x.zh) continue;
+          // 2026-12-11（P2）：搭配例句的中文已经挂在 `phrase_gloss`，不在例句区渲染。
+          if ((x.tags ?? '').split('|').includes('collocation')) continue;
           // 2026-11-30：搭配类的中文可能被展示层按分号拆成多段 —— **每段都要在页面上**。
           //   查整串会误报（拆开后中间那句分号不在同一位置）。
           const parts = norm(x.zh).split(/[；;，、]/).map((p) => p.trim()).filter(Boolean);
@@ -516,25 +521,14 @@ const CHECKS: Check[] = [
     },
   },
   {
-    // 2026-12-01（用户定）：搭配拆分规则的正确性。
-    //   组件用 `splitColloc()` 把一条 collocation 记录拆成多条；2026-11-30 的逗号规则
-    //   会把 `as you sow, so shall you reap`（谚语）、`abdication of the throne,
-    //   government, power, authority`（介词宾语列表）撕成残片 —— 实测纯逗号行 215 条
-    //   里 25 条确定被拆坏。F6 拿**同一个** `splitColloc()` 算「页面应该出现哪几条」：
-    //     多出来的 = 拆出了不该拆的碎片；少了的 = 该拆的没拆、或整条没渲染。
-    name: '🔴 F6 搭配拆分与规则对不上（句子被撕成碎片 / 该拆的没拆）',
+    // 2026-12-11（P2）：多词表达改为**直接读 `phrase` 表**，不再从例句标签剥离。
+    //    判据从「splitColloc 拆得对不对」改成「表里每条可见行都画出来、且不多画」。
+    name: '🔴 F6 表里的多词表达与页面不一致（漏画 / 多画）',
     hit: (e, h) => {
-      const expected = new Set<string>();
-      const add = (xs: Entry[]) => {
-        for (const x of xs) {
-          if (!(x.tags ?? '').split('|').includes('collocation')) continue;
-          // 2026-12-07：页面把 `/` 归一成 ` / `（`normCollocSlash`），期望值要用同一份。
-          for (const c of splitColloc(x.text, x.zh)) expected.add(norm(normCollocSlash(c.text)));
-        }
-      };
-      for (const s of e.senses) add(s.examples);
-      add(e.looseExamples);
-      const shown = [...h.matchAll(/class="colloc-text[^"]*"[^>]*>([^<]*)</g)].map((m) => norm(m[1]));
+      const cols = (e.collocations ?? []) as Array<{ text: string }>;
+      const expected = new Set(cols.map((c) => norm(c.text)));
+      const shown = [...h.matchAll(/class="phrase-text[^"]*"[^>]*>([^<]*)</g)]
+        .map((m) => norm(String(m[1] ?? '')));
       const shownSet = new Set(shown);
       const missing = [...expected].filter((t) => !shownSet.has(t));
       const extra = shown.filter((t) => !expected.has(t));
@@ -781,10 +775,10 @@ const MUTS: Mut[] = [
   // 把页面上第一条含逗号的搭配再按逗号拆一次 —— 模拟 2026-11-30 的无条件逗号拆分
   ['F6 逗号搭配又被无条件拆开（句子撕成碎片）',
     (h) => h.replace(
-      /<(\w+) class="colloc-text[^"]*"[^>]*>([^<]*,[^<]*)<\/\1>/,
+      /<(\w+) class="phrase-text[^"]*"[^>]*>([^<]*,[^<]*)<\/\1>/,
       (_m, _tag, txt: string) => {
         const [a, b] = txt.split(',').map((s) => s.trim());
-        return `<span class="colloc-text">${a}</span><span class="colloc-text">${b}</span>`;
+        return `<span class="phrase-text">${a}</span><span class="phrase-text">${b}</span>`;
       })],
   ['F4a 老词典层的中文学科标签被藏起来',
     (h, e) => {

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """翻译例句，落进 `example_gloss`。2026-08-07。
 
-三处「目标语言出口」的最后一处（`sense_gloss` ✅ / `collocation_gloss` ✅ / 本文件）。
+三处「目标语言出口」的最后一处（`sense_gloss` ✅ / `phrase_gloss` ✅ / 本文件）。
 `example` 表 50,766 条西语原句，**中文一条都没有**。
 
 ═══ 喂什么给模型 ═══

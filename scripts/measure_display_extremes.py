@@ -37,8 +37,8 @@ BLOCKS = {
  #    别让一个列名差异把整门语言报成「空」。
  '例句': ("SELECT COUNT(*) FROM example GROUP BY word",
           "SELECT word, COUNT(*) n FROM example GROUP BY word ORDER BY n DESC LIMIT 3"),
- '搭配': ("SELECT COUNT(*) FROM collocation GROUP BY word_id",
-          "SELECT d.word, COUNT(*) n FROM collocation x JOIN dict d ON d.id=x.word_id GROUP BY x.word_id ORDER BY n DESC LIMIT 3"),
+ '搭配': ("SELECT COUNT(*) FROM phrase GROUP BY word_id",
+          "SELECT d.word, COUNT(*) n FROM phrase x JOIN dict d ON d.id=x.word_id GROUP BY x.word_id ORDER BY n DESC LIMIT 3"),
  # 🔴 2026-11-23：`base_id IS NULL` 的 960 行会被当成一组（en 实测），
  #    于是「最大」报 960，而 top 的 join 一滤就只剩 be(38) —— 分布与最狠的例子自相矛盾。
  '变形形': ("SELECT COUNT(*) FROM inflection WHERE base_id IS NOT NULL GROUP BY base_id",

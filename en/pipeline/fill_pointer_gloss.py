@@ -35,6 +35,7 @@ _sys.path.insert(0, str(_pl.Path(__file__).resolve().parent.parent))
 
 import collections
 import json
+import re
 import sqlite3
 
 import dbtool
@@ -61,6 +62,28 @@ ALT_TEMPLATE = [
 ALT_DEFAULT = "异体"          # alt_of 本身的含义就是异体，兜底安全
 
 
+# 2026-12-14：`alt_of` 的多个目标是 kaikki **按逗号拆开的碎片**（BOGO →
+# `buy one` + `get one`，还有把说明文字当目标的）。拼碎片会得到
+# 「adulterer or adulteress、used as a human brand 的缩写」这种假展开。
+#   ⇒ 展开式以**英文释义**为准（`Acronym of buy one, get one (free).`）；
+#     太长或取不到就只写关系词（`缩写`），不拿残缺目标冒充完整展开。
+ALT_EXP = re.compile(r"^(?:acronym|abbreviation|initialism|short form|clipping|"
+                     r"alternative form|ellipsis|misspelling|obsolete form|"
+                     r"archaic form|dated form|variant|synonym) of (.+?)\.?$", re.I)
+
+
+def alt_text(con, sid, targets, word):
+    en = con.execute("SELECT text FROM sense_gloss WHERE sense_id=? AND lang='en'",
+                     (sid,)).fetchone()
+    m = ALT_EXP.match((en[0] if en else "").strip())
+    exp = " ".join(m.group(1).split()) if m else ""
+    if exp and len(exp) <= 60:
+        return "%s 的%s" % (exp, word)
+    if len(targets) == 1:
+        return "%s 的%s" % (targets[0], word)
+    return word
+
+
 def collect(con):
     q = con.execute
     have = {s for (s,) in q("SELECT sense_id FROM sense_gloss WHERE lang='zh'")}
@@ -69,10 +92,12 @@ def collect(con):
     for wid, base, lab in q("SELECT word_id, base, label_zh FROM inflection"):
         infl.setdefault((wid, lab), base)
     # 异体目标：义项级 alt_of（en 实测词条级 0 条）
+    # 2026-12-14：一个义项可能有**多个** alt_of 目标（kaikki 按逗号拆开：
+    #   BOGO → `buy one` + `get one`）。只取第一个会拼出「buy one 的缩写」。
     alt = {}
     for sid, t in q("SELECT sense_id, target FROM sense_relation "
-                    "WHERE kind='alt_of' AND sense_id IS NOT NULL"):
-        alt.setdefault(sid, t)
+                    "WHERE kind='alt_of' AND sense_id IS NOT NULL ORDER BY id"):
+        alt.setdefault(sid, []).append(t)
     rows, stat = [], collections.Counter()
     for sid, wid, rt in q("SELECT sense_id, word_id, raw_tags FROM sense_src "
                           "WHERE raw_tags LIKE '%\"form-of\"%' OR raw_tags LIKE '%\"alt-of\"%'"):
@@ -97,13 +122,14 @@ def collect(con):
             stat["⭐ 可补·变形"] += 1
             continue
         # ── 第二条路：异体
-        tgt = alt.get(sid)
-        if tgt is None:
+        tgts = alt.get(sid)
+        if not tgts:
             stat["🔴 既拼不出变形、也没有异体目标（留空）"] += 1
             continue
         ts = set(tags)
         word = next((zh for keys, zh in ALT_TEMPLATE if ts & set(keys)), ALT_DEFAULT)
-        rows.append((sid, "%s 的%s" % (tgt, word), SRC))
+        tgts = list(dict.fromkeys(tgts))
+        rows.append((sid, alt_text(con, sid, tgts, word), SRC))
         stat["⭐ 可补·异体"] += 1
     return rows, stat
 

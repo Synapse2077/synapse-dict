@@ -189,7 +189,7 @@
 
 ## 6. 搭配
 
-- 共用 `CollocationSection`，文本流：中文紧跟原文、自然折行；
+- 共用 `PhraseSection`，文本流：中文紧跟原文、自然折行；
 - 落点按来源定：表里有行（`src != null`，LLM/kaikki）→ 详情页；例句标签剥离（`src == null`）且 `senseId != null` → 跳义项；无义项归属 → 纯文本，**不给死链接**；
 - 搭配来自义项（`senseId != null`）时可点，跳到该义项
   （`useSenseJump`：展开折叠组 → 滚动 → `.sense-flash` 高亮）；
@@ -285,7 +285,7 @@ synonym → antonym → hypernym → hyponym → holonym → meronym → coordin
 5. **词形**：接 `WordFormsSection`，短形式进「变化形式」；
 6. **例句**：义项级与「其他例句」都用 `CollapsibleExamples`（默认 2、每次 +10）；
    出处 `—— ref`；标签句末；
-7. **搭配**：`CollocationSection` + `splitColloc` + `useSenseJump`；
+7. **搭配**：`PhraseSection` + `splitColloc` + `useSenseJump`；
 8. **词汇关系**：`<LANG>_RELATION_LABELS` / rank / 两列 grid / `allowAll`；
 9. **标签映射**：所有值域进 `dict-labels`，闸做全量查漏；
 10. **契约闸**：为本门建 `contract-check-<lang>.tsx`，至少覆盖
@@ -311,7 +311,7 @@ synonym → antonym → hypernym → hyponym → holonym → meronym → coordin
 | 词汇关系（标题/顺序/带词/grid/全部 N） | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — | — | — | — |
 | 义项性别三条件（阳/阴） | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — | — | — | — |
 | 词形 `WordFormsSection` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — | — | — | — |
-| 搭配 `CollocationSection` + 跳义项 | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️无数据 | — | — | — | — |
+| 搭配 `PhraseSection` + 跳义项 | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️无数据 | — | — | — | — |
 | 例句 `collocation` 拆出搭配 | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️0 条 | — | — | — | — |
 | 词源斜体 + 残渣剥离 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — | — | — | — |
 
@@ -320,9 +320,15 @@ synonym → antonym → hypernym → hyponym → holonym → meronym → coordin
 `⚠️无数据` / `⚠️0 条` = de 的搭配表 **16,783 条 100% 是豆包**、例句里
 `collocation` 标签 **0 条**；按 B41 隐藏 LLM 后词条页没有「搭配」区
 （用户 2026-12-10 确认）。组件与闸都已接上，数据将来有了自动生效。
-🔴 de 的「习语与谚语」是**独立一级板块**，位置在「搭配」**之前**（用户 2026-12-11 定：
-习语/谚语有 kaikki 出处，比 100% 豆包的搭配更重要；de 目前无搭配区）。
-与词汇关系分开：习语/谚语不是「词」（§7.1）。契约闸有顺序断言与变异。
+🔴 de 的「短语与习语」是**独立一级板块**（2026-12-11 P1 试点，G88–G90；同日用户定名「短语与习语」，原名「多词表达」），
+位置在「其他例句 / 词汇关系 / 搭配」**之前**（用户定：习语/谚语比搭配重要）。
+板块内按 `kind` 分三组：**固定表达**（expression+idiom）/ **谚语**（proverb+saying）/
+**搭配**（collocation）。数据**直接查 `phrase` 表**（`hidden=0`），不在渲染时剥离；
+每条短语的**两个落点**（用户 2026-12-14 定）：文字 → 短语详情页；行尾「↗」→
+本页对应义项（只在有 `senseId` 的行出现）。短语本身是词头时，只有**目标词条有内容**
+（可见义项/词源/读音/en 已出版 ECDICT 释义）才改跳真词条页，空壳留在详情页；
+`kind`/`hidden` 两列与来源见 `docs/SCHEMA.md` §7.0.1。与词汇关系分开：习语/谚语不是「词」（§7.1）。
+⚠️ 这是 de 试点：es/it/fr/pt 仍按例句标签剥离、词条页不读表（半隐藏）。
 
 **后面每门美化完，更新这张表并把语言码加进 `contract-check-layout.tsx` 的
 `ENTRY_LIST`。**（2026-12-10 de 已加入。）

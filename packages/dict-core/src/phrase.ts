@@ -24,7 +24,7 @@
  * ⚠️ 去重**保留首次出现的位置**：`de tal palo, de tal astilla` 里两个 `de`，
  *    印两遍是噪声；但顺序必须是读者在短语里看到的顺序。
  */
-export function collocationParts(text: string): string[] {
+export function phraseParts(text: string): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
   for (const raw of text.split(/\s+/)) {
@@ -57,7 +57,7 @@ export function looseForms(word: string): string[] {
 }
 
 /** 搭配详情页的载荷。五门同一个形状 —— 页面是共用组件，形状分叉就等于组件分叉。 */
-export type CollocationDetail = {
+export type PhraseDetail = {
   lang: string;
   /** 短语原文（库里那一版的大小写与重音，不是读者敲进来的那一版）。 */
   text: string;
@@ -76,3 +76,40 @@ export type CollocationDetail = {
   /** 组成词。`clickable=false` 的是库里真没有，不做成链接。 */
   parts: { word: string; clickable: boolean }[];
 };
+
+/**
+ * 这条短语同时是词头时，**只有目标词条真的有内容**才返回它（2026-12-11）。
+ *
+ * 🔴 旧判据只看 `dict` 里有没有这个词。de/es 有一批收词留下的词形/构词行
+ *    （`is_lemma=0`、零义项），en 有 6 个只有未出版网络释义的词 —— 点进去是空壳页。
+ *    用户 2026-12-11 定：空壳的留在短语详情页（那里至少有中文）。
+ *
+ * 「有内容」＝ 任一成立：
+ *   · 有可见义项（`sense.hidden` 为 0；没有这一列的语言退化为「有义项」）；
+ *   · 有词源正文；
+ *   · en 的 ECDICT 补充层有**已出版**释义（`legacy_gloss.published=1`）；
+ *   · 有读音行。
+ * 表或列不存在的语言用 try/catch 退化为「没有」——判据按语言能力降级，不抛错。
+ */
+export type PhraseDB = { prepare(sql: string): { get(...args: unknown[]): unknown } };
+
+export function phraseHeadword(db: PhraseDB, word: string): string | null {
+  const bool = (sql: string, ...args: unknown[]): boolean | null => {
+    try { return db.prepare(sql).get(...args) ? true : false; } catch { return null; }
+  };
+  const row = (() => {
+    // 大小写不敏感：短语行与词头的大小写可能不同（`the Free World` vs `the free world`）。
+    try { return db.prepare('SELECT id FROM dict WHERE word = ? COLLATE NOCASE OR word_norm = ? COLLATE NOCASE LIMIT 1').get(word, word) as { id?: number } | undefined; }
+    catch { return undefined; }
+  })();
+  if (!row?.id) return null;
+  const wid = row.id;
+  const vis = bool('SELECT 1 FROM sense WHERE word_id = ? AND COALESCE(hidden,0)=0 LIMIT 1', wid);
+  if (vis === true) return word;
+  // 没有 hidden 列的语言：上一条会抛错（null）⇒ 退化为「有义项就算有内容」。
+  if (vis === null && bool('SELECT 1 FROM sense WHERE word_id = ? LIMIT 1', wid) === true) return word;
+  if (bool('SELECT 1 FROM etymology WHERE word_id = ? LIMIT 1', wid) === true) return word;
+  if (bool('SELECT 1 FROM legacy_gloss WHERE word_id = ? AND published = 1 LIMIT 1', wid) === true) return word;
+  if (bool('SELECT 1 FROM pronunciation WHERE word_id = ? LIMIT 1', wid) === true) return word;
+  return null;
+}

@@ -12,11 +12,11 @@
 `en` 没有这一层（`collocation` 0 行，目录下也没有 `b_translate.py`）。
 唯一有源的是 it 的 679 条，从 kaikki 的伪义项／子条目搬来的。
 
-═══ 🔴 现有的 `collocation_gloss.src` 不是出处，是**搬运步骤** ═══
+═══ 🔴 现有的 `phrase_gloss.src` 不是出处，是**搬运步骤** ═══
 它现在的值是 `dict-collocation` —— 意思是"从 `dict.collocation` 那一列迁过来的"。
 那是**我们库内部的上一站**，不是这条数据的来历。一个叫 `src` 的列装着搬运记录，
 下一个读它的人（包括我自己）一定会把它当成出处用。
-⇒ 本脚本把真出处写到 `collocation.src`，并把 `collocation_gloss.src` 的
+⇒ 本脚本把真出处写到 `collocation.src`，并把 `phrase_gloss.src` 的
    `dict-collocation` 一并改成同一个值。it 那 679 条的 src 本来就是真出处，不动。
 
 ═══ 取值 ═══
@@ -40,9 +40,9 @@
    不依赖 dbtool 能不能看见。
 
 用法（仓库根目录）：
-    python3 scripts/mark_collocation_src.py --lang es            # 干跑
-    python3 scripts/mark_collocation_src.py --lang es --apply
-    python3 scripts/mark_collocation_src.py --all                # 五门依次干跑
+    python3 scripts/mark_phrase_src.py --lang es            # 干跑
+    python3 scripts/mark_phrase_src.py --lang es --apply
+    python3 scripts/mark_phrase_src.py --all                # 五门依次干跑
 """
 import argparse
 import importlib
@@ -66,7 +66,7 @@ GLOSS_SRC_MAP = {
 }
 # 没有任何 gloss 行的搭配（it 3 条、fr 4 条）：逐条看过，全是豆包 `col` 字段
 # 切分出错的产物（「AC米兰 AC Milan」「书信结尾敬语 非正式信末祝好」），
-# 出处一样是豆包。它们本身的缺陷由 `scripts/fix_collocation_misplit.py` 单独处理。
+# 出处一样是豆包。它们本身的缺陷由 `scripts/fix_phrase_misplit.py` 单独处理。
 NO_GLOSS_SRC = "llm:doubao"
 
 
@@ -87,12 +87,12 @@ def load(lang):
 
 
 def plan(con):
-    """→ (rows, stat, unknown)。**只读。**rows 是 (src, collocation_id)。"""
+    """→ (rows, stat, unknown)。**只读。**rows 是 (src, phrase_id)。"""
     gsrc = {}
-    for cid, s in con.execute("SELECT collocation_id, src FROM collocation_gloss"):
+    for cid, s in con.execute("SELECT phrase_id, src FROM phrase_gloss"):
         gsrc.setdefault(cid, set()).add(s)
     rows, stat, unknown = [], {}, {}
-    for (cid,) in con.execute("SELECT id FROM collocation"):
+    for (cid,) in con.execute("SELECT id FROM phrase"):
         ss = gsrc.get(cid)
         if not ss:
             src = NO_GLOSS_SRC
@@ -129,28 +129,28 @@ def gates(con, rows, stat, unknown, n_total, n_gloss_migr):
         print("   %s %-44s %s / %s" % ("✅" if ok else "🔴", name, f(got), f(want)))
     for k, v in unknown.items():
         print("      🔴 未知出处 %-28s %s 条" % (k, f(v)))
-    print("   ⭐ 顺带改写 collocation_gloss.src 里的 `dict-collocation` %s 行" % f(n_gloss_migr))
+    print("   ⭐ 顺带改写 phrase_gloss.src 里的 `dict-collocation` %s 行" % f(n_gloss_migr))
     return bad
 
 
 def verify(con, stat, n_total, before_text_sum, n_gloss_migr):
     q = con.execute
-    got = dict(q("SELECT src, COUNT(*) FROM collocation GROUP BY src").fetchall())
-    nnull = q("SELECT COUNT(*) FROM collocation WHERE src IS NULL").fetchone()[0]
-    now_total = q("SELECT COUNT(*) FROM collocation").fetchone()[0]
+    got = dict(q("SELECT src, COUNT(*) FROM phrase GROUP BY src").fetchall())
+    nnull = q("SELECT COUNT(*) FROM phrase WHERE src IS NULL").fetchone()[0]
+    now_total = q("SELECT COUNT(*) FROM phrase").fetchone()[0]
     # 🔴 **内容负控**：只许加一列，一个字符的原文都不许动。
     #    dbtool 的快照只看 `dict` 表（es 连 TRACK_TABLES 都没有），
     #    `collocation.text` 被顺手改掉它一声不吭 ⇒ 这一条只能自己守。
     text_sum = q("SELECT COUNT(*), SUM(LENGTH(text)), SUM(word_id), SUM(rank) "
-                 "FROM collocation").fetchone()
-    migr_left = q("SELECT COUNT(*) FROM collocation_gloss WHERE src='dict-collocation'").fetchone()[0]
-    migr_now = q("SELECT COUNT(*) FROM collocation_gloss WHERE src='llm:doubao'").fetchone()[0]
+                 "FROM phrase").fetchone()
+    migr_left = q("SELECT COUNT(*) FROM phrase_gloss WHERE src='dict-collocation'").fetchone()[0]
+    migr_now = q("SELECT COUNT(*) FROM phrase_gloss WHERE src='llm:doubao'").fetchone()[0]
     print("\n═══ 闸②：写库之后 ═══")
     checks = [("🔴 还有没标出处的行", nnull, 0),
               ("总行数没变", now_total, n_total),
               ("🔴 原文/归属/次序被动过", int(text_sum != before_text_sum), 0),
-              ("🔴 collocation_gloss 里还留着 `dict-collocation`", migr_left, 0),
-              ("collocation_gloss 改写成 llm:doubao 的行数", migr_now, n_gloss_migr)]
+              ("🔴 phrase_gloss 里还留着 `dict-collocation`", migr_left, 0),
+              ("phrase_gloss 改写成 llm:doubao 的行数", migr_now, n_gloss_migr)]
     for src, n in sorted(stat.items()):
         checks.append(("  %-22s" % src, got.get(src, 0), n))
     bad = 0
@@ -164,12 +164,12 @@ def verify(con, stat, n_total, before_text_sum, n_gloss_migr):
 def run(lang, apply_):
     paths, dbtool = load(lang)
     con = sqlite3.connect("file:%s?mode=ro" % paths.DB, uri=True)
-    n_total = con.execute("SELECT COUNT(*) FROM collocation").fetchone()[0]
-    has_src = any(r[1] == "src" for r in con.execute("PRAGMA table_info(collocation)"))
+    n_total = con.execute("SELECT COUNT(*) FROM phrase").fetchone()[0]
+    has_src = any(r[1] == "src" for r in con.execute("PRAGMA table_info(phrase)"))
     n_gloss_migr = con.execute(
-        "SELECT COUNT(*) FROM collocation_gloss WHERE src='dict-collocation'").fetchone()[0]
+        "SELECT COUNT(*) FROM phrase_gloss WHERE src='dict-collocation'").fetchone()[0]
     before_text_sum = con.execute(
-        "SELECT COUNT(*), SUM(LENGTH(text)), SUM(word_id), SUM(rank) FROM collocation").fetchone()
+        "SELECT COUNT(*), SUM(LENGTH(text)), SUM(word_id), SUM(rank) FROM phrase").fetchone()
     print("\n" + "═" * 62)
     print("══ %s  搭配 %s 条  （src 列%s）" % (lang, f(n_total), "已存在" if has_src else "待加"))
     rows, stat, unknown = plan(con)
@@ -190,9 +190,9 @@ def run(lang, apply_):
     #    这次改动是"加一列 + 填值"，把 src 置回 NULL 就还原了 —— 不是需要里程碑备份的那种。
     with dbtool.session("colloc-src", expect={}) as s:
         if not has_src:
-            s.execute("ALTER TABLE collocation ADD COLUMN src TEXT")
-        s.executemany("UPDATE collocation SET src=? WHERE id=?", rows)
-        s.execute("UPDATE collocation_gloss SET src='llm:doubao' WHERE src='dict-collocation'")
+            s.execute("ALTER TABLE phrase ADD COLUMN src TEXT")
+        s.executemany("UPDATE phrase SET src=? WHERE id=?", rows)
+        s.execute("UPDATE phrase_gloss SET src='llm:doubao' WHERE src='dict-collocation'")
 
     con = sqlite3.connect("file:%s?mode=ro" % paths.DB, uri=True)
     bad = verify(con, stat, n_total, before_text_sum, n_gloss_migr)

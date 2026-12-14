@@ -1520,7 +1520,7 @@ button.brand:focus-visible {
 }
 
 /* ---- Collocations ---- */
-.colloc-list {
+.phrase-list {
   list-style: none;
   padding: 0;
   margin: 0;
@@ -1528,34 +1528,34 @@ button.brand:focus-visible {
   gap: 10px;
 }
 
-.colloc-item {
+.phrase-item {
   display: flex;
   align-items: baseline;
   gap: 12px;
   flex-wrap: wrap;
 }
 
-.colloc-text {
+.phrase-text {
   font-size: 15px;
   font-weight: 600;
   color: var(--text);
 }
 
 /* 搭配短语做成详情页入口（2026-09-14）。
-   ⚠️ 只加"可点"这一层，**字号字重继承 `.colloc-text`** —— 同一个东西不该因为
+   ⚠️ 只加"可点"这一层，**字号字重继承 `.phrase-text`** —— 同一个东西不该因为
       变得可点就换个样子（用户 2026-09-11：「字体样式应该要统一」）。
    ⚠️ `.rel-link` 那条规则不能直接套：它带自己的字号与颜色，套上去搭配行的
       短语会比旁边的中文还小一号。 */
-/* 2026-12-03（用户定 A）：与 en 的 `.colloc-jumpable` 对齐 —— 默认不画下划线，
+/* 2026-12-03（用户定 A）：与 en 的 `.phrase-jumpable` 对齐 —— 默认不画下划线，
    hover 才变蓝 + 下划线。原来 es/it/fr/pt/de 的搭配文字自带一条灰色虚线，
    与 en 的干净样式不一致。 */
-.colloc-link {
+.phrase-link {
   color: inherit;
   text-decoration: none;
   cursor: pointer;
 }
 
-.colloc-link:hover {
+.phrase-link:hover {
   color: var(--accent);
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -1564,20 +1564,64 @@ button.brand:focus-visible {
 
 /* 2026-12-01（用户选 A）：搭配文字本身就是跳转入口 —— 默认与正文同样式，
    悬停变蓝 + 下划线。这样不额外占位，也不破坏搭配区的外观。 */
-.colloc-jumpable {
+.phrase-jumpable {
   border: 0;
   background: none;
   padding: 0;
   color: inherit;
-  /* 2026-12-03：原来写 `font: inherit`，把 `.colloc-text` 的 15px/600 一起盖掉，
+  /* 2026-12-03：原来写 `font: inherit`，把 `.phrase-text` 的 15px/600 一起盖掉，
      继承成 body 的 16px/400 —— en 的搭配因此比 es 细一号。只重置字体族，
-     字号/字重留给 `.colloc-text`。 */
+     字号/字重留给 `.phrase-text`。 */
   font-family: inherit;
   line-height: inherit;
   text-align: left;
   cursor: pointer;
 }
-.colloc-jumpable:hover {
+/* 2026-12-14：第三列 `↑` 符号（标题旁有图例说明）。 */
+.phrase-sense-jump {
+  position: relative;
+  border: 0;
+  background: none;
+  padding: 0 8px;
+  margin-left: 6px;
+  color: var(--accent);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+/* 点击区向四周外扩，不占排版 —— 高度不再撑大行盒、符号与文字同基线。 */
+.phrase-sense-jump::after {
+  content: '';
+  position: absolute;
+  inset: -5px -2px;
+}
+/* 标题行 + 图例：`↑ 跳到对应义项` 只在有义项归属行时出现。 */
+.phrase-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.phrase-head h3 { margin: 0; }
+.phrase-legend {
+  font-size: 12px;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+}
+.phrase-legend-glyph {
+  color: var(--accent);
+  margin-right: 2px;
+}
+.phrase-sense-jump:hover {
+  color: var(--accent);
+  background: var(--accent-soft);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.phrase-jumpable:hover {
   color: var(--accent);
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -1590,23 +1634,58 @@ button.brand:focus-visible {
   border-radius: 6px;
   transition: background 0.3s;
 }
-.colloc-zh {
+.phrase-zh {
   font-size: 14px;
   color: var(--text-secondary);
 }
 
 /* 2026-12-01（用户定）：**en 的搭配改文本流**。
-   原来 `.colloc-item` 是 `flex-wrap: wrap`：中文是一个 flex item，放不下就**整块**
+   原来 `.phrase-item` 是 `flex-wrap: wrap`：中文是一个 flex item，放不下就**整块**
    换到下一行。实测 `country` 的谚语：英文 618px + 间距 12 + 中文 336px = 966px，
    内容列 920px，差 46px ⇒ 中文被整个甩到下一行。
    改成 block 后中文紧跟在英文行尾，排不下就自然折行（前半句留在这行、后半句接下一行）。
    ⚠️ 2026-12-03：es 也走文本流（用户定「es 的文字样式和 en 一致」）；
-      2026-12-04：it 也走（用户定）；`.colloc-flow` 由组件按
+      2026-12-04：it 也走（用户定）；`.phrase-flow` 由组件按
       `['en','es','it'].includes(lang)` 加，其余门不变。
    ⚠️ flex 的 `gap: 12px` 没有了，用 `margin-left` 补中文前的间距；
       中文折行后的续行是左对齐，不会再缩进 12px。 */
-.colloc-flow .colloc-item { display: block; }
-.colloc-flow .colloc-zh { margin-left: 12px; }
+.phrase-flow .phrase-item { display: block; }
+.phrase-flow .phrase-zh { margin-left: 12px; }
+
+/* 2026-12-11 P1-de：多词表达按 kind 分三组（固定表达 / 谚语 / 搭配）。
+   组名沿用搭配区的视觉语言，不另造一套。 */
+/* 多词表达板块外壳（2026-12-11 P1-de）：三组共用一个 section，
+   组间留白由 `.phrase-group` 负责，这里只给板块一个稳定的锚。 */
+.de-phrases, .phrase-groups {
+  /* 与「其他例句」等板块同一条间距规则；具体值交给 .entry-section。 */
+  scroll-margin-top: 12px;
+}
+
+.phrase-group + .phrase-group { margin-top: 12px; }
+/* 2026-12-14：分页按钮行在 `.phrase-list`（grid gap 10px）里又带了
+   `.sense-more-row` 的 6px 上外边距 ⇒ 它与上一条的间距是 16px，而条目之间只有 10px。
+   组内统一成 grid 的 10px。 */
+.phrase-list .sense-more-row { margin: 0; }
+/* 2026-12-14（用户选方案 2）：组标题与「词性组标题」同一套层级语言
+   （13px / 600 / --accent），再加一个左侧竖条作为**非文字**的标题信号。
+   🔴 不加横线：板块级 `.entry-section` 已有 1px `--border-strong` 的分隔，
+      组级再来一条会变成两层水平线打架。 */
+.phrase-group-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+  margin-bottom: 6px;
+}
+.phrase-group-label::before {
+  content: '';
+  display: inline-block;
+  width: 3px;
+  height: 12px;
+  margin-right: 7px;
+  border-radius: 1px;
+  background: var(--accent);
+  vertical-align: -1px;
+}
 
 /* ⚠️ 这里原来有一条 `.src-note`（搭配行上的「机器生成 / 词典收录」小标）。
    2026-09-12 下午用户推翻了「在页面上标出来」：
@@ -2109,8 +2188,7 @@ button.brand:focus-visible {
 /* pt 同款（2026-12-10）：词条级标签到内容的距离与「词形」板块对齐。 */
 .pt-entry-relations .rel-kind { margin-right: 10px; }
 /* de 同款（2026-12-10）。 */
-.de-entry-relations .rel-kind,
-.de-idiom-relations .rel-kind { margin-right: 10px; }
+.de-entry-relations .rel-kind { margin-right: 10px; }
 
 /* 2026-12-10（de 对齐 pt）：关系行两列 grid，换行后对齐第一个关系词，
    分隔点跟在词后而不是行首。只作用于 `.de-rel-row`，共用 `.rel-group` 不动。 */
@@ -2351,6 +2429,11 @@ button.brand:focus-visible {
   margin-top: 2px;
   font-size: 12.5px;
 }
+/* 🔴 2026-12-14：异体目标之间用「、」（真实文本，可复制）。全局
+   `.rel-item + .rel-item::before` 的 `·` 与 8px 右外边距会一起叠上来，
+   印成 `buy one ·、 get one` —— 在 `.sense-altof` 里关掉这两个。 */
+.sense-altof .rel-item { margin-right: 0; }
+.sense-altof .rel-item + .rel-item::before { content: none; }
 
 /* 2026-11-25：**「词形」独立板块**（所属词条 + 变化形式）。
    标签列固定宽度，两个方向对齐；内容列沿用 exchange-list 的词形样式。 */
@@ -3579,7 +3662,9 @@ button.brand:focus-visible {
 /* 2026-12-01（用户定）：词条级长列表的「全部 N」—— 与 `⋯` 拉开 6px，
    字仍是 `.rel-more` 的 12.5px 小链接，不抢关系词。 */
 .rel-all { margin-left: 6px; }
-.sense-more-row { list-style: none; margin: 6px 0 2px; }
+.sense-more-row { list-style: none; margin: 6px 0 2px; display: flex; align-items: center; gap: 12px; }
+/* 非列表上下文（例句在 div 里）：展开/收起也是同一个容器、并排一行。 */
+.ex-more-row { display: inline-flex; align-items: center; gap: 12px; margin-left: 4px; }
 /* 2026-11-30（用户定）：义项展开用**带编号范围的文字链接** ——
    「7～17. 展开剩余 11 条义项」。字号贴近义项中文（15px），读起来像是
    下一条义项的入口；关系词的「再显示」仍是 12.5px 的小链接，两者形状/字号都分开。

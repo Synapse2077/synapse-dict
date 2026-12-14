@@ -787,6 +787,10 @@ const MUTS: Array<[string, (h: string) => string]> = [
     }],
   ['M10 单词源的「词源」标题被抹掉（B18 只移不加标题的样子）',
     (h) => h.replace(/<div class="etym-title">[^<]*<\/div>/g, '')],
+  // 2026-12-11：无义项页的 0 条词源块必须挂在「释义」标题下（用户 pt `vimos`）。
+  // 之前这条断言没有变异守着（台账当场报「没有变异能打红」）。
+  ['M11 无义项页的「释义」标题被抹掉',
+    (h) => (/etym-orphan-note/.test(h) ? h.replace(/<h3>释义[\s\S]*?<\/h3>/, '') : h)],
   ['M9 有正文却印成「源头未给出」',
     (h) => h.replace(/<div class="etym-text" [^>]*>[\s\S]*?<\/div>/,
       '<div class="etym-text etym-text-none">源头未给出这一支的词源说明</div>')],

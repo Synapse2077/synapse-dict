@@ -51,8 +51,8 @@
 
 | # | 角色 | 语义 | 共享类名 | 共享组件 | 现状 |
 |---|---|---|---|---|---|
-| D1 | 搭配列表 | 短语 + 中文 | `.colloc-list` `.colloc-item` `.colloc-text` `.colloc-zh` `.colloc-flow` | `CollocationSection` | 已共享（en/es/it/fr/pt/de） |
-| D2 | 搭配详情页 | 独立搭配页 | 复用 `.entry-detail` 等 | `CollocationView` | 已共享（es/it/fr/pt/de） |
+| D1 | 搭配列表 | 短语 + 中文 | `.phrase-list` `.phrase-item` `.phrase-text` `.phrase-zh` `.phrase-flow` | `PhraseSection` | 已共享（en/es/it/fr/pt/de） |
+| D2 | 搭配详情页 | 独立搭配页 | 复用 `.entry-detail` 等 | `PhraseView` | 已共享（es/it/fr/pt/de） |
 
 ### E. 词条级
 
@@ -80,8 +80,8 @@
 | 组件 | 接入 |
 |---|---|
 | `WordFormsSection` | en / es / it / fr / pt / de |
-| `CollocationSection` | en / es / it / fr / pt / de |
-| `CollocationView` | es / it / fr / pt / de |
+| `PhraseSection` | en / es / it / fr / pt / de |
+| `PhraseView` | es / it / fr / pt / de |
 | `HumanAudioRow` | es / it / fr / pt / en / de |
 | `RelationRow` / `RelationTargets` | en / es 等（各门有变体） |
 | `EtymBlock` / `OrphanEtym` | 七门 |
