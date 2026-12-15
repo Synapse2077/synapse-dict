@@ -4040,6 +4040,8 @@ export function SpanishEntryView({ entry, speakLocale, onWord, speak, onPhrase }
     ? 'mf'
     : (senseGenders[0] || entry.gender);
   const g0 = headGender ? headGender.split('/')[0] : null;
+  const esHeadArticle = headGender === 'mf' ? 'el/la'
+    : headGender === 'm' ? 'el' : headGender === 'f' ? 'la' : null;
   return (
     <article className="entry-detail">
       <header ref={headerRef}
@@ -4135,7 +4137,7 @@ export function SpanishEntryView({ entry, speakLocale, onWord, speak, onPhrase }
           <span className={`badge g g-${g0}`}
                 title={headGender === 'mf' ? '可作阳性或阴性（el/la）'
                   : headGender === 'm' ? '阳性（el）' : headGender === 'f' ? '阴性（la）' : undefined}>
-            {GENDER_LABELS[headGender] || headGender}性
+            {GENDER_LABELS[headGender] || headGender}性{esHeadArticle ? ` · ${esHeadArticle}` : ''}
           </span>
         )}
         {esVerbBadge && entry.conjugation && (
@@ -4385,7 +4387,7 @@ export function SpanishEntryView({ entry, speakLocale, onWord, speak, onPhrase }
               // 2026-12-03（语言/展示层决策）：**原形置顶、单独一行、加粗**。
               //   原形是词形层的根，读者查变位形先要知道「来自哪个词、什么意思」；
               //   格式与其他词形相同（内联「词形（标签）」），只把分量提一档。
-              <div className="exchange-list es-base-form">
+              <div className="exchange-list es-base-form form-base-list">
                 {entry.baseForms.map((bw) => {
                   const base = entry.bases.find((b) => b.word === bw);
                   return (
@@ -7073,7 +7075,6 @@ export function GermanEntryView({ entry, speakLocale, onWord, speak, onPhrase }:
   const showStubPos = entry.isLemma && !!entry.pos && !entry.senses.some((s) => s.pos);
   // 多性别名词（Band der/die/das 各自变格）：词头不塞单一冠词，改「词形」区逐性别范式束。
   const multiGender = isNoun && entry.nounVariants.length > 1;
-  const article = isNoun && headKey ? (DE_ARTICLE[headKey] || '') : '';
 
   // ── 释义标题统计（DISPLAY_STANDARD §3.1，与 en/es/it/fr/pt 同一口径）──
   const deSenseCountByEtym = new Map<string, number>();
@@ -7156,10 +7157,7 @@ export function GermanEntryView({ entry, speakLocale, onWord, speak, onPhrase }:
   return (
     <article className="entry-detail">
       <header className="entry-header">
-        <h2 className="entry-word">
-          {isNoun && !multiGender && article && <span className={`de-article g-${headKey}`}>{article} </span>}
-          {entry.word}
-        </h2>
+        <h2 className="entry-word">{entry.word}</h2>
       </header>
 
       {entry.ipa && mainReading && (
@@ -7217,8 +7215,9 @@ export function GermanEntryView({ entry, speakLocale, onWord, speak, onPhrase }:
         {isNoun && headKey && headLabel && (
           <span className={`badge g g-${headKey}`}
                 title={headKey === 'mf' ? '可作阳性或阴性'
-                  : headKey.length > 1 ? `可作${headLabel}性（${DE_ARTICLE[headKey]}）` : undefined}>
-            {headLabel}性
+                  : headKey.length > 1 ? `可作${headLabel}性（${DE_ARTICLE[headKey]}）`
+                    : `${headLabel}性（${DE_ARTICLE[headKey] || headKey}）`}>
+            {headLabel}性 · {DE_ARTICLE[headKey] || headKey}
           </span>
         )}
         {isVerb && entry.aux && (

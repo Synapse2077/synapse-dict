@@ -34,7 +34,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { getService } from '@synapse-dict/dict-core';
 import {
   DE_EXAMPLE_TAG_LABELS, DE_RELATION_LABELS, DE_REGION_LABELS, REGISTER_LABELS,
-  deGenderKey, DE_IDIOM_RELATION_KINDS,
+  DE_GENDER_LABELS, DE_ARTICLE, deGenderKey, DE_IDIOM_RELATION_KINDS,
 } from '@synapse-dict/dict-labels';
 import {
   GermanEntryView, capAudios, HUMAN_AUDIO_ENABLED, headGenderOf, deDistinctReadings, deRefText,
@@ -128,12 +128,12 @@ const CHECKS: Check[] = [
     name: '🔴 词头性别徽标必须等于 deGenderKey(headGenderOf(…))',
     hit: (e, h) => {
       const want = deGenderKey(headGenderOf(e.gender, e.senses.map((s: Entry) => s.gender)));
-      const m = /<span class="badge g g-([a-z/]+)"/.exec(h);
-      const raw = /<span class="badge g g-([^"]*)">([^<]*)性</.exec(h);
+      const m = /<span class="badge g g-([^"]*)"[^>]*>([^<]*)<\/span>/.exec(h);
       if (!m) return null;
       if (m[1] !== want) return `词头印的是 ${m[1]}，判据算出来是 ${want ?? 'null（不该印）'}`;
-      // 可见文字必须全是中文（「阴阳性」）；出现 ASCII 字母 = 把 `f/m` 这类原码甩给了读者。
-      if (raw && /[A-Za-z]/.test(raw[2])) return `词头性别徽标印了原始代码「${raw[2]}」`;
+      // 2026-12-15（用户定）：性别确定时冠词直接显示在徽标里（`阴性 · die`）。
+      const wantText = want ? `${DE_GENDER_LABELS[want] || want}性 · ${DE_ARTICLE[want] || want}` : null;
+      if (m[2].trim() !== wantText) return `词头性别徽标文字「${m[2].trim()}」，应为「${wantText}」`;
       return null;
     },
   },

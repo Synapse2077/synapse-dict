@@ -1012,12 +1012,12 @@ button.brand:focus-visible {
      · 没有词源：什么都不画。
    竖线只保留 12px，不延伸到最后一组义项；词源正文与义项整体右移 18px 给符号让位。
    符号画在标题自己的 `::before/::after` 上，跟着标题那一行居中，不用猜 wrapper 的高度。 */
-:is(.en-senses, .es-senses, .it-senses, .fr-senses, .pt-senses) .etym-group-labeled { padding-left: 14px; }
-:is(.en-senses, .es-senses, .it-senses, .fr-senses, .pt-senses) .etym-group-labeled .etym-label,
-:is(.en-senses, .es-senses, .it-senses, .fr-senses, .pt-senses) .etym-group-labeled .etym-title { position: relative; }
+:is(.en-senses, .es-senses, .it-senses, .fr-senses, .pt-senses, .de-senses) .etym-group-labeled { padding-left: 14px; }
+:is(.en-senses, .es-senses, .it-senses, .fr-senses, .pt-senses, .de-senses) .etym-group-labeled .etym-label,
+:is(.en-senses, .es-senses, .it-senses, .fr-senses, .pt-senses, .de-senses) .etym-group-labeled .etym-title { position: relative; }
 /* 横臂：从左边距（x=0）伸到标题前 */
-:is(.en-senses, .es-senses, .it-senses, .fr-senses, .pt-senses) .etym-group-labeled .etym-label::before,
-:is(.en-senses, .es-senses, .it-senses, .fr-senses, .pt-senses) .etym-group-labeled .etym-title::before {
+:is(.en-senses, .es-senses, .it-senses, .fr-senses, .pt-senses, .de-senses) .etym-group-labeled .etym-label::before,
+:is(.en-senses, .es-senses, .it-senses, .fr-senses, .pt-senses, .de-senses) .etym-group-labeled .etym-title::before {
   content: '';
   position: absolute;
   left: -14px;
@@ -1027,8 +1027,8 @@ button.brand:focus-visible {
   background: var(--text-secondary);
 }
 /* ├：竖线在横臂上下各 14px（只保留一部分，不贯穿义项） */
-:is(.en-senses, .es-senses, .it-senses, .fr-senses, .pt-senses) .etym-group-mid .etym-label::after,
-:is(.en-senses, .es-senses, .it-senses, .fr-senses, .pt-senses) .etym-group-mid .etym-title::after {
+:is(.en-senses, .es-senses, .it-senses, .fr-senses, .pt-senses, .de-senses) .etym-group-mid .etym-label::after,
+:is(.en-senses, .es-senses, .it-senses, .fr-senses, .pt-senses, .de-senses) .etym-group-mid .etym-title::after {
   content: '';
   position: absolute;
   left: -14px;
@@ -1038,8 +1038,8 @@ button.brand:focus-visible {
   background: var(--text-secondary);
 }
 /* └：竖线在横臂上方 16px，不再向下 */
-:is(.en-senses, .es-senses, .it-senses, .fr-senses, .pt-senses) .etym-group-end .etym-label::after,
-:is(.en-senses, .es-senses, .it-senses, .fr-senses, .pt-senses) .etym-group-end .etym-title::after {
+:is(.en-senses, .es-senses, .it-senses, .fr-senses, .pt-senses, .de-senses) .etym-group-end .etym-label::after,
+:is(.en-senses, .es-senses, .it-senses, .fr-senses, .pt-senses, .de-senses) .etym-group-end .etym-title::after {
   content: '';
   position: absolute;
   left: -14px;
@@ -1049,10 +1049,10 @@ button.brand:focus-visible {
   background: var(--text-secondary);
 }
 /* 多词源的分支间距；横虚线由分支符取代，去掉。 */
-:is(.en-multi-etym, .es-multi-etym, .it-multi-etym, .fr-multi-etym, .pt-multi-etym) .etym-group + .etym-group {
+:is(.en-multi-etym, .es-multi-etym, .it-multi-etym, .fr-multi-etym, .pt-multi-etym, .de-multi-etym) .etym-group + .etym-group {
   margin-top: 30px;
 }
-:is(.en-multi-etym, .es-multi-etym, .it-multi-etym, .fr-multi-etym, .pt-multi-etym) .etym-group .etym-label {
+:is(.en-multi-etym, .es-multi-etym, .it-multi-etym, .fr-multi-etym, .pt-multi-etym, .de-multi-etym) .etym-group .etym-label {
   margin-top: 0;
   padding-top: 0;
   border-top: 0;
@@ -1215,8 +1215,9 @@ button.brand:focus-visible {
   padding-left: 22px;
   display: grid;
   /* 2026-12-01：义项之间无线，间距也收一档（12 + 8 = 20px），
-     原来 32px 太空。 */
-  gap: 12px;
+     原来 32px 太空。2026-12-15（用户定）：全语言义项间距再缩小 1/3
+     → gap 8px + 相邻项 padding-top 5px = 13px。 */
+  gap: 8px;
 }
 
 .sense-item {
@@ -1226,8 +1227,8 @@ button.brand:focus-visible {
    只靠 14px 间距，扫读时分不出「这一条到哪儿结束」。
    分隔线用最淡的边框色，深色主题自动跟着变量走。 */
 .sense-item + .sense-item {
-  /* 无线；间距与 `.sense-list` 的 gap 合起来约 20px。 */
-  padding-top: 8px;
+  /* 无线；间距与 `.sense-list` 的 gap 合起来约 13px（原 20px）。 */
+  padding-top: 5px;
 }
 /* K20（ko）：关系链接带词条锚跳过来时，高亮那个词条的义项（`부인(否認)` 落到 否認 那几条） */
 .sense-item.ko-entry-hit {
@@ -1865,18 +1866,16 @@ button.brand:focus-visible {
   border: 1px solid var(--border);
 }
 
-/* 异性复数（metaplasmic）提示条——意语招牌现象，单独一行讲清 */
+/* 异性复数（metaplasmic）说明——意语招牌现象。
+   2026-12-15（用户定）：原来淡红底+红边的提示条太像警告、抢版面；降成普通注释行，
+   信息保留、重点词稍加黑，不再用容器框。 */
 .it-note {
-  margin: 4px 0 20px;
-  padding: 8px 12px;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--gender-f) 8%, var(--surface-soft));
-  border: 1px solid color-mix(in srgb, var(--gender-f) 24%, transparent);
+  margin: 6px 0 0;
   font-size: 13px;
   color: var(--text-secondary);
   line-height: 1.6;
 }
-.it-note b { color: var(--text-primary); }
+.it-note b { color: var(--text); font-weight: 600; }
 
 /* ---- CEFR 难度徽标（A 易→绿、B 中→橙、C 难→红）---- */
 .badge.cefr { border: 1px solid transparent; font-variant-numeric: tabular-nums; }
@@ -3662,7 +3661,7 @@ button.brand:focus-visible {
 /* 2026-12-01（用户定）：词条级长列表的「全部 N」—— 与 `⋯` 拉开 6px，
    字仍是 `.rel-more` 的 12.5px 小链接，不抢关系词。 */
 .rel-all { margin-left: 6px; }
-.sense-more-row { list-style: none; margin: 6px 0 2px; display: flex; align-items: center; gap: 12px; }
+.sense-more-row { list-style: none; margin: 3px 0 2px; display: flex; align-items: center; gap: 12px; }
 /* 非列表上下文（例句在 div 里）：展开/收起也是同一个容器、并排一行。 */
 .ex-more-row { display: inline-flex; align-items: center; gap: 12px; margin-left: 4px; }
 /* 2026-11-30（用户定）：义项展开用**带编号范围的文字链接** ——
@@ -3817,6 +3816,7 @@ html.anim-off *::after {
 .fr-minimal .fr-senses .sense-rels,
 .fr-minimal .fr-senses .sense-example,
 .fr-minimal .fr-senses .ex-more,
+.fr-minimal .fr-senses .ex-more-row,
 .fr-minimal .fr-senses .clamp-toggle-src {
   display: none;
 }
@@ -3829,6 +3829,7 @@ html.anim-off *::after {
 .pt-minimal .pt-senses .sense-rels,
 .pt-minimal .pt-senses .sense-example,
 .pt-minimal .pt-senses .ex-more,
+.pt-minimal .pt-senses .ex-more-row,
 .pt-minimal .pt-senses .clamp-toggle-src {
   display: none;
 }
@@ -3841,6 +3842,7 @@ html.anim-off *::after {
 .de-minimal .de-senses .sense-rels,
 .de-minimal .de-senses .sense-example,
 .de-minimal .de-senses .ex-more,
+.de-minimal .de-senses .ex-more-row,
 .de-minimal .de-senses .clamp-toggle-src {
   display: none;
 }
@@ -3853,6 +3855,13 @@ html.anim-off *::after {
 .hide-examples .vi-example,
 .hide-examples .ex-more,
 .hide-examples .ru-more {
+  display: none;
+}
+
+/* 2026-12-15：CollapsibleExamples 的「展开/收起」合并到同一个 .ex-more-row 容器后，
+   minimal / 隐藏例句只藏了里面的 .ex-more 按钮，空 inline-flex 容器仍占一个行盒
+   （≈25.6px），导致有 >2 条例句的义项后面凭空多出一行空隔。 */
+.hide-examples :is(.en-senses, .es-senses, .it-senses, .fr-senses, .pt-senses, .de-senses) .ex-more-row {
   display: none;
 }
 .hide-examples .examples-section .sense-example,
