@@ -264,7 +264,58 @@ for (const [l, ok] of [['M4 样式表多一条没人用的类 → 报出', m4], 
   if (!ok) mutFail.push([l, ok]);
 }
 
-const total = bad + naked.length + mutFail.length + dead.length;
-console.log(total ? `\n🔴 ${bad} 个孤儿类名 ／ ${naked.length} 处裸包装 ／ ${dead.length} 个没人用的类 ／ ${mutFail.length} 条变异没逮到`
-  : `\n✅ ${VIEWS.length} 门：0 孤儿类名、0 裸包装、0 死规则（归属按组件）`);
+// ══════════════════════════════════════════════════════════════════
+// 第四条（2026-12-15 公共类机制）：共享规则不许再按语种手写白名单。
+//   教训：G106 de 漏进词源分支符 `:is(...*-senses)` 选择器、G105 `.ex-more-row`
+//   漏进 minimal 隐藏规则、es 原形列表漏 `.form-base-list` —— 都是同一形状：
+//   共享 CSS 用 `:is(.en-senses, .es-senses, …)` 枚举语种，新增/漏登记静默失效，
+//   契约闸只查类名渲染、不查 CSS 选择器，所以全绿。
+//   ⇒ 公共规则用公共类（entry-senses / multi-etym / lang-minimal）；本闸静态守：
+//     ① CSS 里不许再出现包含 ≥2 个语种的 `:is(...-senses/…-multi-etym/…-minimal)` 列表；
+//     ② 渲染 `entry-section … xx-senses` 的视图必须带 `entry-senses`；
+//     ③ 挂 `xx-minimal` 的视图必须同时挂/清理公共 `lang-minimal`。
+function sharedRoleIssues(appSrc: string, cssSrc: string): string[] {
+  const issues: string[] = [];
+  const cssNo = stripComments(cssSrc, /\/\*[\s\S]*?\*\//g);
+  for (const m of cssNo.matchAll(/:is\(([^()]*)\)/g)) {
+    const langs = new Set([...m[1].matchAll(/\b(en|es|it|fr|pt|de|ja|ko|vi|ru)-(?:senses|multi-etym|minimal)\b/g)]
+      .map((x) => x[1]));
+    if (langs.size >= 2) issues.push(`CSS 仍有按语种枚举的 :is(...) 白名单：${[...langs].join('/')}`);
+  }
+  const defs = topDefs(appSrc);
+  const byName = new Map(defs.map((d) => [d.name, d]));
+  for (const [lang, fn] of VIEWS) {
+    const d = byName.get(fn);
+    if (!d) continue;
+    const body = stripComments(appSrc.slice(d.at, d.end), /\/\*[\s\S]*?\*\//g);
+    for (const cm of body.matchAll(/className=(?:"([^"]+)"|\{`([^`]+)`\})/g)) {
+      const cls = cm[1] ?? cm[2] ?? '';
+      if (cls.includes('entry-section') && new RegExp(`\\b${lang}-senses\\b`).test(cls)
+          && !/\bentry-senses\b/.test(cls)) {
+        issues.push(`${fn} 用了 ${lang}-senses 但没带公共类 entry-senses`);
+      }
+    }
+    if (new RegExp(`classList\\.toggle\\('${lang}-minimal'`).test(body)) {
+      if (!/classList\.toggle\('lang-minimal'/.test(body)) issues.push(`${fn} 没挂公共 body 类 lang-minimal`);
+      if (!/classList\.remove\('lang-minimal'/.test(body)) issues.push(`${fn} 没清理公共 body 类 lang-minimal`);
+    }
+  }
+  return [...new Set(issues)];
+}
+const sharedIssues = sharedRoleIssues(app, css);
+console.log(`\n   ${sharedIssues.length ? '🔴' : '✅'} 共享规则公共类 ${sharedIssues.length ? sharedIssues.join('；') : '0 处手写语种白名单'}`);
+const sharedMuts: Array<[string, boolean]> = [
+  ['M7 CSS 加一条多语种 :is(...-senses) 白名单 → 报出', sharedRoleIssues(app, css + '\n:is(.en-senses, .es-senses) .zz { display:none; }\n').some((x) => x.includes('白名单'))],
+  ['M8 视图漏掉 entry-senses 公共类 → 报出', sharedRoleIssues(app.replace('entry-section entry-senses en-senses', 'entry-section en-senses'), css).some((x) => x.includes('entry-senses'))],
+  ['M9 视图漏掉 lang-minimal 公共类 → 报出', sharedRoleIssues(app.replace("document.body.classList.toggle('lang-minimal', applyMinimal);", ''), css).some((x) => x.includes('lang-minimal'))],
+  ['M10 反控制：不动则 0 问题', sharedIssues.length === 0],
+];
+for (const [l, ok] of sharedMuts) {
+  console.log(`      ${ok ? '✅' : '🔴 没逮到：'} ${l}`);
+  if (!ok) mutFail.push([l, ok]);
+}
+
+const total = bad + naked.length + mutFail.length + dead.length + sharedIssues.length;
+console.log(total ? `\n🔴 ${bad} 个孤儿类名 ／ ${naked.length} 处裸包装 ／ ${dead.length} 个没人用的类 ／ ${sharedIssues.length} 处公共类问题 ／ ${mutFail.length} 条变异没逮到`
+  : `\n✅ ${VIEWS.length} 门：0 孤儿类名、0 裸包装、0 死规则、0 共享白名单（归属按组件）`);
 process.exit(total ? 1 : 0);

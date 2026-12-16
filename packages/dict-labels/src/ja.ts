@@ -208,9 +208,9 @@ export const JA_USAGE_LABELS: Record<string, string> = {
  *
  * ⚠️ `related`（相关词）归**语义**：源头拿它当"意思上沾边"的筐，
  *    里面是 `猫に小判`／`猫の額` 这种惯用语，不是构词产物。
- * ⚠️ `proverb` 归**语义**：清洗之后它只剩 en 版那 384 条真谚语
- *    （ja 版的 32,932 条"熟語"已归位到 `derived`，见
- *     `ja/fixes/fix_relation_kind_and_targets.py`）。
+ * ⚠️ `proverb` 2026-12-15 起**两区都不进**：多词表达统一进了 `phrase` 表并由
+ *    `PhraseSection` 展示（`DISPLAY_STANDARD` §7.1：谚语不是「词」，不进词汇关系表；
+ *    关系行里的 384 条数据保留、只是不再在「词汇关系」区重复印一遍）。
  *
  * 指针类（`alt_of`／`see_also`／`kyujitai`／`abbreviation`）**两区都不进** ——
  * 它们在页面顶上有自己的位置（"异体写法"／"同音词"），那是读者进错写法时要的第一眼。
@@ -220,7 +220,7 @@ export const JA_RELATION_SECTION: Record<string, 'word-formation' | 'semantic'> 
   synonym: 'semantic', antonym: 'semantic',
   hypernym: 'semantic', hyponym: 'semantic', coordinate: 'semantic',
   holonym: 'semantic', meronym: 'semantic',
-  related: 'semantic', proverb: 'semantic',
+  related: 'semantic',
 };
 
 export const JA_RELATION_LABELS: Record<string, string> = {
@@ -233,10 +233,10 @@ export const JA_RELATION_LABELS: Record<string, string> = {
   //      13 个里只逮到 1 个。判据已同时加上「标签不许为空」。
   synonym: '近义词', antonym: '反义词',
   hypernym: '上位词', hyponym: '下位词',
-  coordinate: '同位词', holonym: '整体词', meronym: '部分词',
+  coordinate: '同类词', holonym: '整体词', meronym: '部分词',
   derived: '派生词', related: '相关词',
   proverb: '谚语', abbreviation: '缩写',
-  alt_of: '异体写法',
+  alt_of: '异体',
   // 🔴 2026-09-16 加：从英文版指针正文里抽出的字体关系（`佛` → `仏`）。
   //    日语词典里这是**一等信息**，不是杂项 —— 读者查到旧字体时要知道现代写法。
   kyujitai: '旧字体对应',
@@ -245,6 +245,18 @@ export const JA_RELATION_LABELS: Record<string, string> = {
   //    印成「异体写法」就是在页面上做一个数据层拒绝做的断言（`JA_PLAN` §二.5）。
   see_also: '同音词',
 };
+
+/** 关系组显示顺序（2026-12-15，照 en/es/it/fr/pt/de）；没列的排最后。 */
+export const JA_RELATION_ORDER: Record<string, number> = {
+  synonym: 0, antonym: 1,
+  hypernym: 2, hyponym: 3,
+  holonym: 4, meronym: 5, coordinate: 6,
+  derived: 7, related: 8, proverb: 9, alt_of: 10,
+};
+
+export function jaRelationRank(kind: string): number {
+  return JA_RELATION_ORDER[kind] ?? 99;
+}
 
 /** 例句标签（B31，2026-11-07）：`example.tags` 的受控值域（`ja/pipeline/example_tags.EXAMPLE_TAG_ORDER`）。
  *  `polite` 与义项层 `JA_REGISTER_LABELS` 同名（丁宁语，です・ます）；其余用字随 B32（两字）。

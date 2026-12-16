@@ -513,6 +513,12 @@ export const SRC_LABELS: Record<string, { short: string; long: string; trusted: 
     long: '来自维基词典该词条的习语/固定表达（locuciones）一栏',
     trusted: true,
   },
+  // 2026-12-15 P2-ja：本地版 `phrases` 字段（成句/惯用语）。
+  'kaikki:phrases': {
+    short: '词典收录',
+    long: '来自维基词典该词条下标注为成句/惯用语（phrases）的一栏',
+    trusted: true,
+  },
   'dict:phrase-entry': {
     short: '词典词条',
     long: '来自词典里已收录的固定表达词条（连到它的组成词）',

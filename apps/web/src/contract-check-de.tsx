@@ -134,6 +134,9 @@ const CHECKS: Check[] = [
       // 2026-12-15（用户定）：性别确定时冠词直接显示在徽标里（`阴性 · die`）。
       const wantText = want ? `${DE_GENDER_LABELS[want] || want}性 · ${DE_ARTICLE[want] || want}` : null;
       if (m[2].trim() !== wantText) return `词头性别徽标文字「${m[2].trim()}」，应为「${wantText}」`;
+      // 2026-12-15（用户定）：徽标文字已完整，不许再挂 title —— `.badge[title]` 是 cursor:help，
+      // macOS 上会显示成问号光标（用户看 Haus 的「中性 · das」时发现）。
+      if (/\btitle=/.test(m[0])) return '性别徽标还带着 title 属性 → 会触发 help 问号光标';
       return null;
     },
   },

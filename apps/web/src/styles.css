@@ -854,8 +854,7 @@ button.brand:focus-visible {
 .entry-section h3,
 .vi-sec-title,
 .ru-sec-title,
-.ja-kanji-readings h3,
-.ja-readings-title {
+.ja-kanji-readings h3 {
   /* 2026-11-26（用户定）：**层级靠字号与颜色，不靠缩进。**
      原来区块标题 13px 次级灰，而它下面的词性组标题 14px 蓝色 —— **一级比二级还小**，
      读者只能靠颜色猜谁管谁。现在一级 14px / 700 / 主色，二级 13px / 600 / 蓝，
@@ -1012,12 +1011,12 @@ button.brand:focus-visible {
      · 没有词源：什么都不画。
    竖线只保留 12px，不延伸到最后一组义项；词源正文与义项整体右移 18px 给符号让位。
    符号画在标题自己的 `::before/::after` 上，跟着标题那一行居中，不用猜 wrapper 的高度。 */
-:is(.en-senses, .es-senses, .it-senses, .fr-senses, .pt-senses, .de-senses) .etym-group-labeled { padding-left: 14px; }
-:is(.en-senses, .es-senses, .it-senses, .fr-senses, .pt-senses, .de-senses) .etym-group-labeled .etym-label,
-:is(.en-senses, .es-senses, .it-senses, .fr-senses, .pt-senses, .de-senses) .etym-group-labeled .etym-title { position: relative; }
+.etym-group-labeled { padding-left: 14px; }
+.etym-group-labeled .etym-label,
+.etym-group-labeled .etym-title { position: relative; }
 /* 横臂：从左边距（x=0）伸到标题前 */
-:is(.en-senses, .es-senses, .it-senses, .fr-senses, .pt-senses, .de-senses) .etym-group-labeled .etym-label::before,
-:is(.en-senses, .es-senses, .it-senses, .fr-senses, .pt-senses, .de-senses) .etym-group-labeled .etym-title::before {
+.etym-group-labeled .etym-label::before,
+.etym-group-labeled .etym-title::before {
   content: '';
   position: absolute;
   left: -14px;
@@ -1027,8 +1026,8 @@ button.brand:focus-visible {
   background: var(--text-secondary);
 }
 /* ├：竖线在横臂上下各 14px（只保留一部分，不贯穿义项） */
-:is(.en-senses, .es-senses, .it-senses, .fr-senses, .pt-senses, .de-senses) .etym-group-mid .etym-label::after,
-:is(.en-senses, .es-senses, .it-senses, .fr-senses, .pt-senses, .de-senses) .etym-group-mid .etym-title::after {
+.etym-group-mid .etym-label::after,
+.etym-group-mid .etym-title::after {
   content: '';
   position: absolute;
   left: -14px;
@@ -1038,8 +1037,8 @@ button.brand:focus-visible {
   background: var(--text-secondary);
 }
 /* └：竖线在横臂上方 16px，不再向下 */
-:is(.en-senses, .es-senses, .it-senses, .fr-senses, .pt-senses, .de-senses) .etym-group-end .etym-label::after,
-:is(.en-senses, .es-senses, .it-senses, .fr-senses, .pt-senses, .de-senses) .etym-group-end .etym-title::after {
+.etym-group-end .etym-label::after,
+.etym-group-end .etym-title::after {
   content: '';
   position: absolute;
   left: -14px;
@@ -1049,10 +1048,10 @@ button.brand:focus-visible {
   background: var(--text-secondary);
 }
 /* 多词源的分支间距；横虚线由分支符取代，去掉。 */
-:is(.en-multi-etym, .es-multi-etym, .it-multi-etym, .fr-multi-etym, .pt-multi-etym, .de-multi-etym) .etym-group + .etym-group {
+.multi-etym .etym-group + .etym-group {
   margin-top: 30px;
 }
-:is(.en-multi-etym, .es-multi-etym, .it-multi-etym, .fr-multi-etym, .pt-multi-etym, .de-multi-etym) .etym-group .etym-label {
+.multi-etym .etym-group .etym-label {
   margin-top: 0;
   padding-top: 0;
   border-top: 0;
@@ -1272,7 +1271,6 @@ button.brand:focus-visible {
 }
 /* 「仅显示释义」下源语言定义整块被藏，它的展开按钮也一起藏；
    中文副行（`.sense-detail`）的按钮保留。 */
-.es-minimal .es-senses .clamp-toggle-src { display: none; }
 
 /* 2026-12-02（用户定，只动 en）：旧词典层（ECDICT `legacy_gloss`）的中文。
    读者是中文读者，这块是页面上唯一的中国话，不能继续当 13.5px 次级灰的附注。
@@ -2214,6 +2212,35 @@ button.brand:focus-visible {
   line-height: 1.5;
 }
 
+/* 2026-12-15（ja 对齐 de）：词条级「词汇关系 / 构词」标签到内容 10px。 */
+.ja-entry-relations .rel-kind,
+.ja-formation .rel-kind { margin-right: 10px; }
+
+/* 2026-12-15（ja 对齐 de）：关系行两列 grid，换行后对齐第一个关系词，
+   分隔点跟在词后而不是行首。只作用于 `.ja-rel-row`，共用 `.rel-group` 不动。 */
+.ja-rel-row {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+}
+.ja-rel-row > .ja-rel-targets { display: block; }
+.ja-rel-targets .rel-item + .rel-item::before { content: none; }
+.ja-rel-targets .rel-item::after {
+  content: '·';
+  margin-left: 4px;
+  color: var(--text-tertiary);
+}
+.ja-rel-targets .rel-item:last-of-type::after { content: none; }
+
+/* 2026-12-15（ja 对齐 de）：义项里「原文定义 → 关系」的空隙收紧。 */
+.ja-senses .sense-list .rel-groups {
+  margin-top: 2px;
+  gap: 2px;
+}
+.ja-senses .sense-list .rel-group {
+  line-height: 1.5;
+}
+
 .sense-example .ex-es,
 .sense-example .ex-it,
 /* 🔴 2026-08-31：`.ex-fr` / `.ex-pt` 一直不在这张表里 —— fr 的义项内例句
@@ -2228,27 +2255,44 @@ button.brand:focus-visible {
    （出处改用 `—— ref`、标签句末，都跟 pt/fr 同一套）。旧名字同时删掉，
    否则 css-audit 会把它报成孤儿规则。 */
 .sense-example .ex-de,
-.ex-de {
+.ex-de,
+/* 2026-12-15：ja 例句正文改挂共用 `.ex-ja`（原 `.example-text` 只留给 ko）。 */
+.sense-example .ex-ja,
+.ex-ja {
   font-size: 13.5px;
   line-height: 1.5;
   color: var(--text-secondary);
+}
+
+/* ja 带振假名（ruby）的例句要留足够行高，否则 rt 会顶到上一行；
+   没有振假名的例句仍走上面的共用 1.5。 */
+.ex-ja.has-ruby {
+  line-height: 1.8;
 }
 
 .ex-ref-from {
   /* 出处前的破折号：与出处同色，只做引导，不加文字。 */
   margin-right: 2px;
 }
+/* 2026-12-16：ja 的例句容器是 `<li class="example-item">`（不是 `.sense-example`），
+   而 `.ex-ref` / `.ex-zh` 原来只在 `.sense-example` 后代选择器里 ⇒ ja 换了共用类名后
+   出处与译文掉回了浏览器默认字号/颜色（用户看 `上下` 的「五箇条の御誓文」出处发现的）。
+   `.example-item` 本来就是 `.sense-example` 的别名，这里把别名补进后代选择器。 */
 .sense-example .ex-ref,
+.example-item .ex-ref,
 .example-ref {
   font-size: 11.5px;
   color: var(--text-tertiary);
   opacity: 0.8;
   margin-top: 0;
+  /* 2026-12-16（用户定）：例句出处统一用斜体 —— 与原文/译文区分，十门一致。 */
+  font-style: italic;
 }
 
 /* 2026-11-25：中文译文原来是三级灰，比外文原文还弱 —— 而读者是中文读者。
    ⇒ 与外文原文同级（次级色），字号相同；出处仍是三级灰。 */
 .sense-example .ex-zh,
+.example-item .ex-zh,
 .example-zh {
   font-size: 13.5px;
   line-height: 1.55;
@@ -2468,6 +2512,9 @@ button.brand:focus-visible {
    `.exchange-item` 同一形状 —— 同样用 -1px 收掉全角括号左侧空白。
    ⚠️ 不能再用 `:first-of-type`：原形行前面多了「原形」提示 span。 */
 .form-row-body .rel-item > .exchange-label { margin-left: -1px; }
+/* 2026-12-15（ja 美化）：词形槽里的原形与活用表去掉外层上边距（槽本身已排）。 */
+.form-row-body .ja-bases { margin-top: 0; }
+.form-row-body .inflection-list { margin-top: 0; }
 .entry-forms .form-row + .form-row { margin-top: 10px; }
 
 .sense-altof .alt-of {
@@ -2501,10 +2548,14 @@ button.brand:focus-visible {
    一个词可能有多个读音（`猫`＝ねこ/ねこま、`桜`＝さくら/おう），每个读音一行。 */
 .ja-readings {
   margin-top: 6px;
+  margin-bottom: 10px;
   display: flex;
   flex-direction: column;
   gap: 3px;
 }
+
+/* 「更多 (N)」在读音列里靠左，不跟着居中。 */
+.ja-readings .phonetic-more-btn { align-self: flex-start; }
 
 .ja-reading {
   display: flex;
@@ -2524,10 +2575,22 @@ button.brand:focus-visible {
   font-weight: 500;
 }
 
+/* 2026-12-16（用户定）：罗马音是给不认假名者的**辅助注音**，不是词本身。
+   日文读物/教学材料里拉丁转写用正体（斜体是英文出版物的外来语惯例）；
+   ⇒ 正体、小一号、三级灰（与历史假名等同为辅助层），不再与例句出处的斜体混淆。 */
 .ja-romaji {
-  font-size: 13px;
-  color: var(--text-secondary);
-  font-style: italic;
+  font-size: 12px;
+  color: var(--text-tertiary);
+  font-style: normal;
+}
+
+/* 2026-12-16（用户定）：正体转写看起来像英文 ⇒ 加一个可见的小号浅灰文字标签标明「罗马音」
+   （读音行与例句都用这一个类；不用单独符号/hover 才知道）。 */
+.ja-romaji-tag {
+  margin-right: 4px;
+  font-size: 10.5px;
+  color: var(--text-tertiary);
+  opacity: 0.85;
 }
 
 .ja-kana-hist {
@@ -2751,13 +2814,18 @@ button.brand:focus-visible {
   color: var(--text-secondary);
 }
 
-/* 罗马字转写 —— 日语独有的一层，给不认假名的读者。比正文低一档、斜体，
-   与 `.ja-romaji` 同一个视觉语言。 */
+/* 罗马字转写 —— 日语独有的一层，给不认假名的读者。比正文低一档。
+   2026-12-16（用户定）：与 `.ja-romaji` 统一为**正体**（辅助注音），
+   例句出处 `.ex-ref` 仍是斜体，两者不再撞视觉语言。 */
 .example-roman {
   font-size: 12px;
   color: var(--text-tertiary);
   font-style: italic;
   margin-top: 1px;
+}
+/* ⚠️ `.example-roman` 也被 ko 例句共用（ko 规则不动；只把 ja 词条页内的转写改正体）。 */
+.ja-entry .example-roman {
+  font-style: normal;
 }
 
 /* 振假名。`ruby-position: over` 不是默认值的地方（部分 WebKit）会贴到下面去。
@@ -3369,6 +3437,7 @@ button.brand:focus-visible {
   font-size: 11px;
   color: var(--text-tertiary);
   margin-top: 2px;
+  font-style: italic;
 }
 
 /* ---- 语义关系 ---- */
@@ -3542,7 +3611,7 @@ button.brand:focus-visible {
 /* 🔴 多行例句（诗/对白）的译文按行对齐 —— vi 6e：这条不是排版偏好，是正确性 */
 .ru-example-zh { display: block; color: var(--text-secondary); white-space: pre-line; }
 .ru-example-en { display: block; color: var(--text-tertiary); font-size: 13px; white-space: pre-line; }
-.ru-example-ref { display: block; color: var(--text-tertiary); font-size: 12px; }
+.ru-example-ref { display: block; color: var(--text-tertiary); font-size: 12px; font-style: italic; }
 .ru-more summary, .ru-infl summary, .ru-family summary { cursor: pointer; color: var(--text-secondary); font-size: 13px; }
 .ru-rels { margin-top: 6px; }
 .ru-rel { margin-top: 6px; font-size: 13px; line-height: 1.7; }
@@ -3774,78 +3843,29 @@ html.anim-off *::after {
    去控制它，语义错位（用户原话：「看上去是一个层级的，但释义右侧的按钮却可以控制它」）。
    ⇒ 词条级区块（`.examples-section` / `.vi-examples-entry` / `.ru-examples-entry`）
      里的东西用 `revert` 原样显示（这些元素在作者样式里都没设 `display`，等价于没隐藏过）。 */
-/* 2026-12-02（用户定）：en「仅显示释义」模式（body 类由 `EnglishEntryView` 挂）。
-   **只作用于「释义」板块**（`.en-senses`）—— 按钮挂在这个板块的标题上，
-   就不该去管词形/搭配/其他例句/词条级关系这些并列板块（用户原话）。
-   释义板块内隐藏：英文释义、义项关系、异体、义项例句；
-   保留：词头、音标、词性分组、中文释义、徽标、义项序号/条数，**以及词源**
-   （用户 2026-12-02 追加：词源不是义项内容，标题里的「共 N 条 · 词源 ① 19 …」也留着）。 */
-.en-minimal :is(.en-senses, .es-senses) .sense-src,
-.en-minimal :is(.en-senses, .es-senses) .sense-altof,
-.en-minimal :is(.en-senses, .es-senses) .en-rel-row,
-.en-minimal :is(.en-senses, .es-senses) .sense-example-list {
+/* 2026-12-15（公共类机制）：仅显示释义统一按公共 body 类 `lang-minimal` + 公共板块类
+   `entry-senses` 生效，不再维护按语种枚举的 `:is(...*-senses, ...)` 白名单。
+   只作用于释义板块：藏原文定义、义项关系、异体、义项例句；
+   保留词头、音标、词性分组、中文释义、徽标、词源、条数，以及词形/搭配/其他例句/词条级关系。 */
+.lang-minimal .entry-senses .sense-src,
+.lang-minimal .entry-senses .sense-altof,
+.lang-minimal .entry-senses .clamp-toggle-src,
+.lang-minimal .entry-senses .sense-rels,
+.lang-minimal .entry-senses .rel-row,
+.lang-minimal .entry-senses .es-rel-row,
+.lang-minimal .entry-senses .it-rel-row,
+.lang-minimal .entry-senses .sense-example,
+.lang-minimal .entry-senses .sense-example-list,
+.lang-minimal .entry-senses .es-sense-examples,
+.lang-minimal .entry-senses .it-sense-examples,
+.lang-minimal .entry-senses .example-list,
+.lang-minimal .entry-senses .ex-more,
+.lang-minimal .entry-senses .ex-more-row {
   display: none;
 }
 
-/* 2026-12-02（用户定，es 版，照 en）：仅显示释义（body 类由 `SpanishEntryView` 挂）。
-   **只作用于「释义」板块**（`.es-senses`）：藏英文/西语定义、义项关系、义项例句；
-   保留词头、音标、词性分组、中文释义、徽标、词源、序号/条数，
-   以及词形/搭配/其他例句/词条级关系这些**并列板块**。 */
-.es-minimal .es-senses .sense-src,
-.es-minimal .es-senses .es-rel-row,
-.es-minimal .es-sense-examples {
-  display: none;
-}
-
-/* 2026-12-04（it 美化，照 es）：仅显示释义（body 类由 `ItalianEntryView` 挂）。
-   **只作用于「释义」板块**（`.it-senses`）：藏英文/意语定义、义项关系、义项例句；
-   保留词头、音标、词性分组、中文释义、徽标、词源、条数，
-   以及词形/搭配/其他例句/词条级关系这些**并列板块**。 */
-.it-minimal .it-senses .sense-src,
-.it-minimal .it-senses .sense-altof,
-.it-minimal .it-senses .it-rel-row,
-.it-minimal .it-sense-examples,
-.it-minimal .it-senses .clamp-toggle-src {
-  display: none;
-}
-
-/* 2026-12-08（fr 美化，照 es/it）：仅显示释义（body 类由 `FrenchEntryView` 挂）。
-   只作用于「释义」板块：藏 FR/EN 原文、义项关系、义项例句；保留词头、音标、
-   词性分组、中文释义、徽标、词源、条数，以及词形/搭配/其他例句/词条级关系。 */
-.fr-minimal .fr-senses .sense-src,
-.fr-minimal .fr-senses .sense-rels,
-.fr-minimal .fr-senses .sense-example,
-.fr-minimal .fr-senses .ex-more,
-.fr-minimal .fr-senses .ex-more-row,
-.fr-minimal .fr-senses .clamp-toggle-src {
-  display: none;
-}
-
-/* 2026-12-10（pt 美化，照 fr）：仅显示释义（body 类由 `PortugueseEntryView` 挂）。
-   只作用于「释义」板块：藏 PT/EN 原文、义项关系、义项例句；保留词头、音标、
-   词性分组、中文释义、徽标、词源、条数，以及词形/搭配/其他例句/词条级关系。 */
-.pt-minimal .pt-senses .sense-src,
-.pt-minimal .pt-senses .sense-altof,
-.pt-minimal .pt-senses .sense-rels,
-.pt-minimal .pt-senses .sense-example,
-.pt-minimal .pt-senses .ex-more,
-.pt-minimal .pt-senses .ex-more-row,
-.pt-minimal .pt-senses .clamp-toggle-src {
-  display: none;
-}
-
-/* 2026-12-10（de 美化，照 pt）：仅显示释义（body 类由 `GermanEntryView` 挂）。
-   只作用于「释义」板块：藏 DE/EN 原文、义项关系、义项例句；保留词头、音标、
-   词性分组、中文释义、徽标、词源、条数，以及词形/构词/其他例句/词条级关系。 */
-.de-minimal .de-senses .sense-src,
-.de-minimal .de-senses .sense-altof,
-.de-minimal .de-senses .sense-rels,
-.de-minimal .de-senses .sense-example,
-.de-minimal .de-senses .ex-more,
-.de-minimal .de-senses .ex-more-row,
-.de-minimal .de-senses .clamp-toggle-src {
-  display: none;
-}
+/* 语言专用 senses 类保留作语义钩子（与 .entry-senses 同元素）；共享规则一律走 .entry-senses。 */
+.en-senses, .it-senses, .ja-senses { }
 
 .hide-examples .sense-example,
 .hide-examples .sense-example-list,
@@ -3861,7 +3881,7 @@ html.anim-off *::after {
 /* 2026-12-15：CollapsibleExamples 的「展开/收起」合并到同一个 .ex-more-row 容器后，
    minimal / 隐藏例句只藏了里面的 .ex-more 按钮，空 inline-flex 容器仍占一个行盒
    （≈25.6px），导致有 >2 条例句的义项后面凭空多出一行空隔。 */
-.hide-examples :is(.en-senses, .es-senses, .it-senses, .fr-senses, .pt-senses, .de-senses) .ex-more-row {
+.hide-examples .entry-senses .ex-more-row {
   display: none;
 }
 .hide-examples .examples-section .sense-example,

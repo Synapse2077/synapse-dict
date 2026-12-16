@@ -38,6 +38,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { etymKeyOfEntry } from './etym.js';
 import { sourcesForWord, type SourceLink } from './sources.js';
 import { isEmptyEntry } from './blank.js';
+import { phraseParts, looseForms, phraseHeadword, type PhraseDetail } from './phrase.js';
 
 export type JapaneseSearchItem = {
   id: number;
@@ -45,6 +46,16 @@ export type JapaneseSearchItem = {
   kana: string | null;      // 假名读音 —— 日语搜索结果**必须带它**，同形异读靠它分
   brief: string | null;
   pos: string | null;
+  /** 有值 ＝ 这条不是词头本身，是从多词表达表反查到的；点击落到 `via.word`。 */
+  via?: { word: string; kind: 'collocation'; src: string | null } | null;
+};
+
+/** 2026-12-15（P2-ja）：多词表达。数据来自 `phrase` 表（已过滤 `hidden=0`）。 */
+export type JapanesePhrase = {
+  text: string; zh: string | null; src: string | null;
+  srcText: string | null;
+  kind: 'collocation' | 'expression' | 'idiom' | 'proverb' | 'saying';
+  senseId: number | null;
 };
 
 export type JapaneseSense = {
@@ -158,6 +169,8 @@ export type JapaneseEntry = {
   altOf: JapaneseAltOf[];
   seeAlso: JapaneseAltOf[];             // 🔴 与 altOf 分开，见文件头③
   audio: JapaneseAudio[];
+  /** 多词表达（固定表达 / 谚语 / 搭配），已由服务层过滤 `hidden=0`。 */
+  collocations: JapanesePhrase[];
   // 🔴 **复数** —— 这个词形可能是好几个词的活用形。
   //    第一版写成单个 `base` 并在 SQL 里 `LIMIT 1`，`いぬ` 当场被说成
   //    「去ぬ 的变形」，而它同时是 去ぬ／鋳る／射る／寝ぬ／率寝 五个词的形
@@ -442,6 +455,48 @@ export class JapaneseDictService {
       audio: this.db.prepare(
         'SELECT file, COALESCE(url_ogg, url_wav, url_other, url_mp3) AS url,'
         + ' speaker, kind FROM audio WHERE word = ? ORDER BY id'),
+
+      // ── 多词表达（2026-12-15 P2-ja）。只给可见行（hidden=0）。 ──
+      colsQuery: this.db.prepare(`
+        SELECT c.text, c.src, c.kind, c.sense_id AS senseId,
+               (SELECT text FROM phrase_gloss
+                 WHERE phrase_id = c.id AND lang = 'zh') AS zh,
+               (SELECT text FROM phrase_gloss
+                 WHERE phrase_id = c.id AND lang = 'ja') AS srcText
+          FROM phrase c
+         WHERE c.word_id = ? AND c.hidden = 0
+         ORDER BY CASE c.kind WHEN 'collocation' THEN 2 WHEN 'proverb' THEN 1 ELSE 0 END, c.rank
+      `),
+      collocDetailQuery: this.db.prepare(`
+        SELECT c.text AS text, d.word AS owner,
+               (SELECT text FROM phrase_gloss
+                 WHERE phrase_id = c.id AND lang = 'zh') AS zh,
+               (SELECT text FROM phrase_gloss
+                 WHERE phrase_id = c.id AND lang = 'ja') AS srcText
+          FROM phrase c JOIN dict d ON d.id = c.word_id
+         WHERE c.text = ? AND c.hidden = 0
+         ORDER BY d.word
+      `),
+      collocWordQuery: this.db.prepare(
+        'SELECT word FROM dict WHERE word = ? OR word_norm = ? LIMIT 1'),
+      collocSearchByText: this.db.prepare(`
+        SELECT c.text AS phrase, c.src AS colSrc, c.word_id AS wordId, d.word AS owner,
+               (SELECT text FROM phrase_gloss
+                 WHERE phrase_id = c.id AND lang = 'zh') AS zh
+          FROM phrase c JOIN dict d ON d.id = c.word_id
+         WHERE c.text LIKE ? COLLATE NOCASE AND c.hidden = 0
+         ORDER BY c.text COLLATE NOCASE
+         LIMIT ?
+      `),
+      collocSearchByNorm: this.db.prepare(`
+        SELECT c.text AS phrase, c.src AS colSrc, c.word_id AS wordId, d.word AS owner,
+               (SELECT text FROM phrase_gloss
+                 WHERE phrase_id = c.id AND lang = 'zh') AS zh
+          FROM phrase c JOIN dict d ON d.id = c.word_id
+         WHERE c.text_norm LIKE ? COLLATE NOCASE AND c.hidden = 0
+         ORDER BY c.text_norm COLLATE NOCASE
+         LIMIT ?
+      `),
     };
 
     // ⚠️ 表不存在是**正常状态**（这门还没跑阶段 9），不是故障 ⇒ 兜到"没有缓存"。
@@ -479,22 +534,49 @@ export class JapaneseDictService {
    *    所以这份代码在还没跑过 `build_search_prefix.py` 的库上照样能用。
    */
   search(prefix: string, limit = 30): JapaneseSearchItem[] {
-    const p = normJa(prefix);
+    const keyword = prefix.trim();
+    const p = normJa(keyword);
     if (!p) return [];
     const shape = (r: Record<string, unknown>): JapaneseSearchItem => ({
       id: r.id as number, word: r.word as string,
       kana: (r.kana as string) ?? null,
       brief: (r.brief as string) ?? null, pos: (r.pos as string) ?? null,
     });
+    let items: JapaneseSearchItem[];
     if (this.hasCache && limit <= this.cacheTopN) {
       try {
         const hit = this.q.searchCached.all(p, limit) as Array<Record<string, unknown>>;
-        if (hit.length) return hit.map(shape);
-      } catch { /* 表被删/结构变了 ⇒ 按未命中处理 */ }
+        items = hit.length ? hit.map(shape)
+          : (this.q.search.all(p, `${p}￿`, limit) as Array<Record<string, unknown>>).map(shape);
+      } catch { /* 表被删/结构变了 ⇒ 按未命中处理 */
+        items = (this.q.search.all(p, `${p}￿`, limit) as Array<Record<string, unknown>>).map(shape);
+      }
+    } else {
+      // 前缀区间：`[p, p + ￿)` —— 比 `LIKE p || '%'` 更能吃到索引
+      items = (this.q.search.all(p, `${p}￿`, limit) as Array<Record<string, unknown>>)
+        .map(shape);
     }
-    // 前缀区间：`[p, p + ￿)` —— 比 `LIKE p || '%'` 更能吃到索引
-    return (this.q.search.all(p, `${p}￿`, limit) as Array<Record<string, unknown>>)
-      .map(shape);
+    // 词头没填满时，用剩余名额反查多词表达。词头永远优先；`via.word` 是能 getEntry 的词头。
+    if (items.length < limit) {
+      const seen = new Set(items.map((x) => x.word.toLowerCase()));
+      type Hit = { phrase: string; colSrc: string | null; wordId: number;
+        owner: string; zh: string | null };
+      const hits = [
+        ...(this.q.collocSearchByText.all(`${keyword}%`, limit) as Hit[]),
+        ...(this.q.collocSearchByNorm.all(`${p}%`, limit) as Hit[]),
+      ];
+      for (const c of hits) {
+        if (items.length >= limit) break;
+        const k = c.phrase.toLowerCase();
+        if (seen.has(k)) continue;
+        seen.add(k);
+        items.push({
+          id: c.wordId, word: c.phrase, kana: null, pos: null, brief: c.zh,
+          via: { word: c.owner, kind: 'collocation', src: c.colSrc },
+        });
+      }
+    }
+    return items;
   }
 
   getEntry(word: string): JapaneseEntry | null {
@@ -594,6 +676,11 @@ export class JapaneseDictService {
       });
     }
 
+    // 多词表达先取出来：关系区与它同一页，同一条短语不再在「词汇关系」区重复印一遍
+    // （B/C 连出来的 phrase 文本与 related/derived 关系边有重叠；数据保留，只在展示时跳过）。
+    const phraseRows = this.q.colsQuery.all(id) as unknown as JapanesePhrase[];
+    const phraseSet = new Set(phraseRows.map((p) => p.text));
+
     // ── 关系：义项级 / 词条级 / 指针三分 ──
     const bySense = new Map<number, Map<string, JapaneseRelationTarget[]>>();
     const wordLevel = new Map<string, JapaneseRelationTarget[]>();
@@ -610,6 +697,8 @@ export class JapaneseDictService {
         });
         continue;
       }
+      if (phraseSet.has(target)) continue;   // 同页短语区已有，别再在关系区重复
+
       const sid = (r.sense_id as number) ?? null;
       const m = sid === null ? wordLevel
         : (bySense.get(sid) ?? bySense.set(sid, new Map()).get(sid)!);
@@ -723,6 +812,36 @@ export class JapaneseDictService {
       senses, examples, inflections,
       relations: groupRelations(wordLevel),
       altOf, seeAlso, audio, bases,
+      collocations: phraseRows.map((c) => ({
+        text: c.text, zh: c.zh ?? null, src: c.src ?? null,
+        srcText: c.srcText ?? null,
+        kind: c.kind ?? 'collocation',
+        senseId: c.senseId ?? null,
+      })),
+    };
+  }
+
+  /** 多词表达详情页（2026-12-15，照其余六门共用 `PhraseDetail`）。 */
+  getPhrase(text: string): PhraseDetail | null {
+    const rows = this.q.collocDetailQuery.all(text) as Array<{
+      text: string; owner: string; zh: string | null; srcText: string | null;
+    }>;
+    if (rows.length === 0) return null;
+    const canonical = rows[0].text;
+    return {
+      lang: 'ja',
+      text: canonical,
+      headword: phraseHeadword(this.db as never, canonical),
+      zh: rows.map((r) => r.zh).find((x) => x) ?? null,
+      srcText: rows.map((r) => r.srcText).find((x) => x) ?? null,
+      owners: [...new Set(rows.map((r) => r.owner))],
+      parts: phraseParts(canonical).map((w) => {
+        for (const cand of looseForms(w)) {
+          const hit = this.q.collocWordQuery.get(cand, normJa(cand)) as { word: string } | undefined;
+          if (hit) return { word: hit.word, clickable: true };
+        }
+        return { word: w, clickable: false };
+      }),
     };
   }
 

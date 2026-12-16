@@ -18,7 +18,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 (globalThis as { __EXPAND_ALL__?: boolean }).__EXPAND_ALL__ = true;   // 折叠默认展开：闸验证完整内容（见 App.tsx expandAll）
 import { getService } from '@synapse-dict/dict-core';
-import { JapaneseEntryView } from './App';
+import { JapaneseEntryView, jaRefText } from './App';
 import { JA_RELATION_LABELS, JA_POS_LABELS, POS_LABELS, relTagLabel, REGISTER_LABELS,
          JA_REGISTER_LABELS, JA_REGION_LABELS, JA_GRAMMAR_LABELS, JA_USAGE_LABELS,
          JA_KANJI_READING_KIND, JA_KANJI_READING_SUBKIND,
@@ -33,6 +33,7 @@ const db = svc.db;
 function render(entry: unknown): string {
   return renderToStaticMarkup(createElement(JapaneseEntryView, {
     entry, speakLocale: 'ja-JP', onWord: () => {}, speak: () => {},
+    onPhrase: () => {}, onJumpSense: () => {},
   } as never));
 }
 
@@ -44,9 +45,15 @@ function visibleText(html: string): string {
 
 type Check = { word: string; name: string; hit: (t: string, e: any, html: string) => string | null };
 
-/** B31：找正文（去振假名）恰好等于 `sentence` 的 `example-text` 块 → 它的胶囊（`|` 连接）；找不到 → null。 */
+// 比对两边必须同样归一（pt 那轮踩过：HTML 实体/空白会让 includes 报假红）。
+const norm = (x: string) => x
+  .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+  .replace(/&quot;/g, '"').replace(/&#x27;|&#39;/g, "'")
+  .replace(/\s+/g, ' ').trim();
+
+/** B31：找正文（去振假名）恰好等于 `sentence` 的 `ex-ja` 块 → 它的胶囊（`|` 连接）；找不到 → null。 */
 function exChips(html: string, sentence: string): string | null {
-  for (const m of html.matchAll(/<div class="example-text">([\s\S]*?)<\/div>/g)) {
+  for (const m of html.matchAll(/<div class="ex-ja[^"]*"[^>]*>([\s\S]*?)<\/div>/g)) {
     const chips = [...m[1].matchAll(/<span class="ex-chip">([^<]*)<\/span>/g)].map((c) => c[1]);
     const body = m[1].replace(/<span class="ex-chip">[^<]*<\/span>/g, '')
       .replace(/<rt>[\s\S]*?<\/rt>|<rp>[\s\S]*?<\/rp>/g, '').replace(/<[^>]*>/g, '').trim();
@@ -61,14 +68,30 @@ const CHECKS: Check[] = [
   //    （数据侧：回归闸 E4／E5 只证明「库里有」）。
   // 🔴 判据按**块**找：在 `example-text` 块里找正文（去掉振假名 <rt>/<rp>）恰好等于这一句的那块，
   //    再看块里的胶囊 —— 整页找字会被别的例句的胶囊顶替（ru C28 第一版就这么配错了块）。
-  { word: '生活', name: '🔴 B31：已知搭配那一句前面印着「搭配」',
-    hit: (_t, _e, html) => exChips(html, '生活を送る') === '搭配' ? null
-      : `「生活を送る」那块的胶囊是 [${exChips(html, '生活を送る') ?? '找不到这一句'}]，应为 [搭配]` },
+  {
+    word: '生活',
+    name: '🔴 A 信号搭配已入表：在「短语与习语」区渲染且不再重复进例句区',
+    hit: (_t, _e, html) => {
+      const sec = (html.match(/<section class="entry-section phrase-groups">([\s\S]*?)<\/section>/) || [''])[0];
+      if (!sec) return '生活 页没有「短语与习语」区';
+      if (!sec.includes('生活を送る') || !sec.includes('过日子')) return '短语区里看不到 生活を送る / 过日子';
+      if (exChips(html, '生活を送る') !== null) return '已入表的搭配仍在例句区重复渲染';
+      return /class="phrase-sense-jump"/.test(sec) ? null : '带 senseId 的搭配没有「↑」义项入口';
+    },
+  },
   { word: '馬子', name: '🔴 B31：已知谚语那一句前面印着「谚语」',
     hit: (_t, _e, html) => exChips(html, '馬子にも衣装') === '谚语' ? null
       : `「馬子にも衣装」那块的胶囊是 [${exChips(html, '馬子にも衣装') ?? '找不到这一句'}]，应为 [谚语]` },
   { word: '痛い', name: '假名读音印出来了', hit: (t) => (t.includes('いたい') ? null : '看不到假名') },
   { word: '痛い', name: '罗马字印出来了', hit: (t) => (t.includes('itai') ? null : '看不到罗马字') },
+  {
+    word: '痛い',
+    name: '🔴 罗马音带「罗马音」文字标签（读音行与例句都要标）',
+    hit: (_t, _e, html) => {
+      const n = (html.match(/<span class="ja-romaji-tag">罗马音<\/span>/g) || []).length;
+      return n >= 2 ? null : `罗马音文字标签只印了 ${n} 处（读音行与例句都应标明）`;
+    },
+  },
   { word: '痛い', name: '声调标记印出来了', hit: (t) => (/[ꜜ]/.test(t) ? null : '看不到声调标记') },
   {
     word: '痛い',
@@ -77,13 +100,68 @@ const CHECKS: Check[] = [
   },
   { word: '痛い', name: '例句带振假名（<ruby>）', hit: (_t, _e, html) => (html.includes('<ruby>') ? null : '例句没有振假名') },
   { word: '痛い', name: '例句译文印出来了', hit: (t) => (t.includes('头痛') ? null : '看不到例句中文') },
-  { word: '痛い', name: '活用形印出来了', hit: (t) => (t.includes('活用') ? null : '看不到活用') },
+  { word: '痛い', name: '活用形印出来了', hit: (_t, _e, html) => (/class="[^"]*inflection-list/.test(html) ? null : '看不到活用') },
 
   // ── 🔴 2026-09-17 版面骨架（用户看页面说"乱糟糟"那一轮）──
   //    这七条盯的都是**结构**，不是某个词有没有料。它们存在的理由是：
   //    版面这件事**数据层全绿也看不见**，而改回去同样看不见（`[[it-display-layer-stage8]]`）。
   { word: '猫', name: '有「释义」分区标题（七门统一的骨架）', hit: (t) => (t.includes('释义') ? null : '没有释义标题') },
-  { word: '桜', name: '构词与语义关系分成两区', hit: (t) => (t.includes('构词') && t.includes('语义关系') ? null : '两区没分开') },
+  {
+    word: '猫',
+    name: '🔴 释义标题报「共 N 条」且带仅显示释义开关',
+    hit: (_t, e: any, html: string) => {
+      const sec = html.split('ja-senses')[1] ?? '';
+      const want = `（共 ${e.senses.length} 条`;
+      if (!sec.includes(want)) return `标题没报「${want}…」`;
+      return sec.includes('仅显示释义') ? null : '缺「仅显示释义」开关';
+    },
+  },
+  {
+    word: '上下',
+    name: '🔴 义项折叠行：…展开剩余 N 条义项',
+    hit: (_t, e: any, html: string) => {
+      if (e.senses.length <= 6) return '`上下` 不足 7 条义项，换样本词';
+      return html.includes('class="rel-more sense-more-btn"') && /…展开剩余 \d+ 条义项/.test(html)
+        ? null : '没有义项折叠行';
+    },
+  },
+  {
+    word: 'ありがとう',
+    name: '🔴 EN/JA 原文默认 clamp（3 行全文按钮）',
+    hit: (_t, _e, html: string) => /class="sense-src is-clamped" lang="ja"/.test(html)
+      ? null : 'JA 原文没走 ClampText',
+  },
+  {
+    word: '桜',
+    name: '构词与词汇关系分成两区',
+    hit: (_t, _e, html) => {
+      const ok = /<section class="entry-section ja-entry-relations"><h3>词汇关系<\/h3>/.test(html)
+        && /<section class="entry-section ja-formation"><h3>构词<\/h3>/.test(html);
+      return ok ? null : '词汇关系 / 构词两区没分开（或标题没统一成「词汇关系」）';
+    },
+  },
+  {
+    word: '一',
+    name: '🔴 词汇关系：固定顺序 + 关系名带「词」+ 两列 grid',
+    hit: (_t, _e, html) => {
+      const sec = (html.match(/<section class="entry-section ja-entry-relations">([\s\S]*?)<\/section>/) || [''])[0];
+      if (!sec) return '一 页没有词汇关系区';
+      const kinds = [...sec.matchAll(/<span class="rel-kind">([^<]+)<\/span>/g)].map((m) => m[1]);
+      if (kinds.join('→') !== '近义词→同类词→相关词') {
+        return `关系顺序/名称不对：${kinds.join('→')}（应为 近义词→同类词→相关词）`;
+      }
+      if (!sec.includes('class="rel-group ja-rel-row"') || !sec.includes('class="ja-rel-targets"')) {
+        return '关系行没走两列 grid（ja-rel-row / ja-rel-targets）';
+      }
+      return null;
+    },
+  },
+  {
+    word: '白',
+    name: '🔴 义项级关系走同一套 grid（sense-rels 内）',
+    hit: (_t, _e, html) => (/<div class="sense-rels"><div class="rel-groups"><div class="rel-group ja-rel-row"><span class="rel-kind">[^<]+<\/span><span class="ja-rel-targets">/.test(html)
+      ? null : '义项级关系没走 sense-rels + ja-rel-row + ja-rel-targets'),
+  },
   {
     word: '猫',
     name: '🔴 派生词整页只印一次（原来三条义项各印一份）',
@@ -156,7 +234,7 @@ const CHECKS: Check[] = [
       const groups = html.split('<li class="sense-item ja-umbrella-group">').slice(1)
         .filter((g) => /<div class="ja-umbrella">[^<]*歌舞伎/.test(g));
       if (groups.length !== 1) return `歌舞伎那个伞形组有 ${groups.length} 个（该是 1 个）`;
-      const kids = (groups[0].split('</ol>')[0].match(/<li class="sense-item">/g) || []).length;
+      const kids = (groups[0].split('</ol>')[0].match(/<li class="sense-item"[^>]*>/g) || []).length;
       return kids >= 2 ? null : `组里只有 ${kids} 条义项 —— 兄弟没被收进来`;
     },
   },
@@ -209,14 +287,14 @@ const CHECKS: Check[] = [
   {
     word: '勉強',
     name: '🔴 英文释义带 EN 标识（与 it/de 同一套 .sense-src 画法）',
-    hit: (_t, _e, html) => (/<div class="sense-src" lang="en"><span class="sense-src-lang">EN<\/span>/.test(html)
+    hit: (_t, _e, html) => (/<div class="sense-src[^"]*" lang="en"><span class="sense-src-lang">EN<\/span>/.test(html)
       ? null : '英文释义还是裸的 .sense-en，没有 EN 徽标'),
   },
   {
     word: 'ありがとう',
     name: '🔴 顺序：中文 → EN → JA（与 it/de 一致）',
     hit: (_t, _e, html) => {
-      const seg = html.split('<li class="sense-item">')[1] ?? '';
+      const seg = html.split(/<li class="sense-item"[^>]*>/)[1] ?? '';
       const zh = seg.indexOf('class="sense-zh"');
       const en = seg.indexOf('lang="en"');
       const ja = seg.indexOf('lang="ja"');
@@ -259,12 +337,57 @@ const CHECKS: Check[] = [
     name: '🔴 例句正文/罗马字/译文在同一个 .example-item 里，释义不在',
     hit: (_t, _e, html) => {
       const item = html.split('<li class="example-item">')[1]?.split('</li>')[0] ?? '';
-      const has = (c: string) => item.includes(`class="${c}"`);
-      if (!has('example-text') || !has('example-roman') || !has('example-zh')) {
+      const has = (c: string) => new RegExp(`class="${c}(?:\\s|")`).test(item);
+      if (!has('ex-ja') || !has('example-roman') || !has('ex-zh')) {
         return '例句三行没在同一个块里';
       }
       return has('sense-zh') || has('sense-en') ? '释义被卷进了例句块' : null;
     },
+  },
+
+  // ── 2026-12-15（ja 美化，照 de G84）：出处「—— ref」放在译文最下面，维基标记只在展示层清洗 ──
+  {
+    word: '靴音',
+    name: '🔴 例句有出处却没渲染（或没带「——」）',
+    hit: (t, e: any, html) => {
+      const shown = e.examples.filter((x: any) => jaRefText(x.ref));
+      if (!shown.length) return '`靴音` 没有带出处的例句 ⇒ 这条检查空过了，换样本词';
+      const miss = shown.filter((x: any) => !norm(t).includes(norm(jaRefText(x.ref) as string).slice(0, 24)));
+      if (miss.length) return `${shown.length} 条带出处的例句里，有 ${miss.length} 条的出处没渲染`;
+      return /class="ex-ref"><span class="ex-ref-from">——<\/span>/.test(html)
+        ? null : '出处行没有「——」引导';
+    },
+  },
+  {
+    word: 'いまさら',
+    name: '🔴 出处只剩标点 / 维基标记漏到页面上',
+    hit: (_t, _e, html) => {
+      const refs = [...html.matchAll(/class="ex-ref">([\s\S]*?)<\/div>/g)]
+        .map((x) => visibleText(x[1]).replace(/^——\s*/, '').trim());
+      const bad = refs.filter((x) => x.length < 2);
+      if (bad.length) return `${bad.length} 条出处只剩标点`;
+      const markup = refs.filter((x) => x.includes('[[') || x.includes('^('));
+      return markup.length ? `出处里还漏着维基标记：${markup[0].slice(0, 60)}` : null;
+    },
+  },
+
+  // ── 2026-12-15（ja 美化，照 DISPLAY_STANDARD §2）：词头只留词形，徽标进 entry-badges ──
+  {
+    word: '勉強',
+    name: '🔴 词头只留 h2；徽标统一进 entry-meta-row entry-badges',
+    hit: (_t, _e, html) => {
+      const header = (html.match(/<header class="entry-header">([\s\S]*?)<\/header>/) || [])[1] ?? '';
+      if (/class="badge/.test(header)) return '词头 header 里还有徽标（应移到 entry-badges 行）';
+      const row = (html.match(/<div class="entry-meta-row entry-badges">([\s\S]*?)<\/div>/) || [])[1] ?? '';
+      return row.includes('サ行变格活用') ? null : '活用类徽标不在 entry-badges 行里';
+    },
+  },
+  {
+    word: '青',
+    name: '🔴 有义项时词性只在分组标题出现，词头不再重复印 badge pos',
+    hit: (_t, _e, html) => (html.includes('<span class="badge pos">')
+      ? '有义项的页面词头还印着 badge pos（应只由词性分组标题承担）'
+      : null),
   },
 
   // ── 🔴 朗读按钮的位置（用户 2026-09-17 指出「发音按钮在单词的右边不合适」）──
@@ -329,8 +452,49 @@ const CHECKS: Check[] = [
   },
   {
     word: '猫',
-    name: '🔴 ja 版「熟語」不许再印成「谚语」',
-    hit: (t) => (t.includes('谚语') ? '猫 页上出现了「谚语」—— ja 版熟語又被当成谚语了' : null),
+    name: '🔴 ja 版「熟語」不许再出现在「词汇关系」区',
+    hit: (_t, _e, html) => {
+      const rel = (html.match(/<section class="entry-section ja-entry-relations">([\s\S]*?)<\/section>/) || [''])[0];
+      return rel.includes('谚语') ? '猫 的词汇关系区出现了「谚语」—— 关系里的熟語又被当成谚语了' : null;
+    },
+  },
+  {
+    word: '青',
+    name: '🔴 短语与习语：按 kind 分组 + 中文渲染 + 隐藏行不漏出',
+    hit: (_t, _e, html) => {
+      const sec = (html.match(/<section class="entry-section phrase-groups">([\s\S]*?)<\/section>/) || [''])[0];
+      if (!sec) return '青 页没有短语与习语区';
+      if (!sec.includes('<h3>短语与习语</h3>')) return '缺标题「短语与习语」';
+      if (!/phrase-group-label">固定表达/.test(sec) || !/phrase-group-label">谚语/.test(sec)) {
+        return '固定表达 / 谚语分组没印出来';
+      }
+      if (!sec.includes('晴天霹雳')) return '短语中文没渲染';
+      if (sec.includes('荀子')) return 'hidden=1 的碎片「荀子」漏到了页面上';
+      return /class="phrase-text phrase-link"/.test(sec) ? null : '短语没有做成详情页入口';
+    },
+  },
+  {
+    word: '青',
+    name: '🔴 短语区位置：其他例句之前、词汇关系之前',
+    hit: (_t, _e, html) => {
+      const p = html.indexOf('phrase-groups');
+      const ex = html.indexOf('examples-section');
+      const rel = html.indexOf('ja-entry-relations');
+      if (p < 0) return '没有短语与习语区';
+      if (ex >= 0 && p > ex) return '短语区排到了其他例句之后';
+      if (rel >= 0 && p > rel) return '短语区排到了词汇关系之后';
+      return null;
+    },
+  },
+  {
+    word: '食べる',
+    name: '🔴 短语区位置：词形之后',
+    hit: (_t, _e, html) => {
+      const f = html.indexOf('entry-forms');
+      const p = html.indexOf('phrase-groups');
+      if (p < 0) return '食べる 页没有短语与习语区';
+      return f >= 0 && f < p ? null : '短语区排在词形区之前';
+    },
   },
 
   // ── 🔴 词性名必须走日语覆盖层 ──
@@ -716,19 +880,18 @@ const CHECKS: Check[] = [
       return eds.includes('en-edition') ? null : `抽过的版名对不上：${eds.join(',')}`;
     },
   },
-  // 🔴 2026-11-24：读音区两件（用户看 `上下` 页时暴露的）
-  //    ① 顶部 14 行假名／罗马字／IPA 没有标题，读者不知道那是什么；
-  //    ② `かみしも` 印了两遍 —— 同一串假名＋罗马字一行有 IPA、一行没有，
-  //       服务层按 (假名, IPA, 声调) 去重，IPA 一空一有就都留下了。
+  // 🔴 2026-11-24：`かみしも` 原来印了两遍 —— 同一串假名＋罗马字一行有 IPA、一行没有，
+  //    服务层按 (假名, IPA, 声调) 去重，IPA 一空一有就都留下了。
+  //    2026-12-16（用户定 1）：删掉「读音」标题，与其余九门一致；这里加反向断言锁住。
   //    判据只认**读音区**里的内容，不查整页（词源/例句里也可能出现这几个字）。
   {
     word: '上下',
-    name: '🔴 读音区有标题、同一读音不重复印（かみしも 只出现一次）',
+    name: '🔴 读音区不再有「读音」标题、同一读音不重复印（かみしも 只出现一次）',
     hit: (_t, e: any, html: string) => {
       if (!Array.isArray(e.readings) || e.readings.length < 2) return '`上下` 没有多读音 ⇒ 这条检查空过了，换样本词';
       const m = html.match(/<section class="ja-readings">([\s\S]*?)<\/section>/);
       if (!m) return '页面没有读音区';
-      if (!/class="ja-readings-title"[^>]*>读音</.test(m[1])) return '读音区没有「读音」标题';
+      if (/class="ja-readings-title"[^>]*>读音</.test(m[1])) return '读音区又有了「读音」标题';
       const n = (m[1].match(/class="ja-kana">かみしも</g) ?? []).length;
       return n === 1 ? null
         : `かみしも 印了 ${n} 行（源数据里是 2 行、应并成 1 行）`;
@@ -765,6 +928,41 @@ for (const c of CHECKS) {
   const why = c.hit(visibleText(html), e, html);
   if (why) red += 1;
   console.log(`   ${why ? '🔴' : '✅'} ${c.word.padEnd(5)} ${c.name}${why ? `  —— ${why}` : ''}`);
+}
+// 2026-12-15（ja 美化）：词条级长关系列表给「全部 N」——默认（不展开）渲染时验。
+// ⚠️ 主循环里 `__EXPAND_ALL__ = true` 会把全部目标一次印出来、rest=0 ⇒ 「全部 N」按钮消失；
+//    这里临时切回默认模式再渲染一次，否则这条断言恒绿。
+{
+  const g = globalThis as { __EXPAND_ALL__?: boolean };
+  const prev = g.__EXPAND_ALL__;
+  g.__EXPAND_ALL__ = false;
+  try {
+    const e = svc.getEntry('昨日');
+    const h = render(e);
+    const ok = /class="rel-more rel-all"/.test(h) && /全部 \d+/.test(h);
+    if (ok) console.log('   ✅ 昨日   🔴 词条级长关系列表有「全部 N」');
+    else { red += 1; console.log('   🔴 昨日   词条级长关系列表没有「全部 N」'); }
+    const e2 = svc.getEntry('門');
+    const h2 = render(e2);
+    const ok2 = /<section class="entry-section ja-formation">/.test(h2)
+      && /class="rel-more rel-all"/.test(h2);
+    if (ok2) console.log('   ✅ 門     🔴 构词区词条级长关系列表有「全部 N」');
+    else { red += 1; console.log('   🔴 門     构词区词条级长关系列表没有「全部 N」'); }
+    // 2026-12-15（ja 美化，照标准 §2）：读音区主音 + 2 条，其余「更多 (N)」。
+    const e3 = svc.getEntry('上下');
+    const h3 = render(e3);
+    const nRows = (h3.match(/class="ja-reading"/g) || []).length;
+    const ok3 = nRows === 3 && /class="phonetic-more-btn"[^>]*>更多 \(10\)/.test(h3);
+    if (ok3) console.log('   ✅ 上下   🔴 读音默认 3 条 + 「更多 (10)」');
+    else { red += 1; console.log(`   🔴 上下   读音折叠不对（渲染 ${nRows} 行，应为 3 行 + 更多 (10)）`); }
+    const e4 = svc.getEntry('猫');
+    const h4 = render(e4);
+    const n4 = (h4.match(/class="ja-reading"/g) || []).length;
+    if (!/phonetic-more-btn/.test(h4) && n4 === 2) console.log('   ✅ 猫     🔴 两条读音不折叠、不出「更多」');
+    else { red += 1; console.log('   🔴 猫     两条读音不该折叠或不该出「更多」按钮'); }
+  } finally {
+    g.__EXPAND_ALL__ = prev;
+  }
 }
 // B31：例句标签**全值域**查漏（不靠抽到哪页）—— 库里出现的每个键都要有中文名
 {

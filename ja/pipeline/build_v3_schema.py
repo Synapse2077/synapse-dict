@@ -178,23 +178,24 @@ DDL = [
          src        TEXT,
          PRIMARY KEY(example_id, lang)
        )""",
-    """CREATE TABLE collocation (
+    """CREATE TABLE phrase (
          id       INTEGER PRIMARY KEY AUTOINCREMENT,
          word_id  INTEGER NOT NULL,
          sense_id INTEGER,
          text     TEXT NOT NULL,
          rank     INTEGER NOT NULL,
-         src      TEXT,                   -- ⚠️ 五门的搭配层 99.3% 是模型凭记忆写的、无外部出处
-                                          --   （`[[collocation-layer-is-llm-generated]]`）。
-                                          --   ja **还没有这一层**，真要做先解决出处问题
+         src      TEXT,
+         text_norm TEXT,
+         kind     TEXT NOT NULL DEFAULT 'collocation',
+         hidden   INTEGER NOT NULL DEFAULT 0,
          UNIQUE(word_id, rank)
        )""",
-    """CREATE TABLE collocation_gloss (
-         collocation_id INTEGER NOT NULL,
+    """CREATE TABLE phrase_gloss (
+         phrase_id INTEGER NOT NULL,
          lang           TEXT NOT NULL,
          text           TEXT NOT NULL,
          src            TEXT,
-         PRIMARY KEY(collocation_id, lang)
+         PRIMARY KEY(phrase_id, lang)
        )""",
     """CREATE TABLE field_src (
          word_id INTEGER NOT NULL,
@@ -239,7 +240,7 @@ DDL_INDEX = [
     "CREATE INDEX idx_pron_entry ON pronunciation(entry_id)",
     "CREATE INDEX idx_ex_word ON example(word)",
     "CREATE INDEX idx_ex_sense ON example(sense_id)",
-    "CREATE INDEX idx_col_word ON collocation(word_id)",
+    "CREATE INDEX idx_phrase_word ON phrase(word_id)",
     "CREATE INDEX idx_audio_word ON audio(word)",
 ]
 

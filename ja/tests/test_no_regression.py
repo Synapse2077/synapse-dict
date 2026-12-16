@@ -68,8 +68,8 @@ f = lambda n: format(n, ",")
 
 # v3 的十四张表。少一张就是被 DROP 重建了。
 TABLES = ("entry", "sense_src", "sense", "sense_gloss", "sense_tag", "sense_relation",
-          "pronunciation", "inflection", "example", "example_gloss", "collocation",
-          "collocation_gloss", "audio", "field_src",
+          "pronunciation", "inflection", "example", "example_gloss", "phrase",
+          "phrase_gloss", "audio", "field_src",
           # 阶段 4c（2026-09-18）：汉字音訓読み层，日语独有
           "kanji_reading")
 
@@ -250,12 +250,17 @@ def build(con):
     except ImportError:
         pass
 
-    # 🔴 A11（B2，2026-10-31）：ja 的搭配层**有意为空**（欠账 24）。
-    #    ⚠️ 四门（de/pt/fr/it）的 `split_colloc` 以「第一个汉字前的最后一个空格」切外语／中文 ——
-    #       **日语自己的文字里就有汉字**，第一个汉字可能落在日语那一半，切点静默错位。
-    #       哪天要做 ja 的搭配层，先换切分判据，再改这里的期望值。
-    a(("A", "A11 ja 搭配层出现了数据（有意为空：出处问题未解决，且四门的切分器不适用于含汉字的日语）",
-       con.execute("SELECT COUNT(*) FROM collocation").fetchone()[0]))
+    # 2026-12-15：ja 多词表达层正式入表（G116，`collocation` → `phrase`）。
+    # A11 从「搭配层必须为空」改为守住入表后的结构不变量：值域 / text_norm / src 都不能坏。
+    a(("A", "A11 多词表达表出现非法行（kind 越界 / text_norm 空 / src 空）", q(
+        "SELECT COUNT(*) FROM phrase WHERE kind NOT IN "
+        "('collocation','expression','idiom','proverb','saying') "
+        "OR text_norm IS NULL OR text_norm='' OR src IS NULL")))
+    a(("A", "A11b 多词表达表里出现了可见的 LLM 行", q(
+        "SELECT COUNT(*) FROM phrase WHERE src='llm:doubao' AND hidden=0")))
+    # 整层消失（表被清空/换库）时 A11/A11b 都是 0；这条盯「来源还在不在」。
+    a(("A", "A11c 多词表达整层来源缺失（phrase 被清空或换库）", q(
+        "SELECT COUNT(*)=0 FROM phrase WHERE src IN ('kaikki:phrases','dict:phrase-entry')")))
 
     # 🔴 A7：台湾说法。判据 import 修复侧那一份（**手工清单，判据只许一份**）。
     #    ⚠️ 这是一张手工表，**清单漏掉的下次不会有人发现** —— 它守的只是
@@ -860,9 +865,9 @@ MUT = [
     ("M-A10", "A10 `八重樫` 又被转成 `八重㭴`",
      ["UPDATE sense_gloss SET text='八重㭴（姓氏）' WHERE rowid=223006"],
      "A10 日文汉字被转成扩展 A 字形（`樫→㭴`、`俥→伡`）"),
-    ("M-A11", "A11 搭配层被写进一行",
-     ["INSERT INTO collocation (word_id, text, rank, src) VALUES (1, '水を飲む 喝水', 1, 'mut')"],
-     "A11 ja 搭配层出现了数据（有意为空：出处问题未解决，且四门的切分器不适用于含汉字的日语）"),
+    ("M-A11", "A11 多词表达表被写进非法 kind",
+     ["UPDATE phrase SET kind='mut' WHERE id=(SELECT MIN(id) FROM phrase)"],
+     "A11 多词表达表出现非法行（kind 越界 / text_norm 空 / src 空）"),
     ("M11", "🔴 A6 保护段失效：日文词形被一起转成简体", [_unprotect],
      "A6 日文词形（【】内）的原字被一起转成简体了"),
     ("M3", "A2 释义变成空串",
@@ -878,7 +883,7 @@ MUT = [
       " WHERE id IN (SELECT id FROM example WHERE sense_id IS NOT NULL LIMIT 3)"],
      "E1 例句挂到了别的词的义项上"),
     ("M6", "L1 v3 的表被 DROP 掉",
-     ["DROP TABLE collocation_gloss"],
+     ["DROP TABLE phrase_gloss"],
      "L1 v3 的表被 DROP 掉了"),
     ("M7", "B5 假名词头的读音被改成别的",
      ["UPDATE entry SET kana='ちがう' WHERE id IN (SELECT e.id FROM entry e"

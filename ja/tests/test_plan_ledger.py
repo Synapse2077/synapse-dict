@@ -65,8 +65,8 @@ DELIVERABLE = {
             ("十四张 v3 表都建了",
              "SELECT (SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN "
              "('entry','sense_src','sense','sense_gloss','sense_tag','sense_relation',"
-             "'pronunciation','inflection','example','example_gloss','collocation',"
-             "'collocation_gloss','audio','field_src'))=14")],
+             "'pronunciation','inflection','example','example_gloss','phrase',"
+             "'phrase_gloss','audio','field_src'))=14")],
     "1":   [("entry 词条层", "SELECT COUNT(*) FROM entry"),
             ("sense_src 证据层", "SELECT COUNT(*) FROM sense_src")],
     # 🔴 1.5a 交付的是**免费**那一段，判据不能写「sense_gloss 非空」——

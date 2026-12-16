@@ -459,7 +459,7 @@ const CHECKS: Check[] = [
       if (labeled < want) {
         return `${keys.size} 支词源（应画 ${want} 个分支符），页面只有 ${labeled} 个`;
       }
-      if (!multi && /class="entry-section en-senses en-multi-etym"/.test(h)) {
+      if (!multi && /class="entry-section[^"]*\ben-senses\b[^"]*\ben-multi-etym\b/.test(h)) {
         return '单源词条也进了多词源模式（会被无谓缩进）';
       }
       return null;

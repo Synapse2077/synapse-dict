@@ -18,7 +18,7 @@ import {
   enFormLabelMarked, enCollocIsParallelList, enRelationRank, enIsPlaceholderGloss,
   enSenseIsReadable, splitEnLegacyPos,
   etymologyDisplay, etymologyFull, audioChipLabels,
-  JA_POS_LABELS, JA_KANJI_GRADE_LABELS, JA_RELATION_LABELS, JA_RELATION_SECTION, jaPitchType, JA_EXAMPLE_TAG_LABELS,
+  JA_POS_LABELS, JA_KANJI_GRADE_LABELS, JA_RELATION_LABELS, JA_RELATION_SECTION, jaRelationRank, jaPitchType, JA_EXAMPLE_TAG_LABELS,
   JA_KANJI_READING_KIND, JA_KANJI_READING_SUBKIND, JA_KANJI_READING_ORDER,
   JA_REGISTER_LABELS, JA_REGION_LABELS, JA_GRAMMAR_LABELS, JA_USAGE_LABELS,
   jaVclassLabel, mostSpecificTopics,
@@ -707,6 +707,11 @@ type JaKanjiReading = {
   kind: string; subkind: string | null; isJoyo: boolean;
 };
 type JaPointer = { target: string; zh: string | null; clickable: boolean };
+type JaPhrase = {
+  text: string; zh: string | null; src: string | null; srcText: string | null;
+  kind: 'collocation' | 'expression' | 'idiom' | 'proverb' | 'saying';
+  senseId: number | null;
+};
 type JaEntry = {
   lang: 'ja'; id: number; word: string; pos: string | null;
   kanjiGrade: string | null; vclass: string | null;
@@ -724,6 +729,8 @@ type JaEntry = {
   altOf: JaPointer[];
   seeAlso: JaPointer[];
   audio: Array<{ url: string; file: string; speaker: string | null; kind: string }>;
+  /** 多词表达（固定表达 / 谚语 / 搭配），服务层已过滤 hidden=0。 */
+  collocations: JaPhrase[];
   // ⚠️ `labels` 是**复数**：`食べられます` 对 `食べる` 同时是被动敬体和可能敬体。
   //    服务层原来 `MIN(label_zh)` 只留一个，9.0% 的组合被静默压掉了。
   bases: Array<{ word: string; labels: string[]; romaji: string | null; clickable: boolean }>;
@@ -2351,7 +2358,7 @@ export default function App() {
         )}
 
         {entry && !blankEntry && entry.lang === 'ja' && (
-          <JapaneseEntryView entry={entry as JaEntry} speakLocale={speakLocale} onWord={goToWord} speak={speakWord} />
+          <JapaneseEntryView entry={entry as JaEntry} speakLocale={speakLocale} onWord={goToWord} speak={speakWord} onPhrase={goToColloc} />
         )}
 
         {entry && !blankEntry && entry.lang === 'vi' && (
@@ -2642,7 +2649,7 @@ function EtymologyNote({ etymKey, texts, editions, title, quietIfNone, count }: 
     //      在 ⇒ 源头确实没写，照实说；不在 ⇒ **一个字都不说**。
     const edition = etymKey ? etymKey.slice(0, etymKey.lastIndexOf(':')) : '';
     if (!edition || !(editions ?? []).includes(edition)) return null;
-    return <>{head}<div className="etym-text etym-text-none">源头未给出这一支的词源说明</div></>;
+    return <>{head}<div className="etym-text etym-text-none">暂无该支词源说明</div></>;
   }
   // 🔴 2026-10-27：徽标与 `lang` 原来写死 `EN` —— 十门的词源以前全是英文版，于是一直对；
   //    ko 收了中文版词源（K36①）之后，`박질하다` 的中文词源前面印着「EN」。⇒ 从键里的版本取语种。
@@ -2834,8 +2841,9 @@ export function EnglishEntryView({ entry, speakLocale, onWord, speak, onPhrase }
   const applyMinimal = minimal && readableSenses.length > 0;
   useEffect(() => {
     document.body.classList.toggle('en-minimal', applyMinimal);
+    document.body.classList.toggle('lang-minimal', applyMinimal);
     try { localStorage.setItem('dict-en-minimal', minimal ? '1' : '0'); } catch { /* 隐私模式 */ }
-    return () => document.body.classList.remove('en-minimal');
+    return () => { document.body.classList.remove('en-minimal'); document.body.classList.remove('lang-minimal'); };
   }, [applyMinimal, minimal]);
   // 2026-12-02（用户定）：**有 kaikki 数据就不用 ECDICT**。
   //   用户原话：「只有当这个单词没有任何来自 kaikki 的数据时，我才会采用 ECDICT 的数据」。
@@ -3267,7 +3275,7 @@ export function EnglishEntryView({ entry, speakLocale, onWord, speak, onPhrase }
       />
 
       {readableSenses.length > 0 && (
-        <section className={`entry-section en-senses${etymRuns.length > 1 ? ' en-multi-etym' : ''}`}>
+        <section className={`entry-section entry-senses en-senses${etymRuns.length > 1 ? ' multi-etym en-multi-etym' : ''}`}>
           <h3>释义<span className="section-count">（{etymologySummary}）</span>
             <button className="examples-toggle" type="button"
                     aria-pressed={minimal} onClick={() => setMinimal((v) => !v)}>
@@ -3551,7 +3559,7 @@ export function EnglishEntryView({ entry, speakLocale, onWord, speak, onPhrase }
       )}
       {/* 整页没有义项时，词源正文也按「词源 N · 0 条」显示，不再走独立 OrphanEtym。 */}
       {readableSenses.length === 0 && enOrphanEtymKeys.length > 0 && (
-        <section className="entry-section en-senses">
+        <section className="entry-section entry-senses en-senses">
           <h3>释义<span className="section-count">（{etymologySummary}）</span></h3>
           {enOrphanEtymKeys.map((k, i) => (
             <div className={`etym-group${(enOrphanEtymKeys.length > 1
@@ -3777,8 +3785,9 @@ export function SpanishEntryView({ entry, speakLocale, onWord, speak, onPhrase }
   const applyMinimal = minimal && entry.unifiedSenses.length > 0;
   useEffect(() => {
     document.body.classList.toggle('es-minimal', applyMinimal);
+    document.body.classList.toggle('lang-minimal', applyMinimal);
     try { localStorage.setItem('dict-es-minimal', minimal ? '1' : '0'); } catch { /* 隐私模式 */ }
-    return () => document.body.classList.remove('es-minimal');
+    return () => { document.body.classList.remove('es-minimal'); document.body.classList.remove('lang-minimal'); };
   }, [applyMinimal, minimal]);
   // 2026-12-02（用户定，照 en）：词头吸顶，但**实测高度 ≥140px 就不吸顶**。
   //   判据用**渲染出来的高度**，不用词长代理 —— 同样的词长在不同视口下占的屏不一样。
@@ -4134,9 +4143,7 @@ export function SpanishEntryView({ entry, speakLocale, onWord, speak, onPhrase }
           <span className={`badge cefr cefr-${entry.level[0]}`}>CEFR {entry.level}</span>
         )}
         {esNounBadge && headGender && (
-          <span className={`badge g g-${g0}`}
-                title={headGender === 'mf' ? '可作阳性或阴性（el/la）'
-                  : headGender === 'm' ? '阳性（el）' : headGender === 'f' ? '阴性（la）' : undefined}>
+          <span className={`badge g g-${g0}`}>
             {GENDER_LABELS[headGender] || headGender}性{esHeadArticle ? ` · ${esHeadArticle}` : ''}
           </span>
         )}
@@ -4164,13 +4171,13 @@ export function SpanishEntryView({ entry, speakLocale, onWord, speak, onPhrase }
           原来那句提示挤在词形区块里，读者找不到释义区。
           文案与主视图 blank 分支、en 视图统一：「暂无可发布的释义」。 */}
       {entry.unifiedSenses.length === 0 && esOrphanEtymKeys.length === 0 && (
-        <section className="entry-section es-senses">
+        <section className="entry-section entry-senses es-senses">
           <h3>释义<span className="section-count">（{esEtymologySummary}）</span></h3>
           <p className="detail-blank">暂无可发布的释义</p>
         </section>
       )}
       {entry.unifiedSenses.length > 0 && (
-        <section className={`entry-section es-senses${esEtymRuns.length > 1 ? ' es-multi-etym' : ''}`}>
+        <section className={`entry-section entry-senses es-senses${esEtymRuns.length > 1 ? ' multi-etym es-multi-etym' : ''}`}>
           {/* 2026-12-02（用户定，照 en）：标题报条数汇总；多词源按词源把相邻
               词性组包成一块，左侧画 ├/└ 分支符（见 styles.css 的 `.es-senses`）。 */}
           <h3>释义<span className="section-count">（{esEtymologySummary}）</span>
@@ -4320,7 +4327,7 @@ export function SpanishEntryView({ entry, speakLocale, onWord, speak, onPhrase }
       )}
       {/* 整页没有义项时，词源正文也按「词源 N · 0 条」显示，不再走独立 OrphanEtym。 */}
       {entry.unifiedSenses.length === 0 && esOrphanEtymKeys.length > 0 && (
-        <section className="entry-section es-senses">
+        <section className="entry-section entry-senses es-senses">
           <h3>释义<span className="section-count">（{esEtymologySummary}）</span></h3>
           {esOrphanEtymKeys.map((k, i) => (
             <div className={`etym-group${(esOrphanEtymKeys.length > 1
@@ -4871,8 +4878,9 @@ export function ItalianEntryView({ entry, speakLocale, onWord, speak, onPhrase }
   const applyMinimal = minimal && entry.senses.length > 0;
   useEffect(() => {
     document.body.classList.toggle('it-minimal', applyMinimal);
+    document.body.classList.toggle('lang-minimal', applyMinimal);
     try { localStorage.setItem('dict-it-minimal', minimal ? '1' : '0'); } catch { /* 隐私模式 */ }
-    return () => document.body.classList.remove('it-minimal');
+    return () => { document.body.classList.remove('it-minimal'); document.body.classList.remove('lang-minimal'); };
   }, [applyMinimal, minimal]);
   // 2026-12-04（it 美化，照 es/en）：词头吸顶，但**实测高度 ≥140px 就不吸顶**。
   //   判据用渲染出来的高度，不用词长代理 —— 同样的词长在不同视口下占的屏不一样。
@@ -5081,8 +5089,7 @@ export function ItalianEntryView({ entry, speakLocale, onWord, speak, onPhrase }
         {/* 2026-12-04（it 美化，照 es 2026-12-03）：CEFR 加前缀 —— 读者不知道 `A1` 是什么。 */}
         {entry.level && <span className={`badge cefr cefr-${entry.level[0]}`}>CEFR {entry.level}</span>}
         {nounBadge && headGender && (
-          <span className={`badge g g-${headGender}`}
-                title={headGender === 'mf' ? '可作阳性或阴性' : undefined}>
+          <span className={`badge g g-${headGender}`}>
             {GENDER_LABELS[headGender] || headGender}性
           </span>
         )}
@@ -5112,13 +5119,13 @@ export function ItalianEntryView({ entry, speakLocale, onWord, speak, onPhrase }
       {/* 2026-12-04（it 美化，照 es）：无释义的词条把提示放进释义模块，
           不再让读者看到一个没有释义的页面、也不知道是坏事还是没发布。 */}
       {entry.senses.length === 0 && itOrphanEtymKeys.length === 0 && (
-        <section className="entry-section it-senses">
+        <section className="entry-section entry-senses it-senses">
           <h3>释义<span className="section-count">（{itEtymologySummary}）</span></h3>
           <p className="detail-blank">暂无可发布的释义</p>
         </section>
       )}
       {entry.senses.length > 0 && (
-        <section className={`entry-section it-senses${itEtymRuns.length > 1 ? ' it-multi-etym' : ''}`}>
+        <section className={`entry-section entry-senses it-senses${itEtymRuns.length > 1 ? ' multi-etym it-multi-etym' : ''}`}>
           {/* 2026-12-04（it 美化，照 es）：标题报「共 N 条 · 词源 ① N」；
               多词源把相邻词性组包成一块、左侧画 ├/└ 分支符。 */}
           <h3>释义<span className="section-count">（{itEtymologySummary}）</span>
@@ -5297,7 +5304,7 @@ export function ItalianEntryView({ entry, speakLocale, onWord, speak, onPhrase }
       )}
       {/* 整页没有义项时，词源正文也按「词源 N · 0 条」显示，不再走独立 OrphanEtym。 */}
       {entry.senses.length === 0 && itOrphanEtymKeys.length > 0 && (
-        <section className="entry-section it-senses">
+        <section className="entry-section entry-senses it-senses">
           <h3>释义<span className="section-count">（{itEtymologySummary}）</span></h3>
           {itOrphanEtymKeys.map((k, i) => (
             <div className={`etym-group${(itOrphanEtymKeys.length > 1
@@ -5630,6 +5637,13 @@ export function deRefText(raw: string | null): string | null {
   return s.length >= 2 ? s : null;   // 只剩标点的不展示（pt/fr 同一条）
 }
 
+/** ja 的出处清洗：通用规则即可（全库 21,236 条 ref，3 条维基链接、49 条上标、3,800 条方括号注）。 */
+export function jaRefText(raw: string | null): string | null {
+  if (!raw) return null;
+  const s = cleanRefText(raw);
+  return s.length >= 2 ? s : null;   // 只剩标点的不展示（de/pt/fr 同一条）
+}
+
 function FrText({ text: raw }: { text: string }) {
   const text = raw.replace(WLINK, '$1');
   const parts: Array<string | { sup: string }> = [];
@@ -5675,8 +5689,9 @@ export function FrenchEntryView({ entry, speakLocale, onWord, speak, onPhrase }:
   const applyMinimal = minimal && entry.senses.length > 0;
   useEffect(() => {
     document.body.classList.toggle('fr-minimal', applyMinimal);
+    document.body.classList.toggle('lang-minimal', applyMinimal);
     try { localStorage.setItem('dict-fr-minimal', minimal ? '1' : '0'); } catch { /* 隐私模式 */ }
-    return () => document.body.classList.remove('fr-minimal');
+    return () => { document.body.classList.remove('fr-minimal'); document.body.classList.remove('lang-minimal'); };
   }, [applyMinimal, minimal]);
   // 2026-12-08（用户定 B）：分组前按词源聚拢，同一支词源不再被别的词源切成两块。
   // 2026-12-09（B42 的 fr 先行）：源头标 `collocation` 的例句不进普通例句区。
@@ -5899,8 +5914,7 @@ export function FrenchEntryView({ entry, speakLocale, onWord, speak, onPhrase }:
         {/* 🔴 性别徽标读 `frHeadGender` 不读 `entry.gender`（收尾单 A2）——
             后者是**词形级**的压平值，`mari` 的「阴阳性」就是两条义项的性合并出来的。 */}
         {isNoun && headGender && (
-          <span className={`badge g g-${headGender}`}
-                title={headGender === 'mf' ? '可作阳性或阴性' : undefined}>
+          <span className={`badge g g-${headGender}`}>
             {GENDER_LABELS[headGender] || headGender}性
           </span>
         )}
@@ -5933,7 +5947,7 @@ export function FrenchEntryView({ entry, speakLocale, onWord, speak, onPhrase }:
           就把「`'tain` 是 putain 的口语异体」这种**有释义的非词元**整页清空了。
           📋 记账：pt / de 两个视图**同一行同一个 bug**，按纪律本轮不动。 */}
       {entry.senses.length > 0 && (
-        <section className={`entry-section fr-senses${frEtymRuns.length > 1 ? ' fr-multi-etym' : ''}`}>
+        <section className={`entry-section entry-senses fr-senses${frEtymRuns.length > 1 ? ' multi-etym fr-multi-etym' : ''}`}>
           <h3>释义<span className="section-count">（{frEtymologySummary}）</span>
             <button className="examples-toggle" type="button"
                     aria-pressed={minimal} onClick={() => setMinimal((v) => !v)}>
@@ -6093,7 +6107,7 @@ export function FrenchEntryView({ entry, speakLocale, onWord, speak, onPhrase }:
       )}
       {/* 整页没有义项时（B4），无义词的词源仍要看得见 —— 同一套「词源 N · 0 条」。 */}
       {entry.senses.length === 0 && frOrphanBlocks.length > 0 && (
-        <section className="entry-section fr-senses">
+        <section className="entry-section entry-senses fr-senses">
           <h3>释义<span className="section-count">（{frEtymologySummary}）</span></h3>
           {frOrphanBlocks}
         </section>
@@ -6383,8 +6397,9 @@ export function PortugueseEntryView({ entry, onWord, speak, onPhrase }: {
   const applyMinimal = minimal && entry.senses.length > 0;
   useEffect(() => {
     document.body.classList.toggle('pt-minimal', applyMinimal);
+    document.body.classList.toggle('lang-minimal', applyMinimal);
     try { localStorage.setItem('dict-pt-minimal', minimal ? '1' : '0'); } catch { /* 隐私模式 */ }
-    return () => document.body.classList.remove('pt-minimal');
+    return () => { document.body.classList.remove('pt-minimal'); document.body.classList.remove('lang-minimal'); };
   }, [applyMinimal, minimal]);
   // 2026-12-10（用户定 B）：分组前按词源首次出现聚拢，同一支词源不再被别的词源切成两块。
   const ptGroups = groupPtSenses(sensesByEtymFirstSeen(entry.senses));
@@ -6532,8 +6547,7 @@ export function PortugueseEntryView({ entry, onWord, speak, onPhrase }: {
       <div className="entry-meta-row entry-badges">
         {entry.level && <span className={`badge cefr cefr-${entry.level[0]}`}>CEFR {entry.level}</span>}
         {isNoun && headGender && (
-          <span className={`badge g g-${headGender}`}
-                title={headGender === 'mf' ? '可作阳性或阴性' : undefined}>
+          <span className={`badge g g-${headGender}`}>
             {GENDER_LABELS[headGender] || headGender}性
           </span>
         )}
@@ -6554,7 +6568,7 @@ export function PortugueseEntryView({ entry, onWord, speak, onPhrase }: {
           ⇒ 判据只问「**有没有义项**」，不问「是不是词元」。
           契约闸 `contract-check-pt.tsx` 第一条守着它，改回去会立刻红。 */}
       {entry.senses.length > 0 && (
-        <section className={`entry-section pt-senses${ptEtymRuns.length > 1 ? ' pt-multi-etym' : ''}`}>
+        <section className={`entry-section entry-senses pt-senses${ptEtymRuns.length > 1 ? ' multi-etym pt-multi-etym' : ''}`}>
           <h3>释义<span className="section-count">（{ptEtymologySummary}）</span>
             <button className="examples-toggle" type="button"
                     aria-pressed={minimal} onClick={() => setMinimal((v) => !v)}>
@@ -6669,7 +6683,7 @@ export function PortugueseEntryView({ entry, onWord, speak, onPhrase }: {
         </section>
       )}
       {entry.senses.length === 0 && ptOrphanBlocks.length > 0 && (
-        <section className={`entry-section pt-senses${ptOrphanEtymKeys.length > 1 ? ' pt-multi-etym' : ''}`}>
+        <section className={`entry-section entry-senses pt-senses${ptOrphanEtymKeys.length > 1 ? ' multi-etym pt-multi-etym' : ''}`}>
           {/* 2026-12-10（用户报 `vimos`）：无义词源块也是「释义」板块的一部分，
               不能只剩「词源 ① · 0 条」而没有板块标题；条数也要报。 */}
           <h3>释义<span className="section-count">（{ptEtymologySummary}）</span></h3>
@@ -7051,8 +7065,9 @@ export function GermanEntryView({ entry, speakLocale, onWord, speak, onPhrase }:
   const applyMinimal = minimal && entry.senses.length > 0;
   useEffect(() => {
     document.body.classList.toggle('de-minimal', applyMinimal);
+    document.body.classList.toggle('lang-minimal', applyMinimal);
     try { localStorage.setItem('dict-de-minimal', minimal ? '1' : '0'); } catch { /* 隐私模式 */ }
-    return () => document.body.classList.remove('de-minimal');
+    return () => { document.body.classList.remove('de-minimal'); document.body.classList.remove('lang-minimal'); };
   }, [applyMinimal, minimal]);
 
   // 2026-12-10（用户定 B，照其余六门）：分组前按词源首次出现聚拢 —— 同一支词源
@@ -7213,10 +7228,7 @@ export function GermanEntryView({ entry, speakLocale, onWord, speak, onPhrase }:
       <div className="entry-meta-row entry-badges">
         {entry.level && <span className={`badge cefr cefr-${entry.level[0]}`}>CEFR {entry.level}</span>}
         {isNoun && headKey && headLabel && (
-          <span className={`badge g g-${headKey}`}
-                title={headKey === 'mf' ? '可作阳性或阴性'
-                  : headKey.length > 1 ? `可作${headLabel}性（${DE_ARTICLE[headKey]}）`
-                    : `${headLabel}性（${DE_ARTICLE[headKey] || headKey}）`}>
+          <span className={`badge g g-${headKey}`}>
             {headLabel}性 · {DE_ARTICLE[headKey] || headKey}
           </span>
         )}
@@ -7236,7 +7248,7 @@ export function GermanEntryView({ entry, speakLocale, onWord, speak, onPhrase }:
       {/* 🔴🔴 判据只问「有没有义项」，**不许加 `entry.isLemma &&`** —— 它挡住 124,291
           个有义项的词形（`'Ndrangheta`、`'n Abend`），接口返回完全正确、页面一个字不显示。 */}
       {entry.senses.length > 0 && (
-        <section className={`entry-section de-senses${deEtymRunsAll.length > 1 ? ' de-multi-etym' : ''}`}>
+        <section className={`entry-section entry-senses de-senses${deEtymRunsAll.length > 1 ? ' multi-etym de-multi-etym' : ''}`}>
           <h3>释义<span className="section-count">（{deEtymologySummary}）</span>
             <button className="examples-toggle" type="button"
                     aria-pressed={minimal} onClick={() => setMinimal((v) => !v)}>
@@ -7365,7 +7377,7 @@ export function GermanEntryView({ entry, speakLocale, onWord, speak, onPhrase }:
       {/* 无义词条：0 条词源块也挂在「释义」板块标题下（DISPLAY_STANDARD §3.1）。
           de 实测孤立词源 0，这个分支当前不会出现 —— 形状按标准留好。 */}
       {entry.senses.length === 0 && deOrphanEtymKeys.length > 0 && (
-        <section className={`entry-section de-senses${deOrphanEtymKeys.length > 1 ? ' de-multi-etym' : ''}`}>
+        <section className={`entry-section entry-senses de-senses${deOrphanEtymKeys.length > 1 ? ' multi-etym de-multi-etym' : ''}`}>
           <h3>释义<span className="section-count">（{deEtymologySummary}）</span></h3>
           {deEtymRunsAll.filter((run) => run.groups.length === 0).map((run) => (
             <div className={`etym-group${deConnectorStarts.has(run.start)
@@ -7690,7 +7702,7 @@ function JaKanjiReadings({ items, speak, canSpeak }: {
   if (extra.length > 0) groups.push(['?', extra] as const);
   return (
     <section className="ja-kanji-readings">
-      <h3 title="这个**字**怎么念 —— 与上面「这个词怎么念」是两件事">字音</h3>
+      <h3 title="这个字怎么念 —— 与上面「这个词怎么念」是两件事">字音</h3>
       {groups.map(([kind, rows]) => (
         <div className="ja-kr-group" key={kind}>
           <span className="ja-kr-kind">{JA_KANJI_READING_KIND[kind] ?? kind}</span>
@@ -7793,7 +7805,11 @@ function JaReadingRow({ r, speak, canSpeak }: {
         </button>
       )}
       {r.kana && <span className="ja-kana">{r.kana}</span>}
-      {r.romaji && <span className="ja-romaji">{r.romaji}</span>}
+      {r.romaji && (
+        <span className="ja-romaji">
+          <span className="ja-romaji-tag">罗马音</span> {r.romaji}
+        </span>
+      )}
       {r.kanaHist && (
         <span className="ja-kana-hist" title="历史假名遣">（旧 {r.kanaHist}）</span>
       )}
@@ -7918,51 +7934,57 @@ export function collectJaRelations(
   return [...by.entries()].map(([kind, m]) => ({ kind, targets: [...m.values()] }));
 }
 
-/** 一行关系：中文类别名 + 一排可点的目标。语义区与构词区共用。 */
-function JaRelationRow({ group, onWord }: {
-  group: { kind: string; targets: Array<{ word: string; clickable: boolean }> };
+/** 关系组渲染（义项级与词条级共用）。2026-12-15 对齐 en/es/it/fr/pt/de：
+ *  固定顺序、关系名带「词」、两列 grid、词条级长列表给「全部 N」。 */
+function JaRelationGroups({ groups, onWord, allowAll = false }: {
+  groups: Array<{ kind: string; targets: Array<{ word: string; clickable: boolean }> }>;
   onWord: (w: string) => void;
+  allowAll?: boolean;
 }) {
-  // 2026-11-17：长关系组默认 20 个，其余可展开。2026-11-23：每次 +100。
-  const { limit, rest, more, less } = usePaged(group.targets.length, REL_PREVIEW);
-  const shown = group.targets.slice(0, limit);
+  if (groups.length === 0) return null;
   return (
-    <div className="rel-row">
-      <span className="rel-kind">
-        {JA_RELATION_LABELS[group.kind] ?? relTagLabel(group.kind)}
-      </span>
-      {shown.map((t) => (
-        <span key={t.word} className="rel-item">
-          {t.clickable
-            ? <a className="rel-link" href={`#${hashFor(t.word)}`}
-                        onClick={(e) => { e.preventDefault(); onWord(t.word); }}>{t.word}</a>
-            : <span className="rel-plain">{t.word}</span>}
-        </span>
+    <div className="rel-groups">
+      {[...groups].sort((a, b) => jaRelationRank(a.kind) - jaRelationRank(b.kind)).map((g) => (
+        <div className="rel-group ja-rel-row" key={g.kind}>
+          <span className="rel-kind">
+            {JA_RELATION_LABELS[g.kind] ?? relTagLabel(g.kind)}
+          </span>
+          <span className="ja-rel-targets">
+            <RelationTargets targets={g.targets} onWord={onWord} allowAll={allowAll} />
+          </span>
+        </div>
       ))}
-      {rest > 0 && (
-        <button className="rel-more rel-more-sym" type="button" onClick={more}
-                title={`展开（还有 ${rest} 个）`}>⋯</button>
-      )}
-      {!expandAll() && limit > REL_PREVIEW && (
-        <button className="rel-more rel-more-sym" type="button" onClick={less} title="收起">⌃</button>
-      )}
     </div>
   );
 }
 
-export function JapaneseEntryView({ entry, speakLocale, onWord, speak }: {
+export function JapaneseEntryView({ entry, speakLocale, onWord, speak, onPhrase }: {
   entry: JaEntry; speakLocale: string; onWord: (w: string) => void;
   speak: (word: string, locale: string) => void;
+  onPhrase?: (text: string) => void;
 }) {
   // 2026-11-30（用户定）：**本机没有该语言的语音时，发音按钮不再装作能读**。
   //    `voiceLangs === null`（首帧/SSR）按「有」处理，避免服务端渲染与 hydration 打架。
   const voiceLangs = useVoiceLocales();
   const canSpeak = !voiceLangs || voiceLangs.has(speakLocale.toLowerCase());
+  const [openJaGroups, setOpenJaGroups] = useState<Record<number, boolean>>({});
+  const [openMoreReadings, setOpenMoreReadings] = useState(false);
+  // 2026-12-15（ja 美化，照 de/es/it/fr/pt）：仅显示释义，只作用于释义板块。
+  const [minimal, setMinimal] = useState(() => {
+    try { return localStorage.getItem('dict-ja-minimal') === '1'; } catch { return false; }
+  });
+  const applyMinimal = minimal && entry.senses.length > 0;
+  useEffect(() => {
+    document.body.classList.toggle('ja-minimal', applyMinimal);
+    document.body.classList.toggle('lang-minimal', applyMinimal);
+    try { localStorage.setItem('dict-ja-minimal', minimal ? '1' : '0'); } catch { /* 隐私模式 */ }
+    return () => { document.body.classList.remove('ja-minimal'); document.body.classList.remove('lang-minimal'); };
+  }, [applyMinimal, minimal]);
   // 按「词性 + 词源号」断组 —— 与前六门同一条规矩：
   // 词性相同**且**词源相同才合并，否则同形异源会被并进一组。
   const groups: Array<{ key: string; pos: string | null; kana: string | null;
     etymKey: string | null; senses: JaSense[] }> = [];
-  for (const s of entry.senses) {
+  for (const s of sensesByEtymFirstSeen(entry.senses)) {
     const key = `${s.pos ?? ''}|${s.etymKey ?? ''}`;
     const last = groups[groups.length - 1];
     if (last && last.key === key) last.senses.push(s);
@@ -7976,35 +7998,78 @@ export function JapaneseEntryView({ entry, speakLocale, onWord, speak }: {
   //    而且会让读者以为这里在做什么区分。判据是事实（有几个读音），不是"保险起见都标"。
   const groupKana = new Set(groups.map((g) => g.kana).filter(Boolean));
   const showKana = groupKana.size >= 2;
-  // 🔴🔴 **读音分不开的那些组，必须退回用词源号解释。** 2026-09-20，词源契约闸 G4 逮到的。
-  //    `showKana` 是个**词级**判据（"全词有没有 ≥2 种读音"），而"这个标题分不分得开
-  //    相邻这两组"是个**组对级**问题 —— 两支词源**读音一模一样**时它恒为 false：
-  //    `3K` 两支都念 さんけい、`DID` 都念 ディーアイディー ⇒ 页面上连着两个裸「名词」，
-  //    读者看不出为什么分成两块。实测 **518 个词形（0.24%）／593 对，其中 590 对是这个机制**。
-  // ⚠️ 这正是 es `pasar` 那一问的日语版（用户 2026-09-12：「如果都是动词为什么不能合在一起」），
-  //    而当时给六门的修法是印词源号 —— 日语没跟上，因为它的解释物本来是读音。
-  // 🔴 **只在读音救不了场的地方印**，不是六门那样只要多词源就印：
-  //    日语的同形异源读者是按读音认的，`猫`（ねこ/ねこま）印上序号是加噪声不是加信息。
-  //    ⇒ 判据直接写"与上一组的标题是不是一模一样"，即读者眼睛看到的那件事本身
-  //      （`[[criteria-from-meaning-not-form]]`）。相邻两组都标，否则只标后一组时
-  //      读者会以为前一组不属于任何词源。
+  // 词源分组与统计（2026-12-15 ja 美化，照 de/es/it/fr/pt）：多词源按词源
+  // 包成 `.etym-group`，标题 `.etym-label` + 分支符（公共类 `.etym-group-labeled`）。
   const etymOrder = new Map<string, number>();
   for (const g of groups) {
     if (g.etymKey && !etymOrder.has(g.etymKey)) etymOrder.set(g.etymKey, etymOrder.size + 1);
   }
-  const titleOf = (g: { pos: string | null; kana: string | null }) =>
-    `${g.pos ?? ''}|${showKana && g.kana ? g.kana : ''}`;
-  const needEtym = groups.map(() => false);
-  for (let i = 1; i < groups.length; i += 1) {
-    if (titleOf(groups[i]) === titleOf(groups[i - 1])
-        && (groups[i].pos || (showKana && groups[i].kana))) {
-      if (groups[i].etymKey) needEtym[i] = true;
-      if (groups[i - 1].etymKey) needEtym[i - 1] = true;
-    }
+  const jaSenseCountByEtym = new Map<string, number>();
+  for (const g of groups) {
+    if (g.etymKey) jaSenseCountByEtym.set(g.etymKey, (jaSenseCountByEtym.get(g.etymKey) ?? 0) + g.senses.length);
   }
+  const jaOrphanEtymKeys = filterOrphanEtymKeys(
+    Object.keys(entry.etymologyTexts ?? {})
+      .filter((k) => !jaSenseCountByEtym.has(k)
+        && !!etymologyDisplay(entry.etymologyTexts?.[k])).sort(), etymOrder);
+  for (const k of jaOrphanEtymKeys) jaSenseCountByEtym.set(k, 0);
+  const jaEtymOrderAll = new Map(etymOrder);
+  for (const k of jaOrphanEtymKeys) jaEtymOrderAll.set(k, jaEtymOrderAll.size + 1);
+  const jaUnlabeled = entry.senses.filter((s) => !s.etymKey).length;
+  const jaHasUnlabeled = jaUnlabeled > 0 && jaUnlabeled < entry.senses.length;
+  const jaEtymologySummary = (() => {
+    const n = entry.senses.length;
+    const parts = [...jaSenseCountByEtym.entries()]
+      .sort((a, b) => (jaEtymOrderAll.get(a[0]) ?? 99) - (jaEtymOrderAll.get(b[0]) ?? 99));
+    const hash = <span className="etym-hash">？</span>;
+    const tail = (jaUnlabeled > 0 && jaSenseCountByEtym.size > 0)
+      ? <> · 词源 {hash} {jaUnlabeled}</> : null;
+    if (parts.length <= 1 && !tail) return `共 ${n} 条`;
+    if (parts.length <= 3) {
+      return (
+        <>
+          共 {n} 条 ·{' '}
+          {parts.map(([k, c], i) => (
+            <Fragment key={k}>
+              {i > 0 ? ' · ' : ''}
+              {etymLabel(jaEtymOrderAll.get(k) ?? 0)} {c}
+            </Fragment>
+          ))}
+          {tail}
+        </>
+      );
+    }
+    return <>共 {n} 条 · {parts.length} 支词源{tail}</>;
+  })();
+  const jaEtymRuns: {
+    start: number; key: string | null;
+    groups: { grp: (typeof groups)[number]; gi: number }[];
+  }[] = [];
+  groups.forEach((grp, gi) => {
+    const last = jaEtymRuns[jaEtymRuns.length - 1];
+    if (!last || last.key !== grp.etymKey) jaEtymRuns.push({ start: gi, key: grp.etymKey, groups: [] });
+    jaEtymRuns[jaEtymRuns.length - 1].groups.push({ grp, gi });
+  });
+  const jaOrphanStarts = jaOrphanEtymKeys.map((_, i) => groups.length + i);
+  const jaEtymRunsAll = [
+    ...jaEtymRuns.filter((r) => r.key !== null),
+    ...jaOrphanEtymKeys.map((k, i) => ({ start: groups.length + i, key: k, groups: [] })),
+    ...jaEtymRuns.filter((r) => r.key === null),
+  ];
+  const jaEtymGroupsProp = groups.map((g) => ({ etym: g.etymKey }));
+  const jaOrphanEtymSummary = jaOrphanEtymKeys.length > 0;
+  const uniqReadings = dedupeJaReadings(entry.readings);
+  const shownReadings = openMoreReadings || expandAll() ? uniqReadings : uniqReadings.slice(0, 3);
+  const showStubPos = entry.senses.length > 0 && entry.isLemma && !!entry.pos
+    && !entry.senses.some((s) => s.pos);
   const bySense = new Map<number, JaExample[]>();
   const entryLevel: JaExample[] = [];
+  // 2026-12-15（P2-ja，照其余六门 B42）：标了 `collocation` 的例句已入 `phrase` 表、
+  // 由「短语与习语」区渲染，不再在例句区重复一遍。`proverb` 标签的例句仍留在例句区
+  // （与 fr/pt 同一条：B42 只把 collocation 拆出例句）。
+  const isCollocJa = (x: JaExample) => (x.tags ?? '').split('|').includes('collocation');
   for (const x of entry.examples) {
+    if (isCollocJa(x)) continue;
     if (x.senseId === null) entryLevel.push(x);
     else {
       const a = bySense.get(x.senseId);
@@ -8044,9 +8109,10 @@ export function JapaneseEntryView({ entry, speakLocale, onWord, speak }: {
   const semantic = collectJaRelations(entry.relations, [], 'semantic');
   const wordFormation = collectJaRelations(entry.relations, senseRels, 'word-formation');
   const inflRows = packJaInflections(entry.inflections);
+  const jumpToSense = useSenseJump(groups, setOpenJaGroups);
 
   const renderSense = (s: JaSense) => (
-              <li key={s.id} className="sense-item">
+              <li key={s.id} className="sense-item" id={`sense-${s.id}`}>
                 {/* 三语：中文 → 英文 → 日语原文。`[[gloss-three-languages]]`
                     🔴 2026-09-17 两处对齐另外六门（用户：「前面是否和其他语言一样加一个 en 标识」）：
                     ① **英文行补上 `EN` 标识**。原来日语原文那行挂着 `JA` 徽标、英文行却是个
@@ -8056,39 +8122,35 @@ export function JapaneseEntryView({ entry, speakLocale, onWord, speak }: {
                     ② **顺序改成 EN 在 JA 之前**，与 it/de 一致（它们是 中文 → EN → 本语言）。
                        ⚠️ 这个顺序只对 **19,352 条（6.5%）两者都有的义项**可见，其余看不出差别。
                     ⚠️ **没有中文时英文仍旧顶上来当主释义**（1,830 条 / 0.6%）——
-                       那一行要 16px 主色，不能缩成带徽标的补充行，否则这批义项整个"没有释义"。 */}
-                <JaSenseChips s={s} vclass={entry.vclass} />
-                {s.zh && <div className="sense-zh">{s.zh}</div>}
-                {s.en && (s.zh ? (
-                  <div className="sense-src" lang="en">
+                       那一行要 16px 主色，不能缩成带徽标的补充行，否则这批义项整个"没有释义"。
+                    2026-12-15（ja 美化）：徽标移到中文/主释义同一行（与其余六门一致）；
+                       EN/JA 原文走 ClampText（默认 3 行 + 「全文」）。 */}
+                {(s.zh || s.en) ? (
+                  <div className="sense-zh">{s.zh || s.en}<JaSenseChips s={s} vclass={entry.vclass} /></div>
+                ) : <JaSenseChips s={s} vclass={entry.vclass} />}
+                {s.en && s.zh && (
+                  <ClampText className="sense-src" lang="en" toggleClass="clamp-toggle-src">
                     <span className="sense-src-lang">EN</span>{s.en}
-                  </div>
-                ) : <div className="sense-zh">{s.en}</div>)}
+                  </ClampText>
+                )}
                 {s.ja && (
-                  <div className="sense-src" lang="ja">
+                  <ClampText className="sense-src" lang="ja" toggleClass="clamp-toggle-src">
                     <span className="sense-src-lang">JA</span>{s.ja}
-                  </div>
+                  </ClampText>
                 )}
                 {/* 🔴 义项里**只留语义关系**。构词类（派生词）上浮到页尾的「构词」区 ——
                     `猫` 的三条义项原来各带一份几乎相同的派生词表，一页印三遍。
                     语义关系不上浮，因为"哪条义项的近义词"本身是信息：
                     `痛い` 第 2 义近义 `痛々しい`、第 3 义近义 `素晴らしい`。 */}
-                {dedupeRels(s.relations.filter(
-                  (r) => JA_RELATION_SECTION[r.kind] !== 'word-formation')).map((r) => (
-                  <div key={r.kind} className="rel-row">
-                    <span className="rel-kind">
-                      {JA_RELATION_LABELS[r.kind] ?? relTagLabel(r.kind)}
-                    </span>
-                    {r.targets.map((t) => (
-                      <span key={t.word} className="rel-item">
-                        {t.clickable
-                          ? <a className="rel-link" href={`#${hashFor(t.word)}`}
-                        onClick={(e) => { e.preventDefault(); onWord(t.word); }}>{t.word}</a>
-                          : <span className="rel-plain">{t.word}</span>}
-                      </span>
-                    ))}
-                  </div>
-                ))}
+                {(() => {
+                  const rels = dedupeRels(s.relations.filter(
+                    (r) => JA_RELATION_SECTION[r.kind] === 'semantic'));
+                  return rels.length > 0 ? (
+                    <div className="sense-rels">
+                      <JaRelationGroups groups={rels} onWord={onWord} />
+                    </div>
+                  ) : null;
+                })()}
                 {bySense.has(s.id) && renderExamples(bySense.get(s.id)!)}
               </li>
   );
@@ -8096,7 +8158,9 @@ export function JapaneseEntryView({ entry, speakLocale, onWord, speak }: {
   // 2026-11-23：原来**全量渲染**（`ある` 一页 105 条）；改为首屏 `limit` 条、每次 +10。
   const renderExamples = (xs: JaExample[], limit = 2) => (
     <ul className="example-list">
-      <CollapsibleExamples inList items={xs} limit={limit} render={(x, i) => (
+      <CollapsibleExamples inList items={xs} limit={limit} render={(x, i) => {
+        const ref = jaRefText(x.ref);
+        return (
         // 🔴 2026-09-17：原来是个**没有 class 的裸 `<li>`**，于是例句块没有左竖线、
         //    没有缩进、没有上下留白 —— 释义和例句的五行齐刷刷贴在一起，
         //    读者分不出哪行是释义、哪行是例句（用户原话：「这四行应该怎样展示合理呢」）。
@@ -8105,17 +8169,25 @@ export function JapaneseEntryView({ entry, speakLocale, onWord, speak }: {
         // ⚠️ `css-audit` 抓不到这一类：它查的是「用了的 class 有没有规则」，
         //    **一个 class 都不写反而在它的视野外** —— 与「空标签」同族的盲区。
         //    ⇒ 契约闸补了一条盯它。
+        // 2026-12-15（ja 美化，照 de）：例句类名统一到共用 `.ex-ja / .ex-zh / .ex-ref`；
+        //    出处改「—— ref」并只在展示层清洗维基标记；带振假名的例句用 `has-ruby`
+        //    留足行高（普通体仍走共用 1.5）。
         <li className="example-item" key={i}>
           {/* B31：源头例句标签（搭配…）。键没映射就不印 —— 不拿英文键兜底（契约闸全值域查漏） */}
-          <div className="example-text"><JaRuby text={x.text} ruby={x.ruby} />{x.tags ? x.tags.split('|').filter((t) => JA_EXAMPLE_TAG_LABELS[t]).map((t) => (
+          <div className={`ex-ja${x.ruby && x.ruby.length ? ' has-ruby' : ''}`} lang="ja"><JaRuby text={x.text} ruby={x.ruby} />{x.tags ? x.tags.split('|').filter((t) => JA_EXAMPLE_TAG_LABELS[t]).map((t) => (
             <span key={t} className="ex-chip">{JA_EXAMPLE_TAG_LABELS[t]}</span>)) : null}</div>
-          {x.roman && <div className="example-roman">{x.roman}</div>}
+          {x.roman && (
+            <div className="example-roman">
+              <span className="ja-romaji-tag">罗马音</span> {x.roman}
+            </div>
+          )}
           {/* 🔴 中文优先、英文兜底 —— 但**两个都印不出来时不印空行**。
               中文版白送了 8,586 条译文，英文版 20,632 条。 */}
-          {(x.zh || x.en) && <div className="example-zh">{x.zh ?? x.en}</div>}
-          {x.ref && <div className="example-ref">{x.ref}</div>}
+          {(x.zh || x.en) && <div className="ex-zh">{x.zh ?? x.en}</div>}
+          {ref && <div className="ex-ref"><span className="ex-ref-from">——</span> {ref}</div>}
         </li>
-      )} />
+        );
+      }} />
     </ul>
   );
 
@@ -8123,42 +8195,90 @@ export function JapaneseEntryView({ entry, speakLocale, onWord, speak }: {
   //    它把印过的 (类别,目标) 记进 `shownRel`，后面两个词条级分区靠它跳过重复。
   //    留在 JSX 里就等于依赖「表达式按源码顺序求值」这条**看不见的约束** ——
   //    成立归成立，但挪一行就静默出错。提成语句之后，顺序是语句顺序，明明白白。
-  const senseSections = groups.length > 0 ? (
-        <section className="entry-section">
-          <h3>释义<ExamplesToggle /></h3>
-          {groups.map((g, gi) => (
-            <div key={gi} className="pos-group">
-              {/* 读音分不开这两组时才印词源号 —— 判据与 `needEtym` 的注释在一处。 */}
-              {needEtym[gi] && g.etymKey && (
-                <div className="etym-label">{etymLabel(etymOrder.get(g.etymKey)!)}</div>
+  const senseSections = (groups.length > 0 || jaOrphanEtymSummary) ? (
+        <section className={`entry-section entry-senses ja-senses${jaEtymRunsAll.length > 1 ? ' multi-etym ja-multi-etym' : ''}`}>
+          <h3>释义<span className="section-count">（{jaEtymologySummary}）</span>
+            {groups.length > 0 && (
+              <>
+                <button className="examples-toggle" type="button"
+                        aria-pressed={minimal} onClick={() => setMinimal((v) => !v)}>
+                  {minimal ? '全部信息' : '仅显示释义'}
+                </button>
+                <ExamplesToggle disabled={minimal} />
+              </>
+            )}
+          </h3>
+          {jaEtymRunsAll.map((run, runIdx) => (
+            <div className={`etym-group${(jaEtymRunsAll.length > 1
+              || (!!run.key && !!entry.etymologyTexts?.[run.key]))
+              ? ` etym-group-labeled${(jaEtymRunsAll.length > 1
+                ? runIdx === jaEtymRunsAll.length - 1 : true) ? ' etym-group-end' : ' etym-group-mid'}`
+              : ''}`} key={run.start}>
+              {run.groups.length === 0 ? (
+                <>
+                  <EtymBlock groups={[{ etym: run.key }]} i={0} order={jaEtymOrderAll}
+                      texts={entry.etymologyTexts} editions={entry.etymologyEditions}
+                      countByEtym={jaSenseCountByEtym}
+                      forceHead={!(etymOrder.size === 0 && jaOrphanEtymKeys.length === 1)} />
+                  <div className="etym-orphan-note">暂无对应义项</div>
+                </>
+              ) : (
+                <>
+                  <EtymBlock groups={jaEtymGroupsProp} i={run.start} order={jaEtymOrderAll}
+                      texts={entry.etymologyTexts} editions={entry.etymologyEditions}
+                      countByEtym={jaSenseCountByEtym} forceHead={jaHasUnlabeled} />
+                  {run.key === null && jaSenseCountByEtym.size > 0 && (() => {
+                    const n = run.groups.reduce((acc, { grp }) => acc + grp.senses.length, 0);
+                    return (
+                      <>
+                        <div className="etym-label etym-unlabeled">
+                          词源 <span className="etym-hash">？</span>
+                          <span className="etym-count"> · {n} 条</span>
+                        </div>
+                        <div className="etym-text etym-text-none etym-unlabeled">未标注词源</div>
+                      </>
+                    );
+                  })()}
+                  {run.groups.map(({ grp: g, gi }) => (
+                    <div key={gi} className="pos-group">
+                      {(g.pos || (showKana && g.kana)) && (
+                        <div className="pos-group-label">
+                          {g.pos && posLabel(g.pos, 'ja')}
+                          {showKana && g.kana && (
+                            <span className="pos-group-kana" title="这一组义项属于这个读音">{g.kana}</span>
+                          )}
+                        </div>
+                      )}
+                      <ol className="sense-list">
+                        {(() => {
+                          const limit = expandAll() || openJaGroups[gi] ? g.senses.length : SENSE_PREVIEW;
+                          const shown = g.senses.slice(0, limit);
+                          return groupJaByUmbrella(shown).map((grp, ui) => (grp.umbrella ? (
+                            /* 伞形组：小标题 ＋ 底下的兄弟义项。`長谷川` 的 40 条河流走这条分支。 */
+                            <li key={`u${ui}`} className="sense-item ja-umbrella-group">
+                              <div className="ja-umbrella">{grp.umbrella}</div>
+                              <ol className="sense-list ja-umbrella-children">
+                                {grp.senses.map(renderSense)}
+                              </ol>
+                            </li>
+                          ) : grp.senses.map(renderSense)));
+                        })()}
+                        {g.senses.length > SENSE_PREVIEW && (
+                          <li className="sense-more-row">
+                            {!expandAll() && !openJaGroups[gi] && (
+                              <span className="sense-more-num">{SENSE_PREVIEW + 1}.</span>
+                            )}
+                            <button className="rel-more sense-more-btn" type="button"
+                                    onClick={() => setOpenJaGroups((v) => ({ ...v, [gi]: !v[gi] }))}>
+                              {!expandAll() && openJaGroups[gi] ? '收起' : `…展开剩余 ${g.senses.length - SENSE_PREVIEW} 条义项`}
+                            </button>
+                          </li>
+                        )}
+                      </ol>
+                    </div>
+                  ))}
+                </>
               )}
-              {(g.pos || (showKana && g.kana)) && (
-                <div className="pos-group-label">
-                  {g.pos && posLabel(g.pos, 'ja')}
-                  {showKana && g.kana && (
-                    <span className="pos-group-kana" title="这一组义项属于这个读音">{g.kana}</span>
-                  )}
-                </div>
-              )}
-              {/* 🔴 词源正文（2026-09-20 接上）。这一层在 ja 上**整个缺席过**：
-                  `scripts/ingest_etymology.py` 2026-09-14 就有，而 ja 09-15 开建
-                  却没被加进它的语种名单 ⇒ 库里连 `etymology` 表都没有，
-                  而「阶段表全 ✅」对**没列进阶段表的层**结构性失明。
-                  ⚠️ `EtymologyNote` 自带「没抽过的版一个字都不说」的判据 ——
-                  日语只抽了英文版（日语版/中文版的 dump 里 `etymology_text` 是 0 条）。 */}
-              <EtymologyNote etymKey={g.senses[0]?.etymKey ?? null}
-                  texts={entry.etymologyTexts} editions={entry.etymologyEditions} />
-          <ol className="sense-list">
-            {groupJaByUmbrella(g.senses).map((grp, ui) => (grp.umbrella ? (
-              /* 伞形组：小标题 ＋ 底下的兄弟义项。`長谷川` 的 40 条河流走这条分支。 */
-              <li key={`u${ui}`} className="sense-item ja-umbrella-group">
-                <div className="ja-umbrella">{grp.umbrella}</div>
-                <ol className="sense-list ja-umbrella-children">
-                  {grp.senses.map(renderSense)}
-                </ol>
-              </li>
-            ) : grp.senses.map(renderSense)))}
-          </ol>
             </div>
           ))}
         </section>
@@ -8177,32 +8297,28 @@ export function JapaneseEntryView({ entry, speakLocale, onWord, speak }: {
             发音是"它怎么念"，是两件事。
             ⭐ 日语挪过去还多拿一样东西：**一个词形可能有多个读音**
             （`猫`＝ねこ/ねこま、`桜`＝さくら/おう），挂在词头上时只能读词形、
-            TTS 永远给第一个读音；挂到读音行上就能**逐行读那一行的假名**。 */}
+            TTS 永远给第一个读音；挂到读音行上就能**逐行读那一行的假名**。
+            2026-12-15（ja 美化）：照标准 §2，header 只留词形，徽标统一移到
+            `.entry-meta-row.entry-badges`（与其余六门同一套 11.5px 描边样式）。 */}
         <h2 className="entry-word">{entry.word}</h2>
-        {entry.pos && <span className="badge pos">{posLabel(entry.pos, 'ja')}</span>}
-        {entry.kanjiGrade && (
-          <span className="badge grade">
-            {JA_KANJI_GRADE_LABELS[entry.kanjiGrade] ?? entry.kanjiGrade}
-          </span>
-        )}
-        {/* 🔴 活用类印在**词头旁边**，不印在每一行变形上 —— 它是词元的属性。
-            阶段 2 的处置正是「别让每行变形都拖着『サ行変格』」。 */}
-        {entry.vclass && (
-          <span className="badge vclass">{jaVclassLabel(entry.vclass)}</span>
-        )}
       </header>
 
       {entry.readings.length > 0 ? (
         <section className="ja-readings">
-          {/* 🔴 2026-11-24：**加标题。** 原来这 14 行假名／罗马字／IPA 直接排在词头下面，
-              读者不知道这是"这个词有几种读法"，还是正文的一部分
-              （用户 2026-09-17 说「乱糟糟」时，这一块是页面最上面的一坨）。
-              只用一行小标题，不折叠、不截断 —— 所有读音都要能看到
-              （`DISPLAY_EXTREMES` §四.1：折叠可以，死胡同不行）。 */}
-          <h3 className="ja-readings-title">读音</h3>
-          {dedupeJaReadings(entry.readings).map((r, i) => (
+          {/* 2026-12-16（用户定 1）：**删掉「读音」标题** —— 与其余九门一致，词头下
+              直接排读音行；普通词只有几条读音，这两字没有额外信息量。
+              2026-12-15（ja 美化，照标准 §2）：主音在前，之后默认 2 条（共 3 条），
+              其余「更多 (N)」可展开 —— `上下` 有 13 条读音，不折叠会把页面撑爆；
+              折叠是可展开的，不是死胡同。 */}
+          {shownReadings.map((r, i) => (
             <JaReadingRow key={i} r={r} speak={(w) => speak(w, speakLocale)} canSpeak={canSpeak} />
           ))}
+          {uniqReadings.length > 3 && !expandAll() && (
+            <button className="phonetic-more-btn" type="button"
+                    onClick={() => setOpenMoreReadings((v) => !v)}>
+              {openMoreReadings ? '收起' : `更多 (${uniqReadings.length - 3})`}
+            </button>
+          )}
         </section>
       ) : (
         /* 🔴 没有任何读音行时**仍要有一个朗读入口** —— 18.5% 的词元没有假名，
@@ -8223,16 +8339,33 @@ export function JapaneseEntryView({ entry, speakLocale, onWord, speak }: {
         </div>
       )}
 
+      {playable.length > 0 && (
+        <HumanAudioRow audios={playable} word={entry.word}
+          fallback={() => speak(entry.word, speakLocale)} regionLabel={(x) => x} />
+      )}
+
+      {/* 2026-12-15（ja 美化，照标准 §2）：徽标统一到词头徽标行 ——
+          汉字等级、活用类、无释义词条的 stub 词性；有义项的词性由词性分组标题承担，
+          不再和分组标题重复印一遍。 */}
+      {(entry.kanjiGrade || entry.vclass || showStubPos) && (
+        <div className="entry-meta-row entry-badges">
+          {entry.kanjiGrade && (
+            <span className="badge grade">
+              {JA_KANJI_GRADE_LABELS[entry.kanjiGrade] ?? entry.kanjiGrade}
+            </span>
+          )}
+          {entry.vclass && (
+            <span className="badge vclass">{jaVclassLabel(entry.vclass)}</span>
+          )}
+          {showStubPos && <span className="badge pos">{posLabel(entry.pos, 'ja')}</span>}
+        </div>
+      )}
+
       {/* 🔴 位置在读音区**之后**：读音行回答「这个**词**怎么念」，
           字音区回答「这个**字**怎么念」。放到词头旁边会和词性/字种等级挤成一排，
           而它有 4–27 条，不是一个徽标的量。 */}
       <JaKanjiReadings items={entry.kanjiReadings}
         speak={(w) => speak(w, speakLocale)} canSpeak={canSpeak} />
-
-      {playable.length > 0 && (
-        <HumanAudioRow audios={playable} word={entry.word}
-          fallback={() => speak(entry.word, speakLocale)} regionLabel={(x) => x} />
-      )}
 
       {/* 🔴 两个指针块**分开印，措辞跟着判据走**。 */}
       <JaPointerList title="异体写法" items={entry.altOf} onWord={onWord}
@@ -8240,37 +8373,58 @@ export function JapaneseEntryView({ entry, speakLocale, onWord, speak }: {
       <JaPointerList title="同音词" items={entry.seeAlso} onWord={onWord}
         hint="这几个词读音相同 —— 源头只说了这个，没说它们是异体字" />
 
-      {/* 🔴 2026-09-18 重做。原来印成一行「这是以下词的活用形 食べる 可能敬体」——
-          三个毛病：① 小标题是个句子，而旁边两个指针块（异体写法／同音词）是名词标签，
-          三块并排时语气打架；② 方向印反了 —— 本页**是**活用形，列出来的是它的**原形**；
-          ③ 原形与语法标签之间只有 4px，`食べる可能敬体` 黏成一坨，读者读不出断句。
-          ⇒ 标签换成名词「原形」，每个原形独占一项，语法标签做成小片，可以有多个。 */}
-      {entry.bases.length > 0 && (
-        <div className="ja-bases">
-          <span className="ja-pointer-title"
-            title="本页这个词形，是下面这些词的活用形">原形</span>
-          {entry.bases.map((b) => (
-            <span key={b.word} className="ja-base">
-              {b.clickable
-                ? <a className="rel-link" href={`#${hashFor(b.word)}`}
-                        onClick={(e) => { e.preventDefault(); onWord(b.word); }}>{b.word}</a>
-                : <span className="rel-plain">{b.word}</span>}
-              {b.labels.map((l) => (
-                <span key={l} className="ja-base-label">{l}</span>
-              ))}
-            </span>
-          ))}
-        </div>
-      )}
-
       {/* 🔴 2026-09-17：加 `<h3>释义</h3>` 这道分区标题。
           日语这门原来是七门里**唯一**没有它的 —— 词性分组直接顶着读音行铺下来，
           读者分不出"这是释义区"还是"上面那些行的延续"。
           前六门的版面语言是：释义 / 例句 / 语义关系 / 构词 / 变位形式，
           每一区一个 `<h3>`。日语照这个骨架对齐。 */}
       {senseSections}
-      <OrphanEtym used={groups.map((g) => g.senses[0]?.etymKey ?? null)}
-          texts={entry.etymologyTexts} editions={entry.etymologyEditions} />
+
+      {/* 2026-12-15（ja 美化，照 DISPLAY_STANDARD §4）：词形/活用统一进共用
+          `WordFormsSection`，排在释义之后；原形进「所属词条/参见」槽，
+          活用表进「变化形式/词形变化」槽（保留汉字形／假名形并排与原有分组）。 */}
+      <WordFormsSection
+        base={entry.bases.length > 0 ? (
+          <div className="ja-bases">
+            {entry.bases.map((b) => (
+              <span key={b.word} className="ja-base">
+                {b.clickable
+                  ? <a className="rel-link" href={`#${hashFor(b.word)}`}
+                          onClick={(e) => { e.preventDefault(); onWord(b.word); }}>{b.word}</a>
+                  : <span className="rel-plain">{b.word}</span>}
+                {b.labels.map((l) => (
+                  <span key={l} className="ja-base-label">{l}</span>
+                ))}
+              </span>
+            ))}
+          </div>
+        ) : undefined}
+        baseLabel={entry.bases.some((b) => b.labels.length > 0) ? '所属词条' : '参见'}
+        forms={inflRows.length > 0 ? (
+          <ul className="form-list inflection-list">
+            {inflRows.map((row, i) => (
+              <li key={i}>
+                {row.forms.map((fm, fi) => (
+                  <span className="infl-form" key={fm.word}>
+                    {fi > 0 && <span className="infl-sep">／</span>}
+                    {fm.clickable
+                      ? <a className="rel-link" href={`#${hashFor(fm.word)}`}
+                        onClick={(e) => { e.preventDefault(); onWord(fm.word); }}>{fm.word}</a>
+                      : <span className="rel-plain">{fm.word}</span>}
+                  </span>
+                ))}
+                {row.label && <span className="infl-label">{row.label}</span>}
+              </li>
+            ))}
+          </ul>
+        ) : undefined}
+        formsLabel={entry.senses.length > 0 ? '变化形式' : '词形变化'}
+      />
+
+      {/* 2026-12-15（P2-ja）：多词表达独立板块，位置照 DISPLAY_STANDARD §1：
+          词形 → 搭配 → 其他例句 → 词汇关系。数据直接查 `phrase` 表（hidden=0）。 */}
+      <PhraseSection items={entry.collocations ?? []} lang="ja"
+        onPhrase={onPhrase} onJumpSense={jumpToSense} />
 
       {entryLevel.length > 0 && (
         <section className="entry-section examples-section">
@@ -8286,39 +8440,16 @@ export function JapaneseEntryView({ entry, speakLocale, onWord, speak }: {
           混在一区里，读者要的那 9 条直接被 160 条淹掉。 */}
       {/* ⚠️ 词条级两区也过同一个去重器：义项里已经印过的目标不再重复印。 */}
       {semanticShown.length > 0 && (
-        <section className="entry-section">
-          <h3>语义关系</h3>
-          {semanticShown.map((r) => <JaRelationRow key={r.kind} group={r} onWord={onWord} />)}
+        <section className="entry-section ja-entry-relations">
+          <h3>词汇关系</h3>
+          <JaRelationGroups groups={semanticShown} onWord={onWord} allowAll />
         </section>
       )}
 
       {formationShown.length > 0 && (
-        <section className="entry-section">
+        <section className="entry-section ja-formation">
           <h3>构词</h3>
-          {formationShown.map((r) => <JaRelationRow key={r.kind} group={r} onWord={onWord} />)}
-        </section>
-      )}
-
-      {inflRows.length > 0 && (
-        <section className="entry-section">
-          <h3>活用</h3>
-          <ul className="form-list inflection-list">
-            {inflRows.map((row, i) => (
-              <li key={i}>
-                {/* 同一格的汉字形与假名形并排（`食べ／たべ`），不再各占一行 */}
-                {row.forms.map((fm, fi) => (
-                  <span className="infl-form" key={fm.word}>
-                    {fi > 0 && <span className="infl-sep">／</span>}
-                    {fm.clickable
-                      ? <a className="rel-link" href={`#${hashFor(fm.word)}`}
-                        onClick={(e) => { e.preventDefault(); onWord(fm.word); }}>{fm.word}</a>
-                      : <span className="rel-plain">{fm.word}</span>}
-                  </span>
-                ))}
-                {row.label && <span className="infl-label">{row.label}</span>}
-              </li>
-            ))}
-          </ul>
+          <JaRelationGroups groups={formationShown} onWord={onWord} allowAll />
         </section>
       )}
     </article>

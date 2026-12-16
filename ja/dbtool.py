@@ -119,7 +119,7 @@ TRACK_TABLES = [
                 #    快照静默跳过 ⇒ 列着它什么都守不住。「万一建了闸立刻守」由反方向那一半接手：
                 #    `scripts/test_track_gate.py` T3 —— 库里有、清单没有的表直接判红。
                 'pronunciation', 'example', 'example_gloss',
-                'collocation', 'collocation_gloss', 'audio',
+                'phrase', 'phrase_gloss', 'audio',
                 # B7：库里有而清单没有的三张（T3 当场逮到的）。`field_src` 现在 0 行，
                 #   列进来之后第一个往里写的脚本必须声明；搜索前缀由 `build_search_prefix` 声明 None。
                 'field_src', 'search_prefix', 'search_prefix_meta',

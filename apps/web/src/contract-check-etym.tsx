@@ -120,7 +120,8 @@ const SHAPE: Record<Lang, Shape> = {
   //   而展示层每个义项只取一个 ref）。按读者口径实测：**26,032 个词有跨版本孤立词源**
   //   （同一版本内的 0 个）⇒ 正是 G60 那条 1+2 要隐藏的形状。
   de: { etymHeadings: 'always', noteMode: 'multi-or-text', unlabeledBranch: true, orphanAsEtym: true },
-  ja: { etymHeadings: 'fallback', noteMode: 'group' },
+  // 2026-12-15 ja 美化：词源块对齐标准（多词源标题 + 分支符、无义词源 1+2、孤词源并入编号）。
+  ja: { etymHeadings: 'always', noteMode: 'multi-or-text', unlabeledBranch: true, orphanAsEtym: true },
   // 🔴🔴 **ko 2026-09-26 才登记进来（K26），而登记之前它的词源层对读者完全不可见。**
   //    实测：另外七门的视图各调用 `<EtymologyNote>` **1 次**，`KoreanEntryView` **0 次**，
   //    而且 `korean.ts` 连 `etymologyTexts`/`etymologyEditions` 都没端出来 ——
@@ -639,7 +640,7 @@ const CHECKS: Array<{
         const want = etymologyDisplay(texts[keys[k]]);
         const got = norm(shown[k]);
         if (!want) {
-          if (!got.includes('源头未给出')) {
+          if (!got.includes('暂无该支词源说明')) {
             return `第 ${k + 1} 支源头没正文，页面却印了「${got.slice(0, 30)}」`;
           }
           continue;
@@ -679,7 +680,7 @@ const CHECKS: Array<{
       //    （`无词源` 的义项）用的是同一个类名，它不是「源头未给出」的声明。
       //    判据收窄到**那句话本身**。
       const none = (stripOrphan(h).match(
-        /etym-text-none[^>]*>[^<]*源头未给出/g) || []).length;
+        /etym-text-none[^>]*>[^<]*暂无该支词源说明/g) || []).length;
       return none > keys.length - have
         ? `${keys.length} 支里库中 ${have} 支有正文，页面却有 ${none} 条「源头未给出」` : null;
     },
@@ -793,7 +794,7 @@ const MUTS: Array<[string, (h: string) => string]> = [
     (h) => (/etym-orphan-note/.test(h) ? h.replace(/<h3>释义[\s\S]*?<\/h3>/, '') : h)],
   ['M9 有正文却印成「源头未给出」',
     (h) => h.replace(/<div class="etym-text" [^>]*>[\s\S]*?<\/div>/,
-      '<div class="etym-text etym-text-none">源头未给出这一支的词源说明</div>')],
+      '<div class="etym-text etym-text-none">暂无该支词源说明</div>')],
 ];
 
 // ── 取样：**两支都要**，否则断言是恒真的 ──

@@ -270,16 +270,21 @@ function relPairs(seg: string): Set<string> {
   // 见到别的类名（`de-form-cell`/`sense-altof`/`sense-example`/`exchange-item`…）
   // 一律把 `kind` 清空，`kind` 为空的目标**一概不算关系**。
   const INSIDE = new Set(['rel-groups', 'rel-group', 'rel-row', 'rel-targets',
+    'ja-rel-row', 'ja-rel-targets',
     'rel-item', 'rel-more', 'sense-relations', 'sense-rels',
     'vi-rel', 'vi-rel-sep', 'ru-rels', 'ru-rel', 'ru-sep', 'ru-more']);
   for (const m of seg.matchAll(/class="([^"]+)"[^>]*>([^<]*)/g)) {
-    const cls = m[1];
-    if (cls === 'rel-kind' || cls === 'vi-rel-kind' || cls === 'ru-rel-kind') { kind = m[2]; continue; }
-    if (['rel-link', 'rel-plain', 'vi-link', 'vi-nolink', 'ru-link', 'ru-nolink'].includes(cls)) {
+    // 2026-12-15：一个元素可能带多个类（`rel-group ja-rel-row`）——按 token 判，
+    // 否则整串不在 INSIDE 里会把 kind 清空，重复关系检测对 ja/de 这些门静默失明。
+    const toks = m[1].split(/\s+/);
+    if (toks.includes('rel-kind') || toks.includes('vi-rel-kind') || toks.includes('ru-rel-kind')) {
+      kind = m[2]; continue;
+    }
+    if (toks.some((c) => ['rel-link', 'rel-plain', 'vi-link', 'vi-nolink', 'ru-link', 'ru-nolink'].includes(c))) {
       if (kind && m[2]) out.add(`${kind}｜${m[2]}`);
       continue;
     }
-    if (!INSIDE.has(cls)) kind = '';
+    if (!toks.some((c) => INSIDE.has(c))) kind = '';
   }
   return out;
 }
@@ -310,7 +315,7 @@ const ENTRY_ORDER = ENTRY_ROLES.map(([n]) => n);
 // 2026-12-10：fr / pt 的板块顺序（词形 → 搭配 → 其他例句 → 词汇关系）已对齐 en/es/it，
 //    纳入入口级断言；de 同日对齐（它没有「搭配」区 —— B41 隐藏了 100% 是豆包的搭配层，
 //    标准允许少一块，只判子序列）。后面每门美化完都往这里加。
-const ENTRY_LIST = ['en', 'es', 'it', 'fr', 'pt', 'de'];
+const ENTRY_LIST = ['en', 'es', 'it', 'fr', 'pt', 'de', 'ja'];
 const ENTRY_LANGS = new Set(ENTRY_LIST);
 const isSubOf = (seq: string[], order: string[]) => {
   let i = 0;

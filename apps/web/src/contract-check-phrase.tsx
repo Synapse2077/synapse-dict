@@ -47,22 +47,24 @@ import { getService } from '@synapse-dict/dict-core';
 import { SRC_LABELS } from '@synapse-dict/dict-labels';
 import {
   SpanishEntryView, ItalianEntryView, FrenchEntryView,
-  PortugueseEntryView, GermanEntryView, EnglishEntryView, PhraseView,
+  PortugueseEntryView, GermanEntryView, EnglishEntryView,
+  JapaneseEntryView, PhraseView,
 } from './App';
 
 const mutate = process.argv.includes('--mutate');
-const LANGS = ['es', 'it', 'fr', 'pt', 'de', 'en'] as const;
+const LANGS = ['es', 'it', 'fr', 'pt', 'de', 'en', 'ja'] as const;
 type Lang = typeof LANGS[number];
 
 const VIEWS: Record<Lang, unknown> = {
   es: SpanishEntryView, it: ItalianEntryView, fr: FrenchEntryView,
   pt: PortugueseEntryView, de: GermanEntryView, en: EnglishEntryView,
+  ja: JapaneseEntryView,
 };
 
 /** 2026-12-11：五门词条页都已**直接读 phrase 表**（P1-de 起，P2 推到 pt/fr/it/es）。
  *  这张表保留只是为了将来新开的语言在推广前明确「不适用这组断言」。 */
 const TABLE_VIEW: Record<Lang, boolean> = {
-  es: true, it: true, fr: true, pt: true, de: true, en: true,
+  es: true, it: true, fr: true, pt: true, de: true, en: true, ja: true,
 };
 
 type Colloc = { text: string; zh: string | null; src: string | null;
@@ -508,10 +510,21 @@ for (const lang of LANGS) {
     }
     // ⚠️ 原 C2「反查结果必须带得出出处」已随"不显示出处"一并去掉 ——
     //    判据描述的那件事不存在了，留着就是一条永远绿的摆设。
-    // C3 去掉重音也得搜得到（`text_norm` 那条路）。
-    const plain = phrase.normalize('NFD').replace(/\p{M}/gu, '');
-    if (plain !== phrase && svc.search(plain, 20).length === 0) {
-      searchFails.push(`${lang}: 去重音「${plain}」搜不到 —— text_norm 那条路断了`);
+    // C3 归一写法也得搜得到（`text_norm` 那条路）。
+    // 🔴 ja 的归一不是「去重音」：`norm_ja` = NFKC + 片假名→平假名，不会剥浊点
+    //    （`ほど` 去浊点变成 `ほと` 是另一个词）。所以 ja 用它自己的写法变体测：
+    //    平假名 → 片假名，归一后同键，必须走 `text_norm` 命中。
+    if (lang === 'ja') {
+      const kata = phrase.replace(/[\u3041-\u3096]/g,
+        (c) => String.fromCharCode(c.charCodeAt(0) + 0x60));
+      if (kata !== phrase && svc.search(kata, 20).length === 0) {
+        searchFails.push(`${lang}: 归一写法「${kata}」搜不到 —— text_norm 那条路断了`);
+      }
+    } else {
+      const plain = phrase.normalize('NFD').replace(/\p{M}/gu, '');
+      if (plain !== phrase && svc.search(plain, 20).length === 0) {
+        searchFails.push(`${lang}: 去重音「${plain}」搜不到 —— text_norm 那条路断了`);
+      }
     }
   }
   // C5 负控（2026-12-11 P1-de）：hidden=1 的搭配按 B41 全下线，搜索不许反查到它。
