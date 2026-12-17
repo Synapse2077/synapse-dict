@@ -319,7 +319,7 @@ const CHECKS: Check[] = [
     name: '🔴 渲染出来的例句必须带中文',
     hit: (e, html) => {
       // 组件里 ex-fr 与它的 ex-zh 是紧挨着的兄弟；没有中文的例句后面直接是块尾。
-      const blocks = [...html.matchAll(/<div class="sense-example">([\s\S]*?)<\/div><\/div>|<div class="sense-example">([\s\S]*?)<\/div>/g)];
+      const blocks = [...html.matchAll(/<div class="sense-example"[^>]*>([\s\S]*?)<\/div><\/div>|<div class="sense-example"[^>]*>([\s\S]*?)<\/div>/g)];
       const withFr = blocks.filter((b) => (b[0] ?? '').includes('ex-fr'));
       const noZh = withFr.filter((b) => !(b[0] ?? '').includes('ex-zh'));
       if (noZh.length === 0) return null;

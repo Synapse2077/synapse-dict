@@ -12,6 +12,13 @@
   --surface-hover: #eef2f7;
   --border: #e6eaf0;
   --border-strong: #d5dbe4;
+  /* 例句左竖线自身从浅到深的 4 档渐变色（2026-12-17 用户定）：
+     **每条竖线**顶部 --ex-line-1 → 底部 --ex-line-4，不是逐条换色；
+     「再显示/展开其余」按钮行不传 style，仍用 --border。 */
+  --ex-line-1: #e7ebf0;
+  --ex-line-2: #dce2ea;
+  --ex-line-3: #cfd7e1;
+  --ex-line-4: #c0cad6;
   --text: #1b2430;
   --text-secondary: #5b6675;
   --text-tertiary: #9aa4b2;
@@ -50,6 +57,11 @@
   --surface-hover: #1f242b;
   --border: rgba(255, 255, 255, 0.08);
   --border-strong: rgba(255, 255, 255, 0.14);
+  /* 例句左竖线自身从浅到深的 4 档渐变（暗色下用白色透明度提亮，对应浅色 4 档）。 */
+  --ex-line-1: rgba(255, 255, 255, 0.09);
+  --ex-line-2: rgba(255, 255, 255, 0.15);
+  --ex-line-3: rgba(255, 255, 255, 0.22);
+  --ex-line-4: rgba(255, 255, 255, 0.31);
   --text: #e7e9ea;
   --text-secondary: #9aa4af;
   --text-tertiary: #63707d;
@@ -1140,6 +1152,7 @@ button.brand:focus-visible {
    ⚠️ `.etym-text.etym-unlabeled`（「未标注词源」）不是引文，仍由下面的
       `font-style: normal` 覆盖。 */
 .etym-text,
+.ko-etym-orphan-text,
 .etym-more-body {
   font-family: Georgia, 'Iowan Old Style', 'Times New Roman', 'SD Rare Han', serif;
   font-style: italic;
@@ -2006,7 +2019,10 @@ button.brand:focus-visible {
 /* ---- 例句（2026-08-07 接入）----
    挂在义项下面而不是堆在词条末尾 —— `example.sense_id` 已由 `src_gloss`
    与 `sense_src.text` 精确匹配挂好（79.0%），剩下 21% 单独成块。 */
-/* 角色：单条例句 —— 左竖线 + 缩进。 */
+/* 角色：单条例句 —— 左竖线 + 缩进。
+   2026-12-17（用户定）：实际例句的内联 `EXAMPLE_LINE_STYLE` 用 2px x 100% 背景
+   把左竖线画成**每条自身从浅到深**的纵向渐变（`--ex-line-1..4`）；
+   这里保留 --border 给「再显示/展开其余」按钮行以及任何没有序号的占位行。 */
 .sense-example,
 .example-item {
   margin-top: 6px;
@@ -2256,9 +2272,13 @@ button.brand:focus-visible {
    否则 css-audit 会把它报成孤儿规则。 */
 .sense-example .ex-de,
 .ex-de,
-/* 2026-12-15：ja 例句正文改挂共用 `.ex-ja`（原 `.example-text` 只留给 ko）。 */
+/* 2026-12-15：ja 例句正文改挂共用 `.ex-ja`。
+   2026-12-16（ko 统一美化，照 DISPLAY_STANDARD §5）：ko 例句也改挂共用 `.ex-ko`
+   （原 `.example-text` 退役）。 */
 .sense-example .ex-ja,
-.ex-ja {
+.ex-ja,
+.sense-example .ex-ko,
+.ex-ko {
   font-size: 13.5px;
   line-height: 1.5;
   color: var(--text-secondary);
@@ -2279,8 +2299,7 @@ button.brand:focus-visible {
    出处与译文掉回了浏览器默认字号/颜色（用户看 `上下` 的「五箇条の御誓文」出处发现的）。
    `.example-item` 本来就是 `.sense-example` 的别名，这里把别名补进后代选择器。 */
 .sense-example .ex-ref,
-.example-item .ex-ref,
-.example-ref {
+.example-item .ex-ref {
   font-size: 11.5px;
   color: var(--text-tertiary);
   opacity: 0.8;
@@ -2292,8 +2311,7 @@ button.brand:focus-visible {
 /* 2026-11-25：中文译文原来是三级灰，比外文原文还弱 —— 而读者是中文读者。
    ⇒ 与外文原文同级（次级色），字号相同；出处仍是三级灰。 */
 .sense-example .ex-zh,
-.example-item .ex-zh,
-.example-zh {
+.example-item .ex-zh {
   font-size: 13.5px;
   line-height: 1.55;
   color: var(--text-secondary);
@@ -2426,11 +2444,12 @@ button.brand:focus-visible {
 /* 义项级语义关系（pt，2026-08-31）。库里 71,017 条关系带 `sense_id`，旧版展示层
    `WHERE word_id = ?` 把归属整个丢掉 —— `pinta` 8 个义项的近义词拍平成一列，
    查「痣」的读者要在一百多个别的义项的词里翻。
-   ⇒ 挂到义项下面。视觉权重压在源语言行之下：它是补充信息，不该抢中文释义。 */
+   ⇒ 挂到义项下面。视觉权重压在源语言行之下：它是补充信息，不该抢中文释义。
+   2026-12-17（用户定，少数服从多数）：十门统一**不要左竖线**，移除原来的
+   `padding-left: 8px; border-left: 2px solid …`；`.sense-rels` 只保留分组钩子
+   （margin-top），en/es/vi/ru 不包这个容器。 */
 .sense-rels {
   margin-top: 3px;
-  padding-left: 8px;
-  border-left: 2px solid var(--border-subtle, rgba(128, 128, 128, 0.22));
 }
 
 .sense-rels .rel-group {
@@ -2807,12 +2826,7 @@ button.brand:focus-visible {
 
 /* ---- 例句 ----
    正文/罗马字/译文/出处四层，字号与颜色逐层降一档，读者一眼看出主次。
-   ⚠️ `.example-zh` 与 `.example-ref` 已在上面的角色表里，这里只补日语独有的两个。 */
-.example-text {
-  font-size: 13.5px;
-  line-height: 1.8;
-  color: var(--text-secondary);
-}
+   ⚠️ `.ex-zh` 与 `.ex-ref` 已在上面的角色表里，这里只补罗马字这一层。 */
 
 /* 罗马字转写 —— 日语独有的一层，给不认假名的读者。比正文低一档。
    2026-12-16（用户定）：与 `.ja-romaji` 统一为**正体**（辅助注音），
@@ -2883,19 +2897,58 @@ button.brand:focus-visible {
 .ja-umbrella-group { list-style: none; }
 
 .ja-umbrella {
-  font-size: 12.5px;
-  color: var(--text-tertiary);
-  padding: 2px 0;
-  border-bottom: 1px dashed var(--border);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  padding: 2px 0 0;
   margin-bottom: 4px;
 }
+.ja-umbrella-text { color: var(--text); overflow-wrap: anywhere; }
+.ja-umbrella-tag {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+}
 
-/* 兄弟义项缩进一档，视觉上从属于上面那个小标题。 */
+/* 兄弟义项缩进一档，用浅虚线树形连接：非末条 `├`（竖线+横臂），末条 `└`（L）。
+   竖线/横臂画在每条的伪元素上（`.sense-list` 是 grid，容器上的 ::before 会变成 grid item）。 */
 .ja-umbrella-children {
-  margin: 0 0 4px 14px;
-  padding: 0;
-  border-left: 2px solid var(--border);
-  padding-left: 10px;
+  margin: 0 0 4px 0;
+  padding: 0 0 0 34px;
+  gap: 13px;
+  border-left: 0;
+}
+.ja-umbrella-children > .sense-item { position: relative; }
+.ja-umbrella-children > .sense-item + .sense-item { padding-top: 0; }
+.ja-umbrella-children > .sense-item::before {
+  content: '';
+  position: absolute;
+  left: -34px;
+  top: 0;
+  bottom: -13px;
+  border-left: 1px dashed var(--border-strong);
+}
+.ja-umbrella-children > .sense-item:first-child::before { top: -4px; }
+.ja-umbrella-children > .sense-item:last-child::before {
+  bottom: auto;
+  height: 11px;
+}
+.ja-umbrella-children > .sense-item:first-child:last-child::before {
+  top: -4px;
+  height: 15px;
+}
+.ja-umbrella-children > .sense-item::after {
+  content: '';
+  position: absolute;
+  left: -34px;
+  top: 11px;
+  width: 12px;
+  border-top: 1px dashed var(--border-strong);
 }
 
 /* ════════════════════════════════════════════════════════════════════════════
@@ -3068,17 +3121,45 @@ button.brand:focus-visible {
   color: var(--text-tertiary);
 }
 
-/* ---- 原形区（本页是活用形时，指回它的原形）----
-   子元素复用 `.ja-base`/`.ja-base-label`/`.ja-pointer-title`（已声明），
-   这里只给容器 —— 与 `.ja-bases` 同一份形状。 */
-.ko-bases {
-  margin-top: 6px;
-  display: flex;
-  flex-wrap: wrap;
+/* 2026-12-16（ko 统一美化）：词形区改用共用 `WordFormsSection`，原形列表复用
+   `.ja-bases`/`.ja-base`/`.ja-base-label`（已声明），`.ko-bases` 退役。 */
+
+/* ko 关系行两列 grid（照 ja/de）：标签列 / 目标列，换行后对齐第一个关系词，
+   分隔点跟在词后而不是行首。只作用于 `.ko-rel-row`，共用 `.rel-group` 不动。 */
+.ko-entry-relations .rel-kind { margin-right: 10px; }
+.ko-rel-row {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
   align-items: baseline;
-  gap: 4px 8px;
+  /* 2026-12-16（用户报「为什么行距这么大」）：共用 `.rel-row` 是给
+     en/de 的 16px 1.8 行高 + 每行 margin-top 6px 写的；ko 原来漏了
+     与 ja 一样的 `.rel-group` 字号/行高，又叠在 `.rel-groups` gap 6px 之上
+     ⇒ 行高 28.8px + 行间 12px。对齐 ja：13px / 1.6、行间只留 gap 6px。 */
+  margin-top: 0;
   font-size: 13px;
+  line-height: 1.6;
 }
+.ko-rel-row > .ko-rel-targets { display: block; }
+.ko-rel-targets .rel-item + .rel-item::before { content: none; }
+.ko-rel-targets .rel-item::after {
+  content: '·';
+  margin-left: 4px;
+  color: var(--text-tertiary);
+}
+.ko-rel-targets .rel-item:last-of-type::after { content: none; }
+.ko-senses .sense-list .rel-groups {
+  margin-top: 2px;
+  gap: 2px;
+}
+.ko-senses .sense-list .rel-group {
+  line-height: 1.5;
+}
+.ko-senses .sense-list .rel-row {
+  margin-top: 2px;
+  line-height: 1.5;
+}
+/* 读音区折叠按钮（2026-12-16 ko 统一美化，照 ja）：与读音行左对齐。 */
+.ko-readings .phonetic-more-btn { align-self: flex-start; }
 
 /* ---- 活用表（本仓库唯一用 `<details>` 的一处）----
    🔴 `DISPLAY_EXTREMES` §四.1「折叠可以，死胡同不行」⇒ 用 `<details>` 不用 `slice`。
@@ -3103,9 +3184,12 @@ button.brand:focus-visible {
   cursor: pointer;
 }
 
-.ko-infl-summary h3 {
+.ko-infl-summary .ko-infl-title {
   display: inline;
   margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
 }
 
 /* 条数（`共 102 个形式`）—— 收起时它是读者判断要不要展开的唯一依据
@@ -3327,6 +3411,11 @@ button.brand:focus-visible {
 .vi-group {
   border-top: 1px solid var(--border);
   padding-top: 14px;
+}
+.vi-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
 }
 
 .vi-group:first-of-type {
@@ -3571,6 +3660,7 @@ button.brand:focus-visible {
 /* R31：中文相同而由几版各给一遍、页面并成一行时，标出是哪几版说的 */
 .ru-sense-srcs { margin-left: 8px; }
 .ru-group { border-top: 1px solid var(--border); padding-top: 14px; }
+.ru-groups { display: flex; flex-direction: column; gap: 18px; }
 .ru-group:first-of-type { border-top: 0; padding-top: 0; }
 .ru-group-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .ru-pos {

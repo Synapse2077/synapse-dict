@@ -199,7 +199,7 @@ const CHECKS: Check[] = [
       // 🔴 第一版按「包含 без обиняков」找 ⇒ 先撞上 ru 版整句「Я буду говорить прямо, без обиняков.」（那条本就没标签）。
       //    ⇒ 认**正文就是**这个搭配的那一块（去掉标签芯片与重音后以它开头）
       const plain = (b: string) => b.replace(/<span class="ru-chip">[^<]*<\/span>/g, '').replace(/<[^>]*>/g, '').replace(/\u0301/g, '').trim();
-      const blk = (h.match(/<div class="ru-example">[\s\S]*?<\/div>/g) ?? []).find((b) => plain(b).startsWith('без обиняков'));
+      const blk = (h.match(/<div class="ru-example"[^>]*>[\s\S]*?<\/div>/g) ?? []).find((b) => plain(b).startsWith('без обиняков'));
       if (!blk) return '页面上找不到正文为「без обиняков」的例句';
       return blk.includes('class="ru-chip">搭配<') ? null : '「без обиняков」前面没有印「搭配」';
     } },

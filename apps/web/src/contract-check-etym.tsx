@@ -599,6 +599,9 @@ const CHECKS: Array<{
       //    说「源头未给出」就是把"我们没做"说成"源头没有"。
       //    ⇒ 期望条数 ＝ 词源支里**所属版已抽过**的那些，不是全部标题。
       //    （fr 实测 40 个词里就有 7 个这样的块，判据不区分就会恒红。）
+      // 2026-12-17：无词源占位（`└ 词源 / 该词条暂无词源`）不是词源分支的「正文/说明」，
+      //   单支且库中无正文的新占位在这里放行（它的守门在 contract-check-layout 第五组）。
+      if (/class="etym-text etym-text-none"[^>]*>该词条暂无词源</.test(h)) return null;
       const want = etymBlocksOf(senses, shape, textsOf(e)).filter((k) => ed.includes(editionOf(k))).length;
       const notes = (stripOrphan(h).match(/class="etym-text(?: etym-text-none)?"/g) || []).length;
       return want !== notes ? `该有 ${want} 条正文/说明，页面上 ${notes} 条` : null;
@@ -614,6 +617,8 @@ const CHECKS: Array<{
     hit: (senses, h, e, shape) => {
       const texts = (e as { etymologyTexts?: Record<string, string> }).etymologyTexts;
       if (!texts) return null;
+      // 2026-12-17：无词源占位没有可配对的词源正文（layout 闸守它）
+      if (/class="etym-text etym-text-none"[^>]*>该词条暂无词源</.test(h)) return null;
       const ed = (e as { etymologyEditions?: string[] }).etymologyEditions ?? [];
       const all = etymBlocksOf(senses, shape, textsOf(e));
       // 🔴 ja 单词源的词也印正文 ⇒ **单块也要比**。这正是 ja 上最值钱的一条：
@@ -731,6 +736,13 @@ const CHECKS: Array<{
     },
   },
   {
+    // 2026-12-16（用户报 fr `pond` 没有 └）：任何「暂无对应义项」的孤儿词源块都必须有 └/├ 分支符；
+    //   零义项页 + 只有一支孤儿词源时最容易漏（fr/pt/de 的 connectorStarts 曾只在 >1 支时加）。
+    name: '🔴 J1 有孤儿词源块却没画 └ 分支符',
+    hit: (_senses, h) => (h.includes('etym-orphan-note') && !/etym-group-end/.test(h))
+      ? '页面有「暂无对应义项」孤儿词源块，却没有 └ 分支符（etym-group-end）' : null,
+  },
+  {
     // 单独那一块印的**恰好是**没被分组用掉、且有正文的键，每段是它自己的正文（配对，同 H2 的理由）。
     name: '🔴 I2 单独印的词源块与「分组没用掉的那些」对不上',
     hit: (senses, h, e, shape) => {
@@ -760,7 +772,7 @@ const CHECKS: Array<{
 const MUTS: Array<[string, (h: string) => string]> = [
   ['M-I1 单独印的词源块整块不见（B4 之前的样子）', (h) => h.replace(ORPHAN_RX, '')],
   ['M-I1b ko 的汇总词源块整块不见（I1 认了它的类名，得证明它没了会红）',
-    (h) => h.replace(/<section class="entry-section ko-etym-orphan">[\s\S]*?<\/section>/g, '')],
+    (h) => h.replace(/<section class="ko-etym-orphan">[\s\S]*?<\/section>/g, '')],
   ['M-I2 单独块里的正文换成别的', (h) => h.replace(ORPHAN_RX, (s) => s.replace(
     /(class="etym-text"[^>]*>(?:<span class="sense-src-lang">[^<]*<\/span>)?)([^<]{3})/, '$1ZZZ'))],
   ['M1 抹掉所有词源标题（改前那个样子）',

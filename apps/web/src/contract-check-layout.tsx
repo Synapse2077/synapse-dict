@@ -111,7 +111,7 @@ const CANON: Array<[string, RegExp]> = [
   // ⚠️ ja 的义项内例句用的是共用的 `.example-list`（`<ul>` 容器），
   //    正文那一层是 `.example-text` —— 两个名字都要认，否则日语的例句块
   //    在本闸眼里根本不存在，序列永远"合规"。
-  ['例句', /class="(sense-example|example-item|example-text|vi-example|ru-example)"/],
+  ['例句', /class="(sense-example|example-item|example-text|ex-ko|vi-example|ru-example)"/],
 ];
 const ROLES = CANON.map(([n]) => n);
 /** 一条义项的 `<li>`。vi/ru 是 `vi-sense`／`ru-sense`（义项内没有嵌套 `<li>`，非贪婪匹配不会截断）。 */
@@ -315,7 +315,7 @@ const ENTRY_ORDER = ENTRY_ROLES.map(([n]) => n);
 // 2026-12-10：fr / pt 的板块顺序（词形 → 搭配 → 其他例句 → 词汇关系）已对齐 en/es/it，
 //    纳入入口级断言；de 同日对齐（它没有「搭配」区 —— B41 隐藏了 100% 是豆包的搭配层，
 //    标准允许少一块，只判子序列）。后面每门美化完都往这里加。
-const ENTRY_LIST = ['en', 'es', 'it', 'fr', 'pt', 'de', 'ja'];
+const ENTRY_LIST = ['en', 'es', 'it', 'fr', 'pt', 'de', 'ja', 'ko'];
 const ENTRY_LANGS = new Set(ENTRY_LIST);
 const isSubOf = (seq: string[], order: string[]) => {
   let i = 0;
@@ -352,6 +352,203 @@ console.log(entryBad.length
   ? `\n🔴 ${entryBad.length} 页入口级板块顺序不合规\n`
     + entryBad.slice(0, 6).map((x) => `     ${x}`).join('\n')
   : '\n✅ 入口级顺序：全部门合规范');
+
+
+// ══ 第四组：可见文本的维基标记残渣（2026-12-17，跨语言规则检查）════════
+// 起因：fr `pond` 漏分支符只是症状之一；系统扫了一遍发现——
+//   ① en/es/it/pt 的例句出处 `ref` 没走 cleanRefText，`[[w:…|…]]`/`^([sic])` 原样上页面；
+//   ② 原文定义与例句正文的 `^(…)`/`[[…]]` 只有 fr 走了 FrText。
+// 判据（读者口径）：从每门库里挑**真有标记**的词额外渲染（种子页不够，标记词长尾）；
+//   在出处的可见文本里不许有 `[[` / `^(` / `{{` / `[http`；在原文定义/例句正文的可见文本里
+//   不许有 `[[` / `^(`（`{{…}}` 里混着合法代码片段，暂不纳入）。取样为 0 = 对这门失明。
+const residuePages: Array<[string, string]> = [...fullPages];
+const residueExtraCnt = new Map<string, number>();
+for (const lang of LANGS) {
+  const svc = getService(lang) as unknown as {
+    getEntry(w: string): unknown;
+    db: { prepare(s: string): { all(): Array<Record<string, unknown>> } };
+  };
+  const db = svc.db;
+  const ecols = db.prepare('PRAGMA table_info(example)').all().map((r) => String(r.name));
+  const exHid = ecols.includes('hidden') ? ' AND COALESCE(e.hidden,0)=0' : '';
+  const exWord = ecols.includes('word') ? 'e.word' : 'd.word';
+  const exFrom = ecols.includes('word') ? 'example e' : 'example e JOIN dict d ON d.id=e.word_id';
+  const scols = db.prepare('PRAGMA table_info(sense)').all().map((r) => String(r.name));
+  const sHid = scols.includes('hidden') ? ' AND COALESCE(s.hidden,0)=0' : '';
+  const words = new Set<string>();
+  const q = (sql: string) => {
+    try {
+      for (const r of db.prepare(sql).all()) if (r.word) words.add(String(r.word));
+    } catch { /* 某门表结构不同 ⇒ 该桶跳过，但下面还有别的查询 */ }
+  };
+  q(`SELECT DISTINCT ${exWord} AS word FROM ${exFrom}
+      WHERE (e.ref LIKE '%^(%' OR e.ref LIKE '%[[%' OR e.ref LIKE '%{{%'
+        OR e.text LIKE '%^(%' OR e.text LIKE '%[[%') ${exHid} LIMIT 3`);
+  q(`SELECT DISTINCT d.word AS word FROM dict d JOIN sense_gloss g ON g.sense_id IN
+       (SELECT id FROM sense s WHERE s.word_id=d.id${sHid})
+      WHERE g.text LIKE '%^(%' OR g.text LIKE '%[[%' LIMIT 3`);
+  let n = 0;
+  for (const w of words) {
+    const e = svc.getEntry(w);
+    if (!e) continue;
+    residuePages.push([`${lang} ${w}`, render(lang, e)]);
+    n += 1;
+  }
+  residueExtraCnt.set(lang, n);
+}
+const stripTags = (h: string) => h.replace(/<[^>]*>/g, '')
+  .replace(/&quot;/g, '"').replace(/&#x27;|&#39;/g, "'")
+  .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+const BODY_BLOCKS = [
+  /<div class="sense-src[^"]*"[^>]*>([\s\S]*?)<\/div>/g,
+  /<div class="ex-(?:en|es|it|fr|pt|de|ja|ko)[^"]*"[^>]*>([\s\S]*?)<\/div>/g,
+  /<div class="ex-zh"[^>]*>([\s\S]*?)<\/div>/g,
+  /<span class="(?:vi-vi|vi-en|ru-gloss-ru|ru-gloss-en)">([\s\S]*?)<\/span>/g,
+  /<span class="(?:vi-example-text|ru-example-text)">([\s\S]*?)<\/span>/g,
+  /<span class="(?:vi-example-zh|ru-example-zh)">([\s\S]*?)<\/span>/g,
+];
+const REF_BLOCKS = [
+  /<div class="ex-ref">([\s\S]*?)<\/div>/g,
+  /<span class="(?:vi-example-ref|ru-example-ref)">([\s\S]*?)<\/span>/g,
+];
+const residueBad: string[] = [];
+const blockSeen = new Map<string, number>();
+for (const [label, html] of residuePages) {
+  const lang = label.split(' ')[0];
+  let n = 0;
+  for (const re of BODY_BLOCKS) {
+    for (const m of html.matchAll(re)) {
+      n += 1;
+      const t = stripTags(m[1]);
+      if (/\[\[|\^\(/.test(t)) residueBad.push(`${label}：正文仍有维基标记「${t.slice(0, 60)}」`);
+    }
+  }
+  for (const re of REF_BLOCKS) {
+    for (const m of html.matchAll(re)) {
+      n += 1;
+      const t = stripTags(m[1]);
+      if (/\[\[|\^\(|\{\{|\[https?:\/\//.test(t)) residueBad.push(`${label}：出处仍有维基标记「${t.slice(0, 60)}」`);
+    }
+  }
+  blockSeen.set(lang, (blockSeen.get(lang) ?? 0) + n);
+}
+const residueBlind = LANGS.filter((l) => !residueExtraCnt.get(l) || !blockSeen.get(l));
+console.log(`\n═══ 可见文本维基标记残渣（${residuePages.length} 页；每门额外取样：`
+  + LANGS.map((l) => `${l} ${residueExtraCnt.get(l) ?? 0}`).join(' ') + '）═══');
+if (residueBlind.length) console.log(`\n🔴 以下门没有取样到任何带标记词/文本块：${residueBlind.join('/')}`);
+console.log(residueBad.length
+  ? `\n🔴 ${residueBad.length} 处可见维基标记残渣\n` + residueBad.slice(0, 8).map((x) => `     ${x}`).join('\n')
+  : `\n✅ 正文/例句/译文/出处：${residuePages.length} 页取样，无 ` + '`[[…]]` / `^(…)` / `{{…}}` 残渣');
+
+
+// ══ 第五组：无词源占位（2026-12-17 用户定）════════════════════════════════
+// 目的：有义项的页面即便没有词源，也画 `└ 词源` 分支并写「该词条暂无词源」，
+// 让所有页面的义项都有同一级缩进；空壳页（无义项）不许凭空出现这个占位。
+const NO_ETYM_SAMPLES: Record<string, string> = {
+  en: 'closed', es: 'abactinal', it: 'monticellese', fr: 'Avon', pt: 'cacha',
+  de: 'KV', ja: 'こうしょう', ko: '-ㄹ 텐데', vi: 'chấm', ru: 'ПТ',
+};
+const EMPTY_SAMPLES: Record<string, string> = {
+  en: "'Brog-mi", es: '-achuela', it: "'ndranghete", fr: "'aqiqahs",
+  pt: '"varei"', de: '#de', ja: '%', ko: '-ㄴ가', vi: '-yếc', ru: '-авый',
+};
+const noEtymBad: string[] = [];
+let noEtymOk = 0;
+for (const lang of LANGS) {
+  const svc = getService(lang) as unknown as { getEntry(w: string): unknown };
+  const e = svc.getEntry(NO_ETYM_SAMPLES[lang]);
+  if (!e) {
+    noEtymBad.push(`${lang} 无词源样本「${NO_ETYM_SAMPLES[lang]}」查不到`);
+  } else {
+    const h = render(lang, e);
+    const ok = h.includes('该词条暂无词源')
+      && /class="[^"]*etym-group[^"]*etym-group-labeled[^"]*etym-group-end/.test(h)
+      && /class="etym-title">词源\x3c/.test(h);
+    if (!ok) noEtymBad.push(`${lang}「${NO_ETYM_SAMPLES[lang]}」没有 └ 词源 + 「该词条暂无词源」`);
+    else noEtymOk += 1;
+  }
+  const e0 = svc.getEntry(EMPTY_SAMPLES[lang]);
+  if (e0) {
+    const h0 = render(lang, e0);
+    if (h0.includes('该词条暂无词源')) {
+      noEtymBad.push(`${lang} 空壳页「${EMPTY_SAMPLES[lang]}」不该出现无词源占位`);
+    }
+  }
+}
+console.log(`\n═══ 无词源占位 ═══\n   ${noEtymOk}/${LANGS.length} 门通过；`
+  + (noEtymBad.length ? '' : '空壳页未出现占位'));
+for (const x of noEtymBad) console.log(`     🔴 ${x}`);
+
+// ══ 第六组：例句左竖线 4 档渐进色（2026-12-17 用户定）══════════════════════
+// 目的：例句多了以后清一色 --border 淡竖线分不清边界。用户澄清：**每条竖线自身
+// 从浅到深**（顶部 --ex-line-1 → 底部 --ex-line-4 的纵向渐变），不是逐条换色。
+// 真实例句用 2px x 100% 背景画在透明 border-left 区域上；「再显示/展开其余/收起」
+// 按钮行不传 style、保持原 --border。判据：带例句类名的开标签要么带完整渐变样式，
+// 要么紧跟 rel-more ex-more 按钮行；十门都必须至少看到 1 条渐变例句。
+const EX_TAG = /<(?:li|div)\s+[^>]*class="(?:sense-example|example-item|vi-example|ru-example)"[^>]*>/g;
+const isExGradient = (tag: string) =>
+  tag.includes('border-left-color:transparent')
+  && tag.includes('background-image:linear-gradient(to bottom, var(--ex-line-1), var(--ex-line-2), var(--ex-line-3), var(--ex-line-4))')
+  && tag.includes('background-size:2px 100%');
+const exBad: string[] = [];
+const exSeen = new Map<Lang, number>();
+let exStyled = 0;
+let exButtons = 0;
+for (const [label, html] of fullPages) {
+  const lang = label.split(' ')[0] as Lang;
+  for (const m of html.matchAll(EX_TAG)) {
+    if (isExGradient(m[0])) {
+      exStyled += 1;
+      exSeen.set(lang, (exSeen.get(lang) ?? 0) + 1);
+      continue;
+    }
+    const after = html.slice((m.index ?? 0) + m[0].length, (m.index ?? 0) + m[0].length + 180);
+    if (/rel-more ex-more/.test(after)) exButtons += 1;
+    else exBad.push(`${label}：例句标签缺少纵向渐变（${m[0].slice(0, 80)}）`);
+  }
+}
+const exBlind = LANGS.filter((l) => (exSeen.get(l) ?? 0) < 1);
+const cssSrc = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'styles.css'), 'utf8');
+const exTokenBad = [1, 2, 3, 4].filter((k) =>
+  (cssSrc.match(new RegExp(`--ex-line-${k}:`, 'g')) ?? []).length < 2);
+console.log(`\n═══ 例句左竖线渐进色 ═══\n   真例句 ${exStyled} 条带纵向渐变、按钮行 ${exButtons} 条排除；`
+  + `每门：` + LANGS.map((l) => `${l} ${exSeen.get(l) ?? 0}`).join(' '));
+if (exBlind.length) exBad.push(`以下门没有取样到带渐变的例句：${exBlind.join('/')}`);
+if (exTokenBad.length) exBad.push(`styles.css 缺少浅/深两套 token：--ex-line-${exTokenBad.join('/')}`);
+console.log(exBad.length
+  ? `\n🔴 ${exBad.length} 处例句渐进色不符\n` + exBad.slice(0, 8).map((x) => `     ${x}`).join('\n')
+  : `\n✅ 十门例句渐进色：每条竖线纵向浅→深渐变，按钮行未染色，浅/深 token 齐全`);
+
+// ══ 第七组：义项级关系不画左竖线（2026-12-17 用户定，少数服从多数）═══════════
+// 初始现状：`.sense-rels` 带 `border-left: 2px + padding-left: 8px`，只有
+// it/fr/pt/de/ja/ko 六门包了它；en/es/vi/ru 四门没有竖线。用户起初要求统一，
+// 澄清「是都不需要竖线，少数服从多数」⇒ 删掉 `.sense-rels` 的竖线和缩进，
+// 并撤回给四门补包的改动。判据：`styles.css` 的 `.sense-rels` 规则不许再出现
+// border-left 或非 0 padding-left；十门仍各须取样到至少 1 条带义项级关系的义项。
+const REL_TAG = /class="(?:rel-row|rel-group|vi-rel|ru-rels)[ "]/;
+const relBad: string[] = [];
+const relSeen = new Map<Lang, number>();
+for (const [label, html] of fullPages) {
+  const lang = label.split(' ')[0] as Lang;
+  for (const m of html.matchAll(SENSE_LI)) {
+    if (!REL_TAG.test(m[1])) continue;
+    relSeen.set(lang, (relSeen.get(lang) ?? 0) + 1);
+  }
+}
+const relBlind = LANGS.filter((l) => (relSeen.get(l) ?? 0) < 1);
+const senseRelsCss = cssSrc.match(/\.sense-rels\s*\{([^}]*)\}/)?.[1] ?? '';
+if (!senseRelsCss) relBad.push('styles.css 找不到 `.sense-rels` 规则');
+else {
+  if (/border-left\s*:/.test(senseRelsCss)) relBad.push('`.sense-rels` 又画出了 border-left 竖线');
+  const pad = senseRelsCss.match(/padding-left\s*:\s*([^;]+)/)?.[1]?.trim();
+  if (pad && !/^0(?:px)?$/.test(pad)) relBad.push('`.sense-rels` 又加回左侧缩进');
+}
+console.log(`\n═══ 义项级关系无左竖线 ═══\n   每门带义项级关系的义项数：`
+  + LANGS.map((l) => `${l} ${relSeen.get(l) ?? 0}`).join(' '));
+if (relBlind.length) relBad.push(`以下门取样不到义项级关系：${relBlind.join('/')}`);
+console.log(relBad.length
+  ? `\n🔴 ${relBad.length} 处义项级关系竖线不符\n` + relBad.slice(0, 8).map((x) => `     ${x}`).join('\n')
+  : `\n✅ 十门义项级关系都无左竖线，且十门都有取样`);
 
 if (mutate) {
   // 🔴 变异造在**角色序列**上（把两块对调），不是造在 HTML 上 ——
@@ -428,7 +625,10 @@ if (mutate) {
   const entryMutOk = !isSubOf(['词汇关系', '词形'], ENTRY_ORDER);
   console.log(`   ${entryMutOk ? '✅' : '🔴'} M6 入口级两块对调 → ${entryMutOk ? '判红' : '没逮到'}`);
   process.exit(dead || bad.length || dupBad.length || blind.length || entryBad.length
-    || entryBlind.length || !injOk || !entryMutOk ? 1 : 0);
+    || entryBlind.length || residueBad.length || residueBlind.length || noEtymBad.length
+    || exBad.length || relBad.length || !injOk || !entryMutOk ? 1 : 0);
 }
 process.exit(bad.length || dupBad.length || blind.length
-  || entryBad.length || entryBlind.length ? 1 : 0);
+  || entryBad.length || entryBlind.length
+  || residueBad.length || residueBlind.length || noEtymBad.length
+  || exBad.length || relBad.length ? 1 : 0);

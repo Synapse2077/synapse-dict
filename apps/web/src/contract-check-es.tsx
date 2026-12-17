@@ -34,7 +34,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 (globalThis as { __EXPAND_ALL__?: boolean }).__EXPAND_ALL__ = true;   // 折叠默认展开：闸验证完整内容（见 App.tsx expandAll）
 import { getService } from '@synapse-dict/dict-core';
-import { SpanishEntryView, capAudios, HUMAN_AUDIO_ENABLED } from './App';
+import { SpanishEntryView, capAudios, HUMAN_AUDIO_ENABLED, wikiPlainText, esRefText } from './App';
 import { ES_REGION_LABELS, ES_EXAMPLE_TAG_LABELS, ES_RELATION_LABELS, REL_LABELS, esRelTagLabel,
          EN_GRAMMAR_LABELS } from '@synapse-dict/dict-labels';
 
@@ -81,6 +81,10 @@ function visibleText(html: string): string {
     .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
 }
 
+// 2026-12-17：正文与出处现在可能含 `<sup>`（WikiText 渲染 `^(…)`）—— 比对前去标签并压掉空白，
+//   期望文本走同一个 `wikiPlainText`（同 fr 的 `renderedIn` 口径），否则 116 条假红。
+const compactText = (x: string) => x.replace(/\s+/g, '');
+const renderedIn = (t: string, raw: string) => compactText(t).includes(compactText(wikiPlainText(raw)));
 const EX_CHIP = /<span class="ex-chip">([^<]*)<\/span>/g;
 const CHECKS: Check[] = [
   {
@@ -100,7 +104,7 @@ const CHECKS: Check[] = [
       for (const m of html.matchAll(/<div class="ex-es" lang="es">([\s\S]*?)<\/div>/g)) {
         const chips = [...m[1].matchAll(EX_CHIP)].map((c) => c[1]);
         const body = visibleText(m[1].replace(EX_CHIP, '')).replace(/\s+/g, ' ').trim();
-        const x = exs.find((y) => y.text.replace(/\s+/g, ' ').trim() === body);
+        const x = exs.find((y) => compactText(wikiPlainText(y.text)) === compactText(body));
         const want = (x?.tags ?? '').split('|').filter(Boolean).map((k) => ES_EXAMPLE_TAG_LABELS[k]);
         if (chips.join('|') !== want.join('|')) {
           return `「${body.slice(0, 30)}」印了 [${chips.join('、')}]，应为 [${want.join('、')}]`;
@@ -279,7 +283,7 @@ const CHECKS: Check[] = [
         for (const x of e.examples.filter((y) => y.senseId === s.id && notColloc(y)).slice(0, 3)) want.push(x.text);
       }
       for (const x of e.examples.filter((y) => !y.senseId && notColloc(y)).slice(0, 6)) want.push(x.text);
-      const miss = want.filter((x) => x && !t.includes(x.slice(0, 24)));
+      const miss = want.filter((x) => x && !renderedIn(t, x));
       return miss.length ? `${miss.length} 条组件挑中的例句没渲染` : null;
     },
   },
@@ -295,7 +299,10 @@ const CHECKS: Check[] = [
     name: '🔴 例句有出处就必须渲染出来',
     hit: (e, html) => {
       const t = visibleText(html);
-      const miss = (e.examples ?? []).filter((x) => x.ref && !t.includes(x.ref.slice(0, 24)));
+      const miss = (e.examples ?? []).filter((x) => {
+        const r = esRefText(x.ref ?? null);
+        return r && !renderedIn(t, r);
+      });
       return miss.length ? `${miss.length} 条例句的出处没渲染，如「${miss[0].ref?.slice(0, 30)}」` : null;
     },
   },

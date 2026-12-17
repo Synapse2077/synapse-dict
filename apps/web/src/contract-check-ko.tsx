@@ -79,18 +79,18 @@ const CHECKS: Check[] = [
     hit: (t) => (t.includes('配用量词') ? null : '看不到「配用量词」——counter 没映射') },
   // B31（2026-11-07）：源头例句标签。读者口径 —— 已知搭配那一句前面必须印「搭配」，已知谚语那一句前面印「谚语」
   //    （数据侧：回归闸 R32／R33、外锚闸「键对上而标签不同」只证明「库里有」）。
-  // 🔴 判据按**块**：在 `example-text` 块里找正文恰好等于这一句的那块，再看块里的胶囊 ——
+  // 🔴 判据按**块**：在 `ex-ko` 块里找正文恰好等于这一句的那块，再看块里的胶囊 ——
   //    整页找字会被别的例句的胶囊顶替（ru C28 第一版就这么配错了块）。
   { word: '실', name: '🔴 B31：已知搭配那一句前面印着「搭配」',
     hit: (_t, _e, html) => {
-      const m = [...html.matchAll(/<div class="example-text" lang="ko">([\s\S]*?)<\/div>/g)]
+      const m = [...html.matchAll(/<div class="ex-ko" lang="ko">([\s\S]*?)<\/div>/g)]
         .find((b) => b[1].replace(/<span class="ex-chip">[^<]*<\/span>/g, '') === '실을 감다');
       if (!m) return '页面上找不到例句 실을 감다';
       return /<span class="ex-chip">搭配<\/span>/.test(m[1]) ? null : '那一句前面没有「搭配」胶囊';
     } },
   { word: '개', name: '🔴 B31：已知谚语那一句前面印着「谚语」',
     hit: (_t, _e, html) => {
-      const m = [...html.matchAll(/<div class="example-text" lang="ko">([\s\S]*?)<\/div>/g)]
+      const m = [...html.matchAll(/<div class="ex-ko" lang="ko">([\s\S]*?)<\/div>/g)]
         .find((b) => b[1].includes('서당 개 삼 년이면 풍월을 읊는다.'));
       if (!m) return '页面上找不到那句谚语';
       return /<span class="ex-chip">谚语<\/span>/.test(m[1]) ? null : '那一句前面没有「谚语」胶囊';
@@ -102,7 +102,14 @@ const CHECKS: Check[] = [
   { word: '하다', name: '罗马字不是音频文件名',
     hit: (t) => (/\.(oga|ogg|mp3)/.test(t) ? '罗马字位置印出了音频文件名' : null) },
   { word: '를', name: '读音里没有 X-SAMPA',
-    hit: (t) => (/[0-9`\\]/.test(t.replace(/共 \d+ 个形式/g, '')) ? 'IPA 里出现了 ASCII 数字/反引号/反斜杠' : null) },
+    hit: (_t, _e, html) => {
+      // 只盯音标值本身：页面上的计数（「共 1 条」「更多 (4)」）也含数字，
+      // 盯整页文字会把正常 UI 计数误报成 X-SAMPA 残渣。
+      const vals = [...html.matchAll(/<span class="phonetic-value">([\s\S]*?)<\/span>/g)].map((m) => m[1]);
+      if (vals.length === 0) return '页面上没有 pronunciation 的 phonetic-value ⇒ 这条检查空过了';
+      return vals.some((v) => /[0-9`\\]/.test(v))
+        ? `IPA 里出现了 ASCII 数字/反引号/反斜杠：${vals.filter((v) => /[0-9\`\\]/.test(v)).join('、')}` : null;
+    } },
   { word: '한국', name: '关系目标不带 wiktextract 的 `^` 专名标记',
     hit: (t) => (t.includes('^') ? '页面上出现了 `^`' : null) },
 
@@ -259,6 +266,82 @@ const CHECKS: Check[] = [
       const miss = [...regions].filter((r) => !t.includes(KO_PRON_REGION_LABELS[r as string] ?? (r as string)));
       return miss.length === 0 ? null : `页面上看不到地区 ${miss.join(',')}`;
     } },
+
+  // ══ 2026-12-16 ko 统一美化（照 DISPLAY_STANDARD）══
+  { word: '한국', name: '🔴 释义板块：entry-senses 公共类 + 条数统计 + 仅显示释义开关',
+    hit: (_t, _e, html) => {
+      const ok = /class="entry-section entry-senses ko-senses/.test(html)
+        && /class="section-count"/.test(html)
+        && /仅显示释义/.test(html)
+        && /隐藏例句/.test(html);
+      return ok ? null : '缺 entry-senses / 标题统计 / 仅显示释义或隐藏例句开关';
+    } },
+  { word: '한국', name: '🔴 词头只留 h2；罗马字/汉字表记/活用类在 entry-meta-row entry-badges',
+    hit: (_t, _e, html) => {
+      const h = html.match(/<header class="entry-header">([\s\S]*?)<\/header>/)?.[1] ?? '';
+      if (!h.includes('<h2')) return '找不到词头 header';
+      if (h.includes('badge') || h.includes('ko-roman')) return '词头 header 里还留着徽标/罗马字';
+      const meta = html.match(/<div class="entry-meta-row entry-badges">([\s\S]*?)<\/div>/)?.[1] ?? '';
+      if (!meta.includes('hanja') || !meta.includes('ko-roman')) return 'entry-badges 里缺汉字表记或罗马字';
+      return null;
+    } },
+  { word: '아름답다', name: '🔴 词形：走共用 WordFormsSection（词形 → 变化形式）',
+    hit: (_t, _e, html) => {
+      if (!/class="entry-section entry-forms"/.test(html)) return '没有共用 entry-forms 板块';
+      const i = html.indexOf('class="entry-section entry-forms"');
+      const seg = html.slice(i, i + 400);
+      if (!/变化形式/.test(seg)) return '词形区没有「变化形式」槽名';
+      if (!/共 \d+ 个形式/.test(seg)) return '活用表没有「共 N 个形式」计数';
+      return null;
+    } },
+  { word: '가실', name: '🔴 词形：活用形页的「所属词条」槽列原形',
+    hit: (t, _e, html) => {
+      if (!/所属词条/.test(t)) return '活用形页没有「所属词条」槽名';
+      if (!t.includes('가다')) return '所属词条里看不到原形 가다';
+      return /class="ja-bases"/.test(html) ? null : '原形列表没走共用 .ja-bases 结构';
+    } },
+  { word: '한국', name: '🔴 例句：共用 ex-ko / ex-zh / ex-ref + 出处「——」',
+    hit: (_t, _e, html) => {
+      if (!/class="ex-ko"/.test(html)) return '例句正文没有 .ex-ko';
+      if (!/class="ex-zh"/.test(html)) return '例句译文没有 .ex-zh';
+      if (!/class="ex-ref"><span class="ex-ref-from">——<\/span>/.test(html)) return '出处没有「——」引导或没走 .ex-ref';
+      if (/class="example-text"|class="example-zh"|class="example-ref"/.test(html)) return '还残留旧的 example-* 类名';
+      return null;
+    } },
+  { word: '산', name: '🔴 词汇关系：标题「词汇关系」+ 固定顺序 + 两列 grid',
+    hit: (_t, _e, html) => {
+      if (!/<section class="entry-section ko-entry-relations">\s*<h3>词汇关系<\/h3>/.test(html)) {
+        return '没有「词汇关系」标题的 ko-entry-relations 区';
+      }
+      if (!/class="rel-row ko-rel-row"/.test(html) || !/class="ko-rel-targets"/.test(html)) {
+        return '关系行没走 ko-rel-row / ko-rel-targets 两列 grid';
+      }
+      const sec = html.match(/<section class="entry-section ko-entry-relations">([\s\S]*?)<\/section>/)?.[1] ?? '';
+      const kinds = [...sec.matchAll(/<span class="rel-kind">([^<]*)<\/span>/g)].map((m) => m[1]);
+      const idx = (k: string) => kinds.indexOf(k);
+      if (idx('近义词') < 0 || idx('反义词') < 0) return '样本词 산 缺少近义/反义组 ⇒ 检查空过';
+      if (!(idx('近义词') < idx('反义词') && idx('反义词') < idx('派生词'))) {
+        return `关系组顺序不对：${kinds.join(' / ')}`;
+      }
+      return null;
+    } },
+  { word: '사랑', name: '🔴 其余词源：收进释义板块、用 .etym-title 小字标题（不再是一级 h3）',
+    hit: (_t, _e, html) => {
+      if (!/class="entry-section entry-senses ko-senses/.test(html)) return '没有 entry-senses 板块';
+      if (/<h3>其余词源<\/h3>/.test(html)) return '其余词源还是独立的一级 h3';
+      if (!/class="etym-title">其余词源<\/div>/.test(html)) return '其余词源没有 .etym-title 小字标题';
+      const oe = html.indexOf('class="ko-etym-orphan"');
+      const es = html.indexOf('class="entry-section entry-senses ko-senses');
+      if (oe < 0 || es < 0 || oe < es) return '其余词源不在释义板块内（有义项时）';
+      if (!html.includes('韩文维基词典') || !html.includes('ᄉᆞ라ᇰ')) return '其余词源正文/来源标签丢了';
+      return null;
+    } },
+  { word: '셋', name: '🔴 其余词源长文（>220 字）给「全文」入口，不静默截断',
+    hit: (t, _e, html) => {
+      if (!html.includes('类类似的词彙') && !t.includes('類似的詞彙')) return '样本词 셋 没有超长其余词源 ⇒ 这条检查空过了';
+      return /class="ko-etym-orphan"[\s\S]*?class="etym-more-btn"[^>]*>全文</.test(html)
+        ? null : '其余词源长文没有「全文」按钮（仍被静默截断）';
+    } },
 ];
 
 /** 全量扫描：对每个抽样词渲染一遍，盯**跨词的结构性契约**。 */
@@ -345,6 +428,43 @@ for (const c of CHECKS) {
   const why = c.hit(bodyText(html), e, html);
   if (why) { console.log(`   🔴 ${c.word.padEnd(6)} ${c.name.padEnd(28)} ${why}`); red += 1; }
   else console.log(`   ✅ ${c.word.padEnd(6)} ${c.name}`);
+}
+
+// 2026-12-16（ko 统一美化）：默认（不展开）模式下的折叠/长列表断言。
+// 主循环里 `__EXPAND_ALL__ = true` 会把全部读音/关系一次印出来，`更多`/`全部 N` 会消失。
+{
+  const g = globalThis as { __EXPAND_ALL__?: boolean };
+  const prev = g.__EXPAND_ALL__;
+  g.__EXPAND_ALL__ = false;
+  try {
+    const e = svc.getEntry('대뇌');
+    const h = render(e);
+    const nRows = (h.match(/class="phonetic-row ko-reading"/g) || []).length;
+    if (nRows === 3 && /class="phonetic-more-btn"[^>]*>更多 \(6\)/.test(h)) {
+      console.log('   ✅ 대뇌     🔴 读音默认 3 条 + 「更多 (6)」');
+    } else {
+      red += 1;
+      console.log(`   🔴 대뇌     读音折叠不对（渲染 ${nRows} 行，应为 3 行 + 更多 (6)）`);
+    }
+    const e2 = svc.getEntry('가');
+    const h2 = render(e2);
+    if (/class="rel-more rel-all"[^>]*>全部 \d+/.test(h2)) {
+      console.log('   ✅ 가      🔴 词条级长关系列表有「全部 N」');
+    } else {
+      red += 1;
+      console.log('   🔴 가      词条级长关系列表没有「全部 N」');
+    }
+    const e3 = svc.getEntry('치다');
+    const h3 = render(e3);
+    if (/class="sense-more-num"/.test(h3) && /…展开剩余 \d+ 条义项/.test(h3)) {
+      console.log('   ✅ 치다     🔴 义项折叠：默认 6 条 +「…展开剩余 N 条义项」');
+    } else {
+      red += 1;
+      console.log('   🔴 치다     义项折叠不是标准样式（缺 sense-more-num 或固定文案）');
+    }
+  } finally {
+    g.__EXPAND_ALL__ = prev;
+  }
 }
 
 console.log('\n═══ 结构性契约（扫欢迎页推荐词 ＋ 一批高频词）═══');

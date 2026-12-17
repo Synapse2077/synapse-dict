@@ -211,6 +211,23 @@ export function koRelationLabel(kind: string): string | undefined {
   return KO_RELATION_LABELS[kind];
 }
 
+/** 关系组显示顺序（2026-12-16，ko 统一美化，照 DISPLAY_STANDARD §7.2 / ja）：
+ *  synonym→antonym→hypernym→hyponym→holonym→meronym→coordinate_term 固定在前，
+ *  ko 特有的派生/相关/异形等在後，认不出的排最后。 */
+export const KO_RELATION_ORDER: Record<string, number> = {
+  synonym: 0, antonym: 1,
+  hypernym: 2, hyponym: 3,
+  holonym: 4, meronym: 5, coordinate_term: 6,
+  derived: 7, related: 8,
+  alternative: 9, abbreviation: 10, sound_variant: 11,
+  hanja_form_of: 12, hangeul: 13, alt_of: 14,
+  descendant: 15, dialectal: 16, proverb: 17, counter: 18,
+};
+
+export function koRelationRank(kind: string): number {
+  return KO_RELATION_ORDER[kind] ?? 99;
+}
+
 /**
  * 这一类关系的 target 是**注**还是**词**。🔴 决定展示层印不印成链接。
  * 见 `KO_RELATION_LABELS` 里汉字族那两条的理由。

@@ -35,7 +35,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { getService, probeLanguages, LANGUAGES, type ItalianEntry } from '@synapse-dict/dict-core';
 import { POS_LABELS, REL_LABELS, itAudioRegion, IT_EXAMPLE_TAG_LABELS, IT_NUMBER_NOTE_LABELS } from '@synapse-dict/dict-labels';
 import { ItalianEntryView, groupItSenses, getInitialLang, readingBelongsTo, EXAMPLES,
-         hashFor, HUMAN_AUDIO_ENABLED } from './App';
+         hashFor, HUMAN_AUDIO_ENABLED, wikiPlainText } from './App';
 
 // 🔴 走 `getService('it')` —— 与 API **同一条代码路径、同一个数据目录推算逻辑**。
 //    第一版直接 `new ItalianDictService()` 少传路径，报 ERR_INVALID_ARG_TYPE。
@@ -62,6 +62,9 @@ function visibleText(html: string): string {
     .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
 }
 
+// 2026-12-17：例句正文走 WikiText 后 `^(…)` 变 `<sup>`，比对期望也要过同一个 `wikiPlainText`。
+const compactText = (x: string) => x.replace(/[\s\x01]+/g, '');
+const renderedIn = (t: string, raw: string) => compactText(t).includes(compactText(wikiPlainText(raw)));
 const EX_CHIP = /<span class="ex-chip">([^<]*)<\/span>/g;
 /** 词条上全部例句（义项下的 ＋ 词条级的）。 */
 const allEx = (e: ItalianEntry) => [...e.examples, ...e.senses.flatMap((x) => x.examples)];
@@ -82,7 +85,7 @@ const CHECKS: Check[] = [
       for (const m of html.matchAll(/<div class="ex-it" lang="it">([\s\S]*?)<\/div>/g)) {
         const chips = [...m[1].matchAll(EX_CHIP)].map((c) => c[1]);
         const body = visibleText(m[1].replace(EX_CHIP, '')).replace(/\s+/g, ' ').trim();
-        const x = exs.find((y) => y.text.replace(/\s+/g, ' ').trim() === body);
+        const x = exs.find((y) => compactText(wikiPlainText(y.text)) === compactText(body));
         const want = (x?.tags ?? '').split('|').filter(Boolean).map((k) => IT_EXAMPLE_TAG_LABELS[k]);
         if (chips.join('|') !== want.join('|')) {
           return `「${body.slice(0, 30)}」印了 [${chips.join('、')}]，应为 [${want.join('、')}]`;
@@ -129,7 +132,7 @@ const CHECKS: Check[] = [
     name: '🔴 有意语原文的义项必须把原文渲染出来',
     hit: (e, html) => {
       const t = visibleText(html);
-      const miss = e.senses.filter((s) => s.it && !t.includes(s.it.slice(0, 20)));
+      const miss = e.senses.filter((s) => s.it && !renderedIn(t, s.it));
       return miss.length ? `${miss.length} 条意语原文没渲染，例：${miss[0].it?.slice(0, 30)}` : null;
     },
   },
@@ -154,7 +157,7 @@ const CHECKS: Check[] = [
         ...e.senses.flatMap((s) => s.examples.filter(notColloc).slice(0, 3).map((x) => x.text)),
         ...e.examples.filter(notColloc).map((x) => x.text),
       ];
-      const miss = want.filter((x) => !t.includes(x));
+      const miss = want.filter((x) => !renderedIn(t, x));
       return miss.length ? `${miss.length} 条例句没渲染，例：${miss[0].slice(0, 30)}` : null;
     },
   },

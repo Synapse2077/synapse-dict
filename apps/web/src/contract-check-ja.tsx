@@ -231,8 +231,8 @@ const CHECKS: Check[] = [
       //    把分组函数改成"每条义项各成一组"之后，每条义项各自印一个小标题，
       //    断言照样绿，而页面正是要修掉的那种平铺。变异验证当场逮到它。
       //    ⇒ 判据必须问「**收进同一个组了没有**」，不是「标题在不在」。
-      const groups = html.split('<li class="sense-item ja-umbrella-group">').slice(1)
-        .filter((g) => /<div class="ja-umbrella">[^<]*歌舞伎/.test(g));
+      const groups = html.split(/<li class="sense-item ja-umbrella-group"[^>]*>/).slice(1)
+        .filter((g) => /<div class="ja-umbrella">[\s\S]*?<span class="ja-umbrella-text">[^<]*歌舞伎/.test(g));
       if (groups.length !== 1) return `歌舞伎那个伞形组有 ${groups.length} 个（该是 1 个）`;
       const kids = (groups[0].split('</ol>')[0].match(/<li class="sense-item"[^>]*>/g) || []).length;
       return kids >= 2 ? null : `组里只有 ${kids} 条义项 —— 兄弟没被收进来`;
@@ -248,7 +248,7 @@ const CHECKS: Check[] = [
       //    属于另一条线（JA_PLAN 欠账 14 ②「中文压平」，有意不碰）。
       //    本条闸守的是**本轮改动的交付物**：伞形组里的兄弟不许是同一句话。
       //    拿一个数量阈值当判据，等于让它替另一个缺陷背锅。
-      for (const grp of html.split('<li class="sense-item ja-umbrella-group">').slice(1)) {
+      for (const grp of html.split(/<li class="sense-item ja-umbrella-group"[^>]*>/).slice(1)) {
         const body = grp.split('</ol>')[0];
         const zh = (body.match(/<div class="sense-zh">([^<]*)<\/div>/g) || [])
           .map((x) => x.replace(/<[^>]*>/g, ''));
@@ -272,12 +272,45 @@ const CHECKS: Check[] = [
     word: '西',
     name: '🔴 伞形不许同时当成义项释义印一遍（当前无可触发对象，守将来）',
     hit: (_t, _e, html) => {
-      for (const grp of html.split('<li class="sense-item ja-umbrella-group">').slice(1)) {
-        const u = (grp.match(/<div class="ja-umbrella">([^<]*)<\/div>/) || [])[1];
+      for (const grp of html.split(/<li class="sense-item ja-umbrella-group"[^>]*>/).slice(1)) {
+        const u = (grp.match(/<span class="ja-umbrella-text">([^<]*)<\/span>/) || [])[1];
         const body = grp.split('</ol>')[0];
         if (u && body.includes(`<div class="sense-zh">${u}</div>`)) {
           return `伞形「${u}」同时被当成子义项的释义印了出来`;
         }
+      }
+      return null;
+    },
+  },
+
+  {
+    // 2026-12-17（用户报 `上下` 序号错乱）：伞形标题不是义项、不占序号；伞形子项
+    // 与外层普通义项共用一套连续编号。判据看的是渲染出来的 `start` / `value` ——
+    // 原生 `<ol>` 会被伞形 `<li>`（list-style:none 但不显示 marker）多占一位。
+    word: '上下',
+    name: '🔴 伞形标题不占序号：子义项从 1 连续编号，组外义项接 8/9/10',
+    hit: (_t, _e, html) => {
+      if (!/<ol class="sense-list ja-umbrella-children" start="1">/.test(html)) {
+        return 'かみしも 的伞形子义项没有从 1 开始编号';
+      }
+      if (!/class="ja-umbrella-tag">【概括义】</.test(html)) {
+        return '伞形标题缺少【概括义】标识';
+      }
+      if (/ja-umbrella-sym|ja-umbrella-count/.test(html)) {
+        return '伞形标题还留着已删除的 ◆ 符号 / 条数';
+      }
+      const tagOf = (zh: string) => {
+        const i = html.indexOf(`<div class="sense-zh">${zh}`);
+        if (i < 0) return '';
+        const a = html.lastIndexOf('<li', i);
+        const b = html.indexOf('>', a);
+        return a >= 0 && b > a ? html.slice(a, b + 1) : '';
+      };
+      const want: Array<[string, number]> = [['种种事物', 8], ['和服上下套装', 9], ['极其正式', 10]];
+      for (const [zh, n] of want) {
+        const tag = tagOf(zh);
+        if (!tag) return `找不到义项「${zh}」`;
+        if (!new RegExp(`\\bvalue="${n}"`).test(tag)) return `「${zh}」的编号应为 ${n}，实际：${tag}`;
       }
       return null;
     },
@@ -336,7 +369,7 @@ const CHECKS: Check[] = [
     word: '勉強',
     name: '🔴 例句正文/罗马字/译文在同一个 .example-item 里，释义不在',
     hit: (_t, _e, html) => {
-      const item = html.split('<li class="example-item">')[1]?.split('</li>')[0] ?? '';
+      const item = html.split(/<li class="example-item"[^>]*>/)[1]?.split('</li>')[0] ?? '';
       const has = (c: string) => new RegExp(`class="${c}(?:\\s|")`).test(item);
       if (!has('ex-ja') || !has('example-roman') || !has('ex-zh')) {
         return '例句三行没在同一个块里';

@@ -733,7 +733,7 @@ const MUTS: Mut[] = [
   ['E1 例句没渲染', (h) => h.replace(/class="ex-en"/g, 'class="x"')],
   ['E2 例句中文没渲染', (h) => h.replace(/<div class="ex-zh">[^<]*<\/div>/g, '')],
   ['E3 出处排到引文前面（旧顺序）',
-    (h) => h.replace(/(<li class="sense-example">)((?:(?!<\/li>)[\s\S])*?)(<div class="ex-ref">(?:(?!<\/div>)[\s\S])*?<\/div>)/g,
+    (h) => h.replace(/(<li class="sense-example"[^>]*>)((?:(?!<\/li>)[\s\S])*?)(<div class="ex-ref">(?:(?!<\/div>)[\s\S])*?<\/div>)/g,
                      '$1$3$2')],
   ['E5 例句标签胶囊没渲染（组件漏写那一行）',
     (h) => h.replace(/<span class="ex-chip">[^<]*<\/span>/g, '')],

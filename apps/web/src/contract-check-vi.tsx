@@ -391,14 +391,14 @@ const CHECKS: Check[] = [
   //    整页找「搭配」二字会被别的例句的胶囊顶替（ru C28 第一版就这么配错了块）。
   { word: 'nhà', name: '🔴 B31：已知搭配那一句前面印着「搭配」',
     hit: (_t, _e, html) => {
-      const m = [...html.matchAll(/<div class="vi-example">([\s\S]*?)<\/div>/g)]
+      const m = [...html.matchAll(/<div class="vi-example"[^>]*>([\s\S]*?)<\/div>/g)]
         .find((b) => /<span class="vi-example-text">nhà khoa học<\/span>/.test(b[1]));
       if (!m) return '页面上找不到例句 nhà khoa học';
       return /<span class="ex-chip">搭配<\/span>/.test(m[1]) ? null : '那一句前面没有「搭配」胶囊';
     } },
   { word: 'cây', name: '🔴 B31：已知谚语那一句前面印着「谚语」',
     hit: (_t, _e, html) => {
-      const m = [...html.matchAll(/<div class="vi-example">([\s\S]*?)<\/div>/g)]
+      const m = [...html.matchAll(/<div class="vi-example"[^>]*>([\s\S]*?)<\/div>/g)]
         .find((b) => b[1].includes('Ăn quả nhớ kẻ trồng cây.'));
       if (!m) return '页面上找不到那句谚语';
       return /<span class="ex-chip">谚语<\/span>/.test(m[1]) ? null : '那一句前面没有「谚语」胶囊';
