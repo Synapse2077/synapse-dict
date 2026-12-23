@@ -5,6 +5,8 @@ import './flicker-probe.ts'; // 闪动探针：模块内部自带 import.meta.en
 import './styles.css';
 // B29：罕用汉字（扩展 B 及以后）兜底字体，按需切片；由 scripts/rare_han_font.py --build 生成
 import './rare-han.css';
+// 2026-12-23：古谚文（옛한글）兜底字体，按需切片；由 scripts/old_hangul_font.py --build 生成
+import './old-hangul.css';
 
 // 标签页切回时，浏览器会把处于 :focus/:hover 的过渡**整组重播**。
 // 探针（`flicker-probe.ts`）记录的 8 次切回，8 次都是同一形状：

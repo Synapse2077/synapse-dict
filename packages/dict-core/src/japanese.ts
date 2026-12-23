@@ -183,6 +183,32 @@ export type JapaneseEntry = {
                  clickable: boolean }>;
 };
 
+// 人工按音核对过的「无假名 entry IPA → 该词的假名读音」（2026-12-21）。
+// 这些词在全库成对证据里缺样本，不能靠 kana→IPA 表自动判定；以下逐条看过 IPA 与假名：
+// 凪 なぎ [na̠ɡʲi]、嘸 さぞ [sa̠zo̞]、届 とどけ [to̞do̞ke̞]、板 いた [ita̠]、
+// 楔 くさび [kɯ̟̊sa̠bʲi]、矛 ほこ [ho̞ko̞]、脾 よこし [jo̞ko̞ɕi]、苾 びち [bʲit͡ɕi]、
+// 蘖 ひこばえ [çiko̞ba̠e̞]、襪 しとうず [ɕito̞ːzɨ]、邪 よこしま [jo̞ko̞ɕima̠]、
+// 隹 ふるとり [ɸɯ̟ɾɯ̟to̞ɾʲi]、頂 いただき [ita̠da̠kʲi]、鮃 ひらめ [çiɾa̠me̞]、
+// 鼬 いたち [ita̠t͡ɕi]。
+// ⚠️ `役` 的 [e̞da̠t͡ɕi]（えだち）和 `惇`/`仁` 等的额外 IPA 是别的字读，不并。
+const JA_VERIFIED_KANA_IPA: Record<string, Record<string, string>> = {
+  '凪': { 'na̠ɡʲi': 'なぎ' },
+  '嘸': { 'sa̠zo̞': 'さぞ' },
+  '届': { 'to̞do̞ke̞': 'とどけ' },
+  '板': { 'ita̠': 'いた' },
+  '楔': { 'kɯ̟̊sa̠bʲi': 'くさび' },
+  '矛': { 'ho̞ko̞': 'ほこ' },
+  '脾': { 'jo̞ko̞ɕi': 'よこし' },
+  '苾': { 'bʲit͡ɕi': 'びち' },
+  '蘖': { 'çiko̞ba̠e̞': 'ひこばえ' },
+  '襪': { 'ɕito̞ːzɨ': 'しとうず' },
+  '邪': { 'jo̞ko̞ɕima̠': 'よこしま' },
+  '隹': { 'ɸɯ̟ɾɯ̟to̞ɾʲi': 'ふるとり' },
+  '頂': { 'ita̠da̠kʲi': 'いただき' },
+  '鮃': { 'çiɾa̠me̞': 'ひらめ' },
+  '鼬': { 'ita̠t͡ɕi': 'いたち' },
+};
+
 // 关系分组顺序。**词条级与义项级共用这一份** —— 两处各写一版迟早排序对不上。
 const JA_REL_ORDER = ['synonym', 'antonym', 'hypernym', 'hyponym', 'coordinate',
                       'holonym', 'meronym', 'derived', 'related', 'proverb',
@@ -290,6 +316,14 @@ export class JapaneseDictService {
   private readonly hasCache: boolean;
 
   private readonly cacheTopN: number;
+
+  /** `kana → (IPA → 证据次数)`，用于把无假名 entry 上的 IPA 精确归并到同一词的
+   *  假名读音行（2026-12-21）。只从**同时有 kana 和 IPA 的非 kanji entry** 建立，
+   *  惰性建一次；另带 `ipaBestCount` 做证据多数守卫（防 name 条目的错配污染）。 */
+  private kanaIpaCache: {
+    fwd: Map<string, Map<string, number>>;
+    ipaBest: Map<string, number>;
+  } | null = null;
 
   constructor(databasePath: string) {
     this.databasePath = databasePath;
@@ -579,6 +613,32 @@ export class JapaneseDictService {
     return items;
   }
 
+  /** 精确成对证据：假名 → (IPA → 次数)。没有证据的绝不猜（见 getEntry 的归并）。 */
+  private kanaIpaIndex(): {
+    fwd: Map<string, Map<string, number>>;
+    ipaBest: Map<string, number>;
+  } {
+    if (this.kanaIpaCache) return this.kanaIpaCache;
+    const fwd = new Map<string, Map<string, number>>();
+    const ipaBest = new Map<string, number>();
+    const rows = this.db.prepare(`
+      SELECT e.kana AS kana, p.ipa AS ipa, COUNT(*) AS n
+      FROM entry e JOIN pronunciation p ON p.entry_id = e.id
+      WHERE e.kana IS NOT NULL AND e.kana <> ''
+        AND p.ipa IS NOT NULL AND p.ipa <> '' AND e.pos <> 'kanji'
+      GROUP BY e.kana, p.ipa
+    `).all() as Array<{ kana: string; ipa: string; n: number }>;
+    for (const r of rows) {
+      let m = fwd.get(r.kana);
+      if (!m) { m = new Map(); fwd.set(r.kana, m); }
+      m.set(r.ipa, r.n);
+      const best = ipaBest.get(r.ipa) ?? 0;
+      if (r.n > best) ipaBest.set(r.ipa, r.n);
+    }
+    this.kanaIpaCache = { fwd, ipaBest };
+    return this.kanaIpaCache;
+  }
+
   getEntry(word: string): JapaneseEntry | null {
     const n = normJa(word);
     const head = this.q.exact.get(word, n, word) as Record<string, unknown> | undefined;
@@ -674,6 +734,54 @@ export class JapaneseDictService {
         mora: moraCount(onlyKana), pos: (r.pos as string) ?? null,
         src: (r.src as string) ?? null,
       });
+    }
+
+    // ── 无假名 entry 上的 IPA：只按精确成对证据并进假名行 ──
+    // 2026-12-21 用户：`残` 的 `[d͡zã̠ɴ]` 挂在 `pos='kanji'` 的无假名 entry 上，
+    // 词条假名 `ざん/zan` 在另一条 entry 上 ⇒ 页面出现一行孤立 IPA。
+    // 规则：用全库「同一假名 + 同一 IPA」的成对证据，只有**唯一假名**匹配时才并；
+    // 匹配不上的保持原样（如 `仁` 的 じん/まさし 是别的字读，不能硬塞给 ひとし）。
+    {
+      const paired = this.kanaIpaIndex();
+      const kanaList = [...new Set(readings.filter((r) => r.kana).map((r) => r.kana!))];
+      const forced = JA_VERIFIED_KANA_IPA[head.word as string] ?? {};
+      const drop = new Set<JapaneseReading>();
+      for (const r of readings) {
+        if (r.kana || !r.ipa) continue;
+        // 同一 IPA 已经在某个假名行上（如 `係` 的词条重复了 kanji 条目的 IPA）：
+        // 去掉孤立的重复行，不再重复印。
+        if (readings.some((x) => x.kana && x.ipa === r.ipa)) {
+          drop.add(r); continue;
+        }
+        let hitKana: string | null = null;
+        if (forced[r.ipa] && kanaList.includes(forced[r.ipa])) {
+          hitKana = forced[r.ipa];
+        } else {
+          const hits = kanaList.filter((k) => paired.fwd.get(k)?.has(r.ipa!));
+          if (hits.length !== 1) continue;
+          const k = hits[0];
+          // 证据多数守卫：匹配假名的证据次数不能低于该 IPA 在其他假名上的最高次数。
+          // 例：`惇` 的 [t͡sɨto̞mɯ̟] 在 `あつし` 上只有 name 条目的 1 次错误证据，
+          // 而 `つとむ` 上有 4 次 ⇒ 不许并进 `あつし`。
+          if ((paired.fwd.get(k)?.get(r.ipa!) ?? 0) < (paired.ipaBest.get(r.ipa!) ?? 0)) continue;
+          hitKana = k;
+        }
+        if (!hitKana) continue;
+        const host = readings.find((x) => x.kana === hitKana && !x.ipa);
+        if (!host) continue;
+        host.ipa = r.ipa;
+        host.notation = r.notation;
+        if (!host.pitchMark && r.pitchMark) {
+          host.pitchMark = r.pitchMark;
+          host.pitchPos = r.pitchPos;
+        }
+        drop.add(r);
+      }
+      if (drop.size > 0) {
+        for (let i = readings.length - 1; i >= 0; i -= 1) {
+          if (drop.has(readings[i])) readings.splice(i, 1);
+        }
+      }
     }
 
     // 多词表达先取出来：关系区与它同一页，同一条短语不再在「词汇关系」区重复印一遍

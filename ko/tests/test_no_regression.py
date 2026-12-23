@@ -209,7 +209,10 @@ CHECKS = [
     #    （`[[judge-output-must-be-adjudicable]]`：判官产出要可裁决，不是硬读）。
     #    2026-09-26 这张名册里原有 28 行，读出 3 行真错的（现振健小说朗读挂在 `웃다`、
     #    粤语录音挂在 `祖國`、占位文件 `Example.wav` 挂在 `창포`），删掉后剩 25。
-    ("R18", "「文件名与词无关」的名册仍是逐条读过的那 25 行", "@audio_unrelated", 25,
+    #    🔴 2026-12-23 回填英文版未打 tag 的发音形谚文后 → **24**：`街`（`Ko-가.ogg.mp3`）
+    #    拿到英文版的发音形 `가` ⇒ 文件名与发音形对上了，按判据不再算「无关」。
+    #    余下 24 行是原 25 行里去掉 `街` 的同批（逐条读过，没有新增）。
+    ("R18", "「文件名与词无关」的名册仍是逐条读过的那 24 行", "@audio_unrelated", 24,
      "数字变了就去读新增的那几行 —— 它是名册不是判据，多出来的可能对也可能错"),
 
     # 🔴 R19：关系目标不许是「逗号切分切断括号」造出来的碎片。2026-09-26（K19）。
@@ -342,6 +345,23 @@ CHECKS = [
     ("R36", "关系边词条锚的已知答案（K20）", "@k20_known", 0,
      "四条规则各有正例（戰車／朝廷／不明→불명／詐欺→사기／歐→歐美）与反例（单字 `單`、"
      "`애호(愛護)` 不许被单字派生错锚成 愛好、`부인(婦人)`），见 `K20_KNOWN`"),
+
+    # 🔴 R37／R38（2026-12-23）：英文版 `sounds` 的 `hangeul` 条目**不带 `phonetic` tag**，
+    #    `build_pronunciation` 第一版只认 tag ⇒ 英文版的发音形谚文整批没进库（23,827 行，
+    #    `읽다` 第二行 `[iɭt͈a̠]`→`일따` 等）。生成侧改为 `hangeul_entries()` 按字段认；
+    #    存量由 `ko/fixes/fill_hangeul_from_en.py` 回填（与已有发音形 18,204 对逐字一致、0 冲突）。
+    #    R37 是「还空着的缺口」= 0（判据 import 修复脚本的 `gap()`，不重写）；
+    #    R38 是一条独立声明的已知答案（读过源头写的是 일따），防判据与脚本一起瞎。
+    ("R37", "英文版未打 tag 的发音形谚文缺口＝0（R37 判据 import fix 脚本）",
+     "@en_hangeul_gap", 0,
+     "非 0 ⇒ 有人重跑了旧的 build_pronunciation（只认 phonetic tag）把英文版发音形又丢了，"
+     "或回填脚本被回滚；跑 `ko/fixes/fill_hangeul_from_en.py --apply` 补齐"),
+    ("R38", "英文版第二条读音 일따 已回填（읽다 / iɭt͈a̠）",
+     "SELECT CASE WHEN COALESCE((SELECT p.hangeul_phonetic FROM pronunciation p"
+     " JOIN dict d ON d.id=p.word_id WHERE d.word='읽다' AND p.ipa='iɭt͈a̠'), '')='일따'"
+     " THEN 0 ELSE 1 END", 0,
+     "独立声明的已知答案：源头英文版 `sounds` 写 `{\"hangeul\": \"일따\"}` 配对 `[iɭt͈a̠]`"),
+
     ("R8", "`entry.hanja` 没有被搬到 `dict` 上",
      "SELECT COUNT(*) FROM pragma_table_info('dict') WHERE name='hanja'", 0,
      "1,944 个词形对应 ≥2 个不同汉字（`양` → 壤/兩/良/陽/孃/洋/量/羊），"
@@ -350,7 +370,7 @@ CHECKS = [
 
 
 # 🔴 回归闸应该有多少条。**这个数是声明，不是数出来的** —— 见 `_audit_checks`。
-R_ROSTER = 36
+R_ROSTER = 38
 
 
 def _audit_checks():
@@ -737,7 +757,18 @@ def _k35_blank(con):
     return len(blank ^ set(ADJUDICATED_REJECT))     # 对称差：多一条、少一条都红
 
 
+def _en_hangeul_gap(con):
+    """英文版未打 tag 的发音形谚文还缺多少行（判据 import 修复脚本的 `gap()`，不重写）。"""
+    import importlib.util
+    fp = _p2.Path(__file__).resolve().parents[1] / "fixes" / "fill_hangeul_from_en.py"
+    spec = importlib.util.spec_from_file_location("_fhfe", fp)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m.gap(con)
+
+
 _FUNCS = {"@schema_drift": _schema_drift,
+          "@en_hangeul_gap": _en_hangeul_gap,
           "@k20_fixpoint": _k20_fixpoint,
           "@k20_known": _k20_known,
           "@k35_blank": _k35_blank,

@@ -59,6 +59,11 @@ from build_kanji_reading import KIND as KR_KIND, split_okuri   # noqa: E402
 # 阶段 2 活用表结构（2026-09-19）—— 判据 import 生成侧那一份
 from infl_table import SPLIT as IT_SPLIT, column_tags as it_column_tags  # noqa: E402
 from infl_table import mark_ranuki as it_mark_ranuki  # noqa: E402
+# 词头残片（G175）—— 判据 import 生成侧那一份
+from build_inflection_layer import (  # noqa: E402
+    normalize_form as _form_clean,
+    is_broken_romaji_form as _broken_form,
+)
 sys.path.insert(0, str(HERE.parent / "fixes"))
 from fix_gloss_residue import ONLY_BRACKET            # noqa: E402
 # 专名分类（2026-09-18）—— 判据 import 生成侧那一份
@@ -87,20 +92,16 @@ ACCEPT = {
         "2026-10-29 B25 从原文改回 128 条之后剩的 14 条，**都找不到原文、证明不了是转换造成的**："
         "中文版 8（`𬬭`/`𫟼` 元素名、`二𫫇英`）＋ 模型 6。多了 ⇒ 有人又整段 t2s 了，逐条看"),
     "A1 义项没有中文": (
-        3_139,   # 2026-09-18 从 3,202 收紧：3b 那批多层 gloss 的中文回填
-                 # （`translate_hier_gloss` → `fix_hierarchical_gloss --load`）
-                 # 又补上 63 条。**闸报「⬇ 该收紧」报了两轮我才来改** ——
-                 # 不收紧的代价是这 63 条哪天掉回去它一声不响。
-                 # 2026-09-16 从 3,213 → 3,202：`fix_gloss_residue` 删掉 31 条
-                 # 「整条只是【异写列表】」的义项，其中 11 条本来就没中文。
-        "3,139 / 296,549 ＝ 1.06%。两批付费翻译（1.5b 英译中、3b 日译中）跑完之后的残余，"
-        "其中绝大多数是控制组 E0「模型判定给不出」那一类 —— **是缺不是错**，"
-        "读者看到的是没有中文，不是看到错的中文（`docs/FRAMEWORK.md`：错比缺更伤权威）。"),
+        0,       # 2026-12-21：`fill_kana_gloss_zh.py` 454 条 + DeepSeek 补完剩余
+                 # 2,685 条（1,376 英译中 + 1,309 日译中），义项中文覆盖 100%。
+                 # 原来 3,139 → 2,685 的收紧历史保留在 G163/G164 与旧账里。
+        "0 / 296,549。2026-12-21 全部义项已有中文（假名字符条目 + 元描述/专名说明"
+        "也按用户决定翻译）。"),
     "B4 词元没有假名读音（读者口径）": (
-        41_964,  # 🔴 41,996 是我**估的**（140,105 - 98,224 那一减），41,964 是**量的**。
-                 # 差 32 是因为收词补的那批里有些词形本来就有别的 entry 带读音。
-                 # 写估算值当基线＝给自己留 32 条的静默余量。
-        "按 `entry` 的 word_id 去重算，覆盖 81.5%。缺口三块，逐块对得上账："
+        41_900,  # 🔴 41,996 是我**估的**（140,105 - 98,224 那一减），41,964 是**量的**。
+                 # 12-22 G176 读音修复补回 63 个词元（64 个 entry 里 1 个非词元）→ 41,901；
+                 # G176 删除坏词头 `足 1`（词元、无读音）后 41,900。
+        "按 `entry` 的 word_id 去重算，缺口三块，逐块对得上账（G176 补回 63 个词元读音；删 `足 1` −1）："
         "①`pos=kanji` 单字 12,833 —— **汉字作为「字」本来就没有单一读音**，不是缺陷；"
         "②`unknown` 13,321 —— `あか抜ける` 这类假名汉字混排，三版都没给读音；"
         "③425 条**盲文**（⠁⠷⠵），正确地没有假名读音。"
@@ -153,8 +154,9 @@ ACCEPT = {
         "🔴 **推翻它需要**：出现 `kana_src='identity'` 的行落进这一桶 —— "
         "那批是阶段 4b 按同义反复写的，字面必须相等，一条都不许有。"),
     "G3 词元没有频次": (
-        181_102,
-        "181,102 / 248,983 ＝ 72.7% 没有频次，**有意的**。"
+        181_099,
+        "181,099 / 248,980 ＝ 72.7% 没有频次，**有意的**。"
+        "（2026-12-22 G175 删 `総)`、G176 删 `足 1` 与合并 `いちじ きゅうぎょう` 各 −1。）"
         "wordfreq 的日语通路对多 token 词形返回的是**由部件组合估算**的值，方向固定偏高："
         "`分親` 4.90、`情報管理システム` 4.81，而 `愛する` 才 4.26 ⇒ "
         "**生僻复合词会被系统性顶到常用词上面**。频次的下游用途正是排序和挑核心词，"
@@ -282,12 +284,28 @@ def build(con):
         "SELECT romaji, kana FROM entry WHERE romaji IS NOT NULL")
         if GRADE_LABEL.match(r) and not k)
     a(("B", "B1 罗马字其实是汉字等级标签", bad_romaji))
-    a(("B", "B2 kana 里混进汉字或拉丁字母", q(
-        "SELECT COUNT(*) FROM entry WHERE kana GLOB '*[一-鿿]*'"
-        " OR kana GLOB '*[A-Za-z]*'")))
+    # 2026-12-22（G176）：词头本身含拉丁字母的（`くぁw背drftgy富士子lp` 键盘乱打词）
+    # 读音里保留同样的拉丁字符是对的；只挡「词头里没有的拉丁/任何汉字混进读音」。
+    a(("B", "B2 kana 里混进汉字或拉丁字母", sum(
+        1 for w, k in con.execute(
+            "SELECT d.word, e.kana FROM entry e JOIN dict d ON d.id=e.word_id"
+            " WHERE e.kana IS NOT NULL")
+        if re.search(r"[一-鿿]", k)
+        or any(c.isascii() and c.isalpha() and c not in w for c in k))))
     a(("B", "B3 kana 非空却没有 kana_src", q(
         "SELECT COUNT(*) FROM entry WHERE kana IS NOT NULL"
         " AND (kana_src IS NULL OR kana_src='')")))
+    # 2026-12-22（G176）：英文版读音别又退化成「只拼汉字 ruby」或取了第二读音。
+    _kana_want = {
+        "気にする": "きにする", "愛してる": "あいしてる", "頭に来る": "あたまにくる",
+        "体育": "たいいく", "C++": "シープラスプラス", "賢者の石": "けんじゃのいし",
+        "WA": "ウイニングアンサー", "くぁw背drftgy富士子lp": "くぁwせdrftgyふじこlp",
+    }
+    a(("B", "B6 英文版读音又退化成截短 ruby 兜底/第二读音", sum(
+        1 for w, want in _kana_want.items()
+        if any(k != want for (k,) in con.execute(
+            "SELECT e.kana FROM entry e JOIN dict d ON d.id=e.word_id"
+            " WHERE d.word=? AND e.src='en-edition'", (w,))))))
     a(("B", "B4 词元没有假名读音（读者口径）", q(
         "SELECT COUNT(DISTINCT word_id) FROM entry WHERE word_id NOT IN"
         " (SELECT word_id FROM entry WHERE kana IS NOT NULL)")))
@@ -656,6 +674,20 @@ def build(con):
         if _form_shape.match(w))))
     a(("F", "F9 拆出来的转写整列没了（只问在不在，不问几条）",
        0 if q("SELECT COUNT(*) FROM inflection WHERE romaji IS NOT NULL") else 1))
+    # 2026-12-22（G175，词头残片）：源头活用表带进 `dict.word` 的批注/占位符。
+    #   判据 import 生成侧 `build_inflection_layer.normalize_form` 同一份。
+    a(("F", "F10 词头又长出活用表批注/占位符残片（なら（ば）、%、(古）", sum(
+        1 for (w,) in con.execute(
+            "SELECT word FROM dict WHERE instr(word,'%')>0"
+            " OR word LIKE '%なら（ば）' OR word LIKE '%(古'")
+        if _form_clean(w) != w)))
+    a(("F", "F11 非词元又长出汉字+罗马字坏活用形（冷kkoi 那类）", sum(
+        1 for (w,) in con.execute(
+            "SELECT word FROM dict WHERE is_lemma=0 AND word GLOB '*[a-z]*'")
+        if _broken_form(w))))
+    a(("F", "F12 词头又出现落单右括号的重复条目（総) 那类）", q(
+        "SELECT COUNT(*) FROM dict d WHERE d.is_lemma=1 AND d.word LIKE '%)'"
+        " AND EXISTS (SELECT 1 FROM dict x WHERE x.word=substr(d.word,1,length(d.word)-1))")))
 
     # ── G 频次 ──
     from wordfreq import tokenize
@@ -841,11 +873,24 @@ MUT = [
     ("M18", "🔴 F9 把转写整列丢掉（只看 F8 会显示成「洗干净了」）",
      ["UPDATE inflection SET romaji=NULL"],
      "F9 拆出来的转写整列没了（只问在不在，不问几条）"),
+    ("M-F10", "F10 词头又长出 % 占位符（純情 假名活用形）",
+     ["UPDATE dict SET word='じゅん%じょうだ' WHERE word='じゅんじょうだ'"],
+     "F10 词头又长出活用表批注/占位符残片（なら（ば）、%、(古）"),
+    ("M-F11", "F11 非词元又长出汉字+罗马字坏活用形",
+     ["UPDATE dict SET word='冷kkoi desu' WHERE word='冷っこいです'"],
+     "F11 非词元又长出汉字+罗马字坏活用形（冷kkoi 那类）"),
+    ("M-F12", "F12 孤右括号的重复词头回潮",
+     ["INSERT INTO dict (word,word_norm,is_lemma) VALUES ('総)','総)',1)"],
+     "F12 词头又出现落单右括号的重复条目（総) 那类）"),
     ("M1", "F3 同音索引页混进异表记",
      ["INSERT INTO sense_relation(word_id,sense_id,kind,target,hidden,src,src_ref)"
       " SELECT word_id,NULL,'alt_of',target||'㋿',0,'mut','mut:'||id"
       " FROM sense_relation WHERE kind='alt_of' LIMIT 5"],
      "F3 同音索引页混进了异表记"),
+    ("M-B6", "B6 读音退回截短的 ruby 兜底（気にする → き）",
+     ["UPDATE entry SET kana='き' WHERE id=(SELECT e.id FROM entry e JOIN dict d"
+      " ON d.id=e.word_id WHERE d.word='気にする' AND e.src='en-edition' LIMIT 1)"],
+     "B6 英文版读音又退化成截短 ruby 兜底/第二读音"),
     ("M2", "B1 罗马字被写成汉字等级标签",
      ["UPDATE entry SET romaji='jōyō kanji', kana=NULL WHERE id IN"
       " (SELECT id FROM entry WHERE romaji IS NOT NULL LIMIT 3)"],

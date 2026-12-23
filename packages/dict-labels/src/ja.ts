@@ -212,8 +212,11 @@ export const JA_USAGE_LABELS: Record<string, string> = {
  *    `PhraseSection` 展示（`DISPLAY_STANDARD` §7.1：谚语不是「词」，不进词汇关系表；
  *    关系行里的 384 条数据保留、只是不再在「词汇关系」区重复印一遍）。
  *
- * 指针类（`alt_of`／`see_also`／`kyujitai`／`abbreviation`）**两区都不进** ——
- * 它们在页面顶上有自己的位置（"异体写法"／"同音词"），那是读者进错写法时要的第一眼。
+ * 指针类（`alt_of`／`kyujitai`／`abbreviation`）两区都不进 ——
+ * 它们在页面顶上有自己的位置（"异体写法"），那是读者进错写法时要的第一眼。
+ * `see_also`（同音词）2026-12-18 起进**语义区的「词汇关系」**，但由 `App.tsx`
+ * 从 `entry.seeAlso` 单独注入（读路径把 see_also 与 alt_of 分开存），
+ * 不经过本表 —— 它不是 `entry.relations`。
  */
 export const JA_RELATION_SECTION: Record<string, 'word-formation' | 'semantic'> = {
   derived: 'word-formation',
@@ -243,6 +246,8 @@ export const JA_RELATION_LABELS: Record<string, string> = {
   // 🔴 `see_also` 是日语才有的一档：**同音索引页**（`いぬ → 犬 狗 戌 率寝 寝ぬ 去ぬ`）。
   //    它**不断言这些词是异体**，只说"都念这个音" —— 措辞必须跟着判据走，
   //    印成「异体写法」就是在页面上做一个数据层拒绝做的断言（`JA_PLAN` §二.5）。
+  //    2026-12-18（用户定）：放在「词汇关系」区、正式成为一组关系词；
+  //    不再平铺在词头下面挡住释义（`こうしょう` 有 58 条），长列表走关系区折叠。
   see_also: '同音词',
 };
 
@@ -251,11 +256,41 @@ export const JA_RELATION_ORDER: Record<string, number> = {
   synonym: 0, antonym: 1,
   hypernym: 2, hyponym: 3,
   holonym: 4, meronym: 5, coordinate: 6,
-  derived: 7, related: 8, proverb: 9, alt_of: 10,
+  derived: 7, related: 8, see_also: 9, proverb: 10, alt_of: 11,
 };
 
 export function jaRelationRank(kind: string): number {
   return JA_RELATION_ORDER[kind] ?? 99;
+}
+
+/** 日语活用形的展示分组（2026-12-18 用户定，日语专属）。
+ *
+ * 源头的 `label_zh` 是叠层语法标签（`可作被动未完成体尊敬语`），平铺 12 条读起来
+ * 像一锅粥；按最外层功能分六组。`未完成体` 含 `完成` 子串，必须先排除在「时 / 体」外
+ * （否则 `未完成体` 会被误归为「时 / 体」）。
+ * 优先级：体言化 → 语态/敬语 → 否定 → 时/体 → 敬体/语体 → 基本活用形。
+ */
+export const JA_INFL_GROUP_ORDER = [
+  '基本活用形', '否定', '敬体 / 语体', '时 / 体', '语态 / 敬语', '体言化', '文语（古典）',
+] as const;
+
+export function jaInflGroup(label: string | null): string {
+  if (!label) return '基本活用形';
+  // 文语（古典）是另一套语法体系，独占最后一组；不能按现代语法的否定/时体拆散。
+  if (label.includes('文語') || label.includes('文语')) return '文语（古典）';
+  if (label.includes('体言化')) return '体言化';
+  if (['被动', '可能', '使役', '愿望', '尊敬语', '谦让语'].some((k) => label.includes(k))) return '语态 / 敬语';
+  if (label.includes('否定')) return '否定';
+  if (['过去', '完了', '进行体', '样态形'].some((k) => label.includes(k))
+      || (label.includes('完成') && !label.includes('未完成'))) return '时 / 体';
+  if (['敬体', '简体', '文語', '古语'].some((k) => label.includes(k))) return '敬体 / 语体';
+  return '基本活用形';
+}
+
+/** 活用形标签的展示用简体化：源头拼装把 bungo 写成「文語」（繁体/日文汉字），
+ *  其余标签都是简体。只改展示，不动库里的 `label_zh`。 */
+export function jaInflLabelDisplay(label: string | null): string {
+  return (label ?? '').replaceAll('文語', '文语');
 }
 
 /** 例句标签（B31，2026-11-07）：`example.tags` 的受控值域（`ja/pipeline/example_tags.EXAMPLE_TAG_ORDER`）。

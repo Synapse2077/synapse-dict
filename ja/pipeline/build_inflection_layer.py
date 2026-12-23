@@ -59,6 +59,50 @@ JA_SCRIPT = re.compile(r"[぀-ヿ㐀-䶿一-鿿]")
 #    （落库那批由 `ja/fixes/fix_inflection_form_romaji.py` 洗过；这里是生成侧，
 #     不改的话下次重跑原样长回来 —— `[[replay-scripts-undo-fixes]]`。）
 FORM_ROMAJI = re.compile(r"^(.+?) \[([^\[\]]+)\]$")
+# 2026-12-22（G175，词头残片）：英文版活用表单元格里的三类形状问题。
+#   ① `じゅん%じょうだ` —— `%` 占位符被原样收进假名形（22 条，全是 `純情`）。
+#   ② `COOLなら（ば）` —— 可选「ば」的括号批注进了词形（4,149 条）。
+#      它同时也是 `～ならば` 的重复形，且 4,149 条全都有 `～なら` 平行形。
+#   ③ `ゆい(古` —— 日文版活用表的括号批注缺右括号（3 条）。
+#   统一在生成侧规范化：`%` 去掉、`なら（ば）` → `ならば`、`(古` → `(古)`。
+#   落库那批由 `ja/fixes/fix_headword_artifacts.py` 修过；这里是生成侧，
+#   不改的话下次重跑原样长回来 —— `[[replay-scripts-undo-fixes]]`。
+def normalize_form(fm):
+    """把源头活用表带进来的坑洗成干净词形。"""
+    if "%" in fm and JA_SCRIPT.search(fm):
+        fm = fm.replace("%", "")
+    if fm.endswith("なら（ば）"):
+        fm = fm[:-3] + "ば"
+    if fm.endswith("(古"):
+        fm += ")"
+    # 2026-12-22（G176）：`来る` / `頭に来る` 的英文版 `ja-conj-ex` 表把词干 `来` 当成了
+    # 普通一段动词，每格多插了一个 `き`/`こ`/`く`：`来きて`、`来こない`、`来くるな`、
+    # `来くれば`（共 115 个词形）。同页扁平路径已有正确形（`来て`/`来ない`/`来るな`/
+    # `来れば`）。剥掉多插的那个假名；只在这两个原形下、且只对这些残留模式生效。
+    if "来き" in fm or "来こ" in fm or "来くる" in fm or "来くれば" in fm:
+        fm = (fm.replace("来くる", "来る")
+                .replace("来くれば", "来れば")
+                .replace("来き", "来")
+                .replace("来こ", "来"))
+    # 2026-12-22（G176）：`頭に来る` 的 15 个假名活用形带词间空格
+    # （`あたま に き` …，源头按词切了段）。词形不是句子，去掉空格：
+    # `あたまにき`；`あたま に くる` 归并到已有的 `あたまにくる`（alt_of 指针）。
+    if " " in fm and re.fullmatch(r"[ぁ-ゖァ-ヺー ]+", fm):
+        fm = fm.replace(" ", "")
+    return fm
+
+
+# `冷kkoi` 一族（16 条，全部来自英文版 `冷っこい`）：汉字 + 小写罗马字、没有假名。
+# 同形已有正规的 `冷っこいです` 等 16 条；这批只是源头模板漏出来的重复坏形。
+# 判据按「汉字 + 小写拉丁字母 + 无假名」写；`chemicalじゃない` 等混写有假名，
+# `DD論`/`C蛺蝶` 是大写或非活用形，都不会命中（实测命中恰好这 16 条）。
+LATIN_LOWER = re.compile(r"[a-z]")
+KANA = re.compile(r"[぀-ヿ]")
+
+
+def is_broken_romaji_form(fm):
+    """→ 这串是不是「汉字 + 小写罗马字、没有假名」的坏活用形。"""
+    return bool(LATIN_LOWER.search(fm) and not KANA.search(fm) and JA_SCRIPT.search(fm))
 
 
 def split_romaji(form):
@@ -105,6 +149,10 @@ def scan():
             #    （日语版没有表结构，`repair_table()` 对它返回空，自然走下面的扁平路径。）
             for j, (fm, tg, rom, tpl) in enumerate(repair_table(o)):
                 stat["forms 总行"] += 1
+                fm = normalize_form(fm)
+                if is_broken_romaji_form(fm):
+                    stat["跳过·汉字混罗马字坏形"] += 1
+                    continue
                 if fm in JUNK_FORM or fm == base:
                     stat["跳过·空/占位/与词头同形"] += 1
                     continue
@@ -135,6 +183,10 @@ def scan():
                     stat["跳过·异表记等（归关系层）"] += 1
                     continue
                 fm, rom = split_romaji((f.get("form") or "").strip())
+                fm = normalize_form(fm)
+                if is_broken_romaji_form(fm):
+                    stat["跳过·汉字混罗马字坏形"] += 1
+                    continue
                 if fm in JUNK_FORM or fm == base:
                     stat["跳过·空/占位/与词头同形"] += 1
                     continue

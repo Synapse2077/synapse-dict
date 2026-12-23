@@ -21,7 +21,7 @@ import { getService } from '@synapse-dict/dict-core';
 import { KoreanEntryView, EXAMPLES, hashFor } from './App';
 import { etymologyBrief } from '@synapse-dict/dict-labels';
 import { KO_RELATION_LABELS, KO_ANNOTATION_KINDS, POS_LABELS,
-         KO_POS_LABELS, KO_CONJ_CLASS_LABELS, KO_PRON_REGION_LABELS } from '@synapse-dict/dict-labels';
+         KO_POS_LABELS, KO_CONJ_CLASS_LABELS, koInflParts } from '@synapse-dict/dict-labels';
 
 const svc = getService('ko') as unknown as {
   getEntry(w: string): any;
@@ -105,8 +105,10 @@ const CHECKS: Check[] = [
     hit: (_t, _e, html) => {
       // 只盯音标值本身：页面上的计数（「共 1 条」「更多 (4)」）也含数字，
       // 盯整页文字会把正常 UI 计数误报成 X-SAMPA 残渣。
-      const vals = [...html.matchAll(/<span class="phonetic-value">([\s\S]*?)<\/span>/g)].map((m) => m[1]);
-      if (vals.length === 0) return '页面上没有 pronunciation 的 phonetic-value ⇒ 这条检查空过了';
+      // 2026-12-23：读音行照 ja 改版后音标在 `.ipa`（不再有 `.phonetic-value`）；
+      // 判据仍盯音标值本身，并用 `\bipa\b` 容忍类名后面多挂 `ko-tip` 等。
+      const vals = [...html.matchAll(/<span class="[^"]*\bipa\b[^"]*"[^>]*>([\s\S]*?)<\/span>/g)].map((m) => m[1]);
+      if (vals.length === 0) return '页面上没有 pronunciation 的 .ipa 音标 ⇒ 这条检查空过了';
       return vals.some((v) => /[0-9`\\]/.test(v))
         ? `IPA 里出现了 ASCII 数字/反引号/反斜杠：${vals.filter((v) => /[0-9\`\\]/.test(v)).join('、')}` : null;
     } },
@@ -246,25 +248,123 @@ const CHECKS: Check[] = [
   { word: '가다', name: '录音不是张冠李戴的 `Y.mp3`',
     hit: (_t, e) => ((e.audio ?? []).some((a: any) => a.file === 'Y.mp3')
       ? '挂着 `Y.mp3`（同一个文件挂在 45 个词上）' : null) },
-  // 🔴 2026-11-24：读音区两行同地区时原来各印一遍 `SK-Standard,Seoul` ——
-  //    一本中文词典里的英文码，而且让两条读音看着像两个地区。
-  //    ① 地区必须印中文名 ② 相邻同地区只印一次。
-  //    反向控制靠 `KO_PRON_REGION_LABELS` 的全值域覆盖（见下方 domain 扫描）。
-  { word: '析', name: '🔴 读音区地区印中文名、相邻同地区只印一次',
-    hit: (t: string, e: any) => {
+  // 2026-12-23（用户定）：读音行不再印地区徽标（首尔标准音 / 朝鲜）——
+  // `region` 全库只有三种值（Seoul 110,236 行 / North-Korea 8 行 / NULL），有地区的词只占 31%，
+  // 区分度太低。数据 `pronunciation.region` 保留；页面不许再出现地区徽标或源头码。
+  { word: '析', name: '🔴 反向：读音区不再印地区徽标（数据仍有地区）',
+    hit: (t: string, e: any, html: string) => {
       const regions = (e.pronunciations ?? []).map((p: any) => p.region).filter(Boolean);
-      if (new Set(regions).size !== 1 || regions.length < 2) return '`析` 不是「两条读音同一个地区」⇒ 这条检查空过了';
-      if (t.includes('SK-Standard,Seoul')) return '页面上印着源头码 SK-Standard,Seoul';
-      const n = (t.match(/首尔标准音/g) ?? []).length;
-      return n === 1 ? null : `「首尔标准音」印了 ${n} 次（两条同地区读音应只印 1 次）`;
+      if (regions.length < 2) return '`析` 不是多条读音带地区 ⇒ 这条检查空过了';
+      if (/class="badge region"/.test(html)) return '页面仍印着地区徽标';
+      if (t.includes('首尔标准音') || t.includes('SK-Standard,Seoul')) return '页面仍出现首尔标准音/源头码';
+      return null;
     } },
-  // 反方向：地区不同时两个都要印（`신의주` 是朝鲜／首尔两套读音）。
-  { word: '신의주', name: '🔴 地区不同时两个地区都印出来',
-    hit: (t: string, e: any) => {
+  { word: '신의주', name: '🔴 反向：多地区（朝鲜＋首尔）也不印地区徽标',
+    hit: (t: string, e: any, html: string) => {
       const regions = new Set((e.pronunciations ?? []).map((p: any) => p.region).filter(Boolean));
       if (regions.size < 2) return '`신의주` 没有两个地区 ⇒ 这条检查空过了，换样本词';
-      const miss = [...regions].filter((r) => !t.includes(KO_PRON_REGION_LABELS[r as string] ?? (r as string)));
-      return miss.length === 0 ? null : `页面上看不到地区 ${miss.join(',')}`;
+      if (/class="badge region"/.test(html)) return '页面仍印着地区徽标';
+      if (t.includes('朝鲜') || t.includes('首尔标准音')
+          || t.includes('SK-Standard,Seoul') || t.includes('North-Korea')) {
+        return '页面仍出现地区名/源头码';
+      }
+      return null;
+    } },
+  // 2026-12-23（用户定，照 ja）：读音行 = 独立圆形朗读按钮 + 内容行（发音形谚文 / IPA），
+  // 不再用 `.phonetic-btn` 胶囊；没有发音形谚文就没有可读文本 ⇒ 不画按钮、补 30px 对齐。
+  // 걷다：回填英文版发音形后 2 条有 hangeul（걷(ː)따 / 걷따）＋ 1 条无（`ˈkɘːt̚t͈a̠`，日文版）。
+  { word: '걷다', name: '🔴 读音行照 ja：独立朗读按钮＋内容行（无 hangeul 不画按钮）',
+    hit: (_t, _e, html) => {
+      const rows = [...html.matchAll(/<div class="phonetic-row ko-reading[^"]*">([\s\S]*?)<\/div>/g)]
+        .map((m) => m[0]);
+      if (rows.length !== 3) return `样本读数不对：걷다 应有 3 条读音，实际 ${rows.length}`;
+      const speakBtn = (html.match(/<button class="ko-speak"/g) || []).length;
+      const nospeak = rows.filter((r) => r.includes('ko-reading-nospeak')).length;
+      if (speakBtn !== 2 || nospeak !== 1) {
+        return `应为 2 个朗读按钮 ＋ 1 条无按钮行，实际 ${speakBtn} / ${nospeak}`;
+      }
+      if (rows.some((r) => r.includes('phonetic-btn'))) return '读音行还套着旧的 .phonetic-btn 胶囊';
+      if (!rows.some((r) => r.includes('aria-label="播放合成发音 걷따"'))) {
+        return '朗读按钮没写明读的是发音形 걷따';
+      }
+      if (!rows.some((r) => r.includes('aria-label="播放合成发音 걷(ː)따"'))) {
+        return '第一条读音没拿到英文版配对出的发音形 걷(ː)따';
+      }
+      if (!rows.some((r) => r.includes('ko-reading-nospeak') && r.includes('ˈkɘːt̚t͈a̠'))) {
+        return '无发音形的第三条（日文版音位式）应走 nospeak 行';
+      }
+      if (!rows.some((r) => r.includes('class="ko-hangeul-phonetic ko-tip"')
+          && r.includes('data-tip="发音形谚文（实际读音，含音变）"'))) {
+        return '发音形谚文没有即时悬浮说明';
+      }
+      if (!rows.some((r) => /\bipa\b/.test(r) && r.includes('data-tip="国际音标（窄式记音）"'))) {
+        return 'IPA 没有即时悬浮说明';
+      }
+      return null;
+    } },
+  { word: '읽다', name: '🔴 英文版未打 tag 的发音形也已配对（[iɭt͈a̠] → 일따 有朗读按钮）',
+    hit: (_t, _e, html) => {
+      const rows = [...html.matchAll(/<div class="phonetic-row ko-reading[^"]*">([\s\S]*?)<\/div>/g)]
+        .map((m) => m[0]);
+      if (rows.length !== 2) return `읽다 应有 2 条读音，实际 ${rows.length}`;
+      const r2 = rows.find((r) => r.includes('iɭt͈a̠')) ?? '';
+      if (!r2.includes('일따')) return '第二行缺发音形谚文 일따';
+      if (!r2.includes('aria-label="播放合成发音 일따"')) return '第二行没有朗读按钮（或 aria-label 不对）';
+      return null;
+    } },
+  // 2026-12-23（用户定）：撤掉「多版一致」徽标 —— 它是建库阶段 3 的 QA 统计，不是读者信息。
+  // 数据 `pronunciation.src` / `endorsed` 保留（账本与闸还要看），页面不许再印。
+  { word: '사랑', name: '🔴 反向：「多版一致」徽标不印给读者（数据里仍 endorsed）',
+    hit: (_t, e: any, html) => {
+      const endorsed = (e.pronunciations ?? []).filter((p: any) => p.endorsed);
+      if (endorsed.length === 0) return '样本词 사랑 没有 endorsed 读音 ⇒ 这条检查空过了';
+      if (html.includes('多版一致') || /class="badge endorsed"/.test(html)) {
+        return '页面上仍印着「多版一致」徽标';
+      }
+      return null;
+    } },
+
+  // ══ 2026-12-23 ko 美化 E（汉字音表格 + 折叠 + 词条读音标题）══
+  { word: '사', name: '🔴 汉字音：三列表格 + >24 默认折叠 + 词条读音标题',
+    hit: (_t, e: any, html) => {
+      const sec = (html.match(/<section class="entry-section ko-hanja-readings"[^>]*>([\s\S]*?)<\/section>/) || [''])[0];
+      if (!sec.includes('<table class="ko-hanja-table">')) return '汉字音不是表格';
+      for (const h of ['<th scope="col">汉字</th>', '<th scope="col">音训</th>', '<th scope="col">英文释义</th>']) {
+        if (!sec.includes(h)) return `表头缺列 ${h}`;
+      }
+      const rows = (sec.match(/<td class="ko-hanja">/g) || []).length;
+      const want = (e.hanjaReadings ?? []).length;
+      if (want < 25) return `样本词 사 的汉字音只有 ${want} 条 ⇒ 折叠检查空过`;
+      if (rows !== want) return `表格行数 ${rows} ≠ 数据 ${want}`;
+      if (!sec.includes(`>共 ${want} 字<`)) return `摘要没印「共 ${want} 字」`;
+      if (/<details[^>]*\bopen\b/.test(sec)) return `${want} 条的汉字音默认是展开的（应折叠）`;
+      if (!sec.includes('<td class="ko-hanja">四</td><td class="ko-eumhun">넉 사</td><td class="ko-hanja-gloss" lang="en">four</td>')) {
+        return '四（넉 사 / four）那一行没按三列印出来';
+      }
+      const mo = /<h3[^>]*>词条读音<\/h3>/.exec(html);
+      const mh = /<h3[^>]*>汉字音<\/h3>/.exec(html);
+      if (!mo) return '有汉字音区却没有「词条读音」标题';
+      if (!mh) return '找不到「汉字音」标题';
+      if (!(mo.index < mh.index)) return '「词条读音」不在「汉字音」之前';
+      return null;
+    } },
+  { word: '쇄', name: '🔴 汉字音（≤24 条）默认展开 + 无读音行也有词条读音标题',
+    hit: (_t, e: any, html) => {
+      const sec = (html.match(/<section class="entry-section ko-hanja-readings"[^>]*>([\s\S]*?)<\/section>/) || [''])[0];
+      const n = (e.hanjaReadings ?? []).length;
+      if (n === 0 || n > 24) return `样本词 쇄 的汉字音条数 ${n} 不在 1–24 ⇒ 检查空过`;
+      if (!/<details[^>]*\bopen\b/.test(sec)) return `${n} 条的汉字音应默认展开`;
+      const rows = (sec.match(/<td class="ko-hanja">/g) || []).length;
+      if (rows !== n) return `表格行数 ${rows} ≠ 数据 ${n}`;
+      if (!/<section class="ko-readings">[\s\S]*?<h3[^>]*>词条读音<\/h3>/.test(html)) {
+        return '无读音行（但有汉字音）的词条没有「词条读音」标题';
+      }
+      return null;
+    } },
+  { word: '한국', name: '🔴 反向：没有汉字音区就不加「词条读音」标题',
+    hit: (_t, e: any, html) => {
+      if ((e.hanjaReadings ?? []).length !== 0) return '样本词 한국 有汉字音 ⇒ 检查空过';
+      return html.includes('词条读音') ? '没有汉字音也加了「词条读音」标题' : null;
     } },
 
   // ══ 2026-12-16 ko 统一美化（照 DISPLAY_STANDARD）══
@@ -294,6 +394,20 @@ const CHECKS: Check[] = [
       if (!/共 \d+ 个形式/.test(seg)) return '活用表没有「共 N 个形式」计数';
       return null;
     } },
+  { word: '걷다', name: '🔴 活用表：语体分组表格（类别 / 活用形 / 词形）',
+    hit: (_t, _e, html) => {
+      const sec = (html.match(/<section class="entry-section entry-forms"[^>]*>([\s\S]*?)<\/section>/) || [''])[0];
+      if (!sec.includes('<table class="ko-infl-table">')) return '不是表格';
+      for (const h of ['<th scope="col">类别</th>', '<th scope="col">活用形</th>', '<th scope="col">词形</th>']) {
+        if (!sec.includes(h)) return `表头缺列 ${h}`;
+      }
+      const cats = [...sec.matchAll(/<th[^>]*class="ko-infl-cat"[^>]*>([^<]+)<\/th>/g)].map((m) => m[1]);
+      const want = ['无标记', '非格式体', '非格式体尊敬', '格式体', '格式体尊敬'];
+      if (cats.join('→') !== want.join('→')) return `语体分组顺序不对：${cats.join('→')}`;
+      if (!/class="ko-infl-label">非过去 陈述</.test(sec)) return '活用形列没拆出「非过去 陈述」';
+      if (!/걸어요/.test(sec)) return '词形丢了';
+      return null;
+    } },
   { word: '가실', name: '🔴 词形：活用形页的「所属词条」槽列原形',
     hit: (t, _e, html) => {
       if (!/所属词条/.test(t)) return '活用形页没有「所属词条」槽名';
@@ -310,13 +424,13 @@ const CHECKS: Check[] = [
     } },
   { word: '산', name: '🔴 词汇关系：标题「词汇关系」+ 固定顺序 + 两列 grid',
     hit: (_t, _e, html) => {
-      if (!/<section class="entry-section ko-entry-relations">\s*<h3>词汇关系<\/h3>/.test(html)) {
+      if (!/<section class="entry-section ko-entry-relations"[^>]*>\s*<h3>词汇关系<\/h3>/.test(html)) {
         return '没有「词汇关系」标题的 ko-entry-relations 区';
       }
       if (!/class="rel-row ko-rel-row"/.test(html) || !/class="ko-rel-targets"/.test(html)) {
         return '关系行没走 ko-rel-row / ko-rel-targets 两列 grid';
       }
-      const sec = html.match(/<section class="entry-section ko-entry-relations">([\s\S]*?)<\/section>/)?.[1] ?? '';
+      const sec = html.match(/<section class="entry-section ko-entry-relations"[^>]*>([\s\S]*?)<\/section>/)?.[1] ?? '';
       const kinds = [...sec.matchAll(/<span class="rel-kind">([^<]*)<\/span>/g)].map((m) => m[1]);
       const idx = (k: string) => kinds.indexOf(k);
       if (idx('近义词') < 0 || idx('反义词') < 0) return '样本词 산 缺少近义/反义组 ⇒ 检查空过';
@@ -439,7 +553,7 @@ for (const c of CHECKS) {
   try {
     const e = svc.getEntry('대뇌');
     const h = render(e);
-    const nRows = (h.match(/class="phonetic-row ko-reading"/g) || []).length;
+    const nRows = (h.match(/class="phonetic-row ko-reading[^"]*"/g) || []).length;
     if (nRows === 3 && /class="phonetic-more-btn"[^>]*>更多 \(6\)/.test(h)) {
       console.log('   ✅ 대뇌     🔴 读音默认 3 条 + 「更多 (6)」');
     } else {
@@ -477,18 +591,27 @@ const heavy = (db.prepare(
   .map((r) => r.word);
 red += sweep([...(EXAMPLES.ko ?? []), ...heavy]);
 
-// 2026-11-24：读音地区码必须全部有中文名 —— 查**全库值域**，不只抽样词。
-// 「抽样没抽到」和「值域里没有」长得一模一样，而读者会遇到后者。
+// （2026-12-23 用户定：地区徽标已撤掉，原来「region 全值域都有中文名」的覆盖块随
+//   `KO_PRON_REGION_LABELS` 一起退役；反向断言在 `析` / `신의주` 两条里。）
+
+// 2026-12-23（ko 美化 C）：活用标签全值域都必须能拆成「语体 / 时制 / 式」——
+// 拆不开的会落进 `其他` 并把原标签甩给读者。查全库值域，不只抽样。
 {
-  const regions = (db.prepare(
-    'SELECT DISTINCT region FROM pronunciation WHERE region IS NOT NULL').all() as
-    Array<{ region: string }>).map((r) => r.region);
-  const miss = regions.filter((r) => KO_PRON_REGION_LABELS[r] === undefined);
-  if (miss.length) {
+  const labels = (db.prepare(
+    'SELECT DISTINCT label_zh FROM inflection WHERE label_zh IS NOT NULL AND label_zh <> \'\''
+  ).all() as Array<{ label_zh: string }>).map((r) => r.label_zh);
+  const bad = labels.filter((l) => {
+    const p = koInflParts(l);
+    return p.style === '其他' || !p.display;
+  });
+  if (labels.length < 10) {
     red += 1;
-    console.log(`   🔴 读音地区码没有中文名（全库）：${miss.join('、')}`);
+    console.log(`   🔴 活用标签样本只有 ${labels.length} 个 ⇒ 这条检查空过了`);
+  } else if (bad.length) {
+    red += 1;
+    console.log(`   🔴 活用标签拆不开（全值域 ${labels.length} 个里 ${bad.length} 个）：${bad.join('、')}`);
   } else {
-    console.log(`   ✅ 读音地区码全值域 ${regions.length} 个都有中文名`);
+    console.log(`   ✅ 活用标签全值域 ${labels.length} 个都能拆成语体/时制/式`);
   }
 }
 

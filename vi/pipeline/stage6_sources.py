@@ -726,6 +726,20 @@ def sup_residue(text):
 _JS_ARG_RESIDUE = re.compile(r"','[^']*'\)\"")
 
 HIDDEN_JS_RESIDUE = "js-markup-residue"   # 整条只是 JS 标记残渣，不是例句
+# 2026-12-22 G174：缺中文例句审计逐条读过的 9 条非例句（不是越南语例句／词表／产品名）。
+# 判据放在收割器里，不放 fix 脚本 —— 否则外锚闸会报「键对上而内容不一样」。
+HIDDEN_GAP_AUDIT_NON_EXAMPLE = "gap-audit-non-example"
+GAP_AUDIT_NON_EXAMPLES = {
+    ("g", "lương → lg", "en-edition"),
+    ("trường hợp", "in case", "en-edition"),
+    ("khám phá", "What one man can invent another can discover.", "en-edition"),
+    ("Huình", "Huình-Tịnh Paulus Của", "en-edition"),
+    ("liu", "Ú, liu, cống, xê, xang, xừ.", "vi-edition"),
+    ("Win", "Win XP", "vi-edition"),
+    ("Win", "Win 10", "vi-edition"),
+    ("lốp", "Lôm lốp", "fr-edition"),
+    ("tỉnh", "'tỉnh, province", "fr-edition"),
+}
 
 
 # ── ⑤h W22 的度量键：`example.text` 被原地改过的行数 ─────────────────────
@@ -1002,7 +1016,7 @@ def dup_survivor_rank(gloss_lang, has_ref, src, src_ref):
             src_ref or "")                     # ⑤ 兜底
 
 
-def example_hidden_why(text, word, tags=(), syllables=None):
+def example_hidden_why(text, word, tags=(), syllables=None, src=None):
     """→ `hidden_why` 或 None（None ＝ 可出版）。
 
     ⚠️ `syllables` 省略时 **⑤c／⑤b 两条判据整个不参与** —— 它们需要越南语音节表。
@@ -1014,6 +1028,8 @@ def example_hidden_why(text, word, tags=(), syllables=None):
     t = (text or "").strip()
     if not t:
         return None                       # 空文本不入库，调用方跳过（不是隐藏）
+    if src is not None and ((word or "").strip(), t, src) in GAP_AUDIT_NON_EXAMPLES:
+        return HIDDEN_GAP_AUDIT_NON_EXAMPLE
     # 🔴🔴 **W20 必须判在这里，而不是由 `fixes/` 脚本去 UPDATE。** 2026-10-06。
     #    我第一版就是写了个 fix 脚本直接 `UPDATE example SET hidden=1` ——
     #    **外锚闸当场报「2 条键对上了而内容不一样」，而它是对的**：

@@ -140,7 +140,7 @@ CHECKS = [
              #      我往这一列写了新值、而登记是另一个动作。
              #      ⇒ 这就是「值域检查」存在的全部理由：它不问「现状对不对」，
              #        它问「你有没有在往一列里塞没人认识的东西」。
-             S6.HIDDEN_DUP_IN_CELL, S6.HIDDEN_JS_RESIDUE)))).fetchone()[0], 0),
+             S6.HIDDEN_DUP_IN_CELL, S6.HIDDEN_JS_RESIDUE, S6.HIDDEN_GAP_AUDIT_NON_EXAMPLE)))).fetchone()[0], 0),
     # ── 🔴🔴 **X15（W24）：读者口径 —— 同一格里不许有重复例句。** ──
     # ⚠️ 判据 `S6.example_dup_key` **import，不在 SQL 里手写归一**：
     #    它要做压空白＋去首尾标点＋小写三件事，SQL 里拿 `LOWER(TRIM(...))` 近似

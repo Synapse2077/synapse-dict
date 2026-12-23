@@ -52,6 +52,23 @@ from pipeline.build import norm_ja
 from pipeline.build_entry_layer import POS_MAP
 
 POINTER = ("form-of", "alt-of", "romanization")
+# 2026-12-22（G176）：中文版有几个坏页标题：词内空格、或把编号 `足 1` 当词头。
+#   · 空格是源页拆分错误 ⇒ 归一成正常词形（只列已知、逐条看过）；
+#   · `足 1` 是中文版把《足》大页面切成 `足 1`/`足 2` 的残片，与已有 `足` 重复
+#     ⇒ 跳过（生成侧；已落库的 `足 1` 由 fix_zh_spaced_headwords.py 删除）。
+#   · 另两条的源释义第一行是 `词头【读音】`（HEAD_READING 因词头带空格没剥掉），
+#     整条只剩抬头 ⇒ 用源头紧跟着的真实释义行。
+ZH_WORD_FIX = {
+    "インター フェースロジック": "インターフェースロジック",
+    "セ フ": "セフ",
+    "単純 GO TO": "単純GO TO",
+    "鉄心チョーク コイル": "鉄心チョークコイル",
+}
+ZH_WORD_SKIP = {"足 1"}
+ZH_GLOSS_FIX = {
+    "単純 GO TO": "无条件转向(语句)。",
+    "鉄心チョーク コイル": "铁心扼流圈。",
+}
 # ══════ 中文版 gloss 的结构残渣 —— 五种形状，量过才写判据 ══════
 # 147,338 条 gloss 里：干净 71.84%／`词头【读音】`+换行 27.40%／汉字等级 309 条／
 # `==章节==` 434 条／**一格塞 ≥2 条编号义项 4,576 条（3.1%）**。
@@ -146,9 +163,27 @@ def scan(have):
         if o.get("lang_code") != "ja":
             continue
         w = (o.get("word") or "").strip()
+        src_w = w
+        if src_w in ZH_WORD_SKIP:
+            continue
+        w = ZH_WORD_FIX.get(src_w, w)
+        # 2026-12-22（G175）：中文版有坏页标题 `総)`（右括号多出、没有左括号）。
+        # 它的义项是「総」的重复条目，且与已有的 `総` 撞词头；剥掉落单的右括号后
+        # 已有词形会挡住它（`got`/后续 `have`），下次重跑不再造出 `総)`。
+        if w.endswith(")") and w.count(")") > w.count("(") and len(w) > 1:
+            w = w[:-1]
+        # 2026-12-22（G176）：中文版页标题 `ポリГ関数` 把希腊 Γ 写成西里尔 Г（U+0413）。
+        # 仅当词头是日文+西里尔混写时归一；其释义里的同一个字也一起归一（只此一条）。
+        gamma_fix = "Г" in w and bool(re.search(r"[ぁ-ゖァ-ヺ一-鿿]", w))
+        if gamma_fix:
+            w = w.replace("Г", "Γ")
         if not w or w in got:
             continue
         ss = [(x, tg) for g, tg in real_senses(o) for x in clean_gloss(g, w)]
+        if gamma_fix:
+            ss = [(x.replace("Г", "Γ"), tg) for x, tg in ss]
+        if src_w in ZH_GLOSS_FIX and ss:
+            ss = [(ZH_GLOSS_FIX[src_w], ss[0][1])]
         if ss:
             got[w] = ("zh-edition", o.get("pos"), ss)
     return got

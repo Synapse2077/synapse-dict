@@ -73,6 +73,9 @@ GATES = {
     # 库一变就必须跑。用户 2026-11-23 定「别每次都付 18 分钟」，但只打印提示守不住，
     # 改成一库变化就强制跑（不再只是提示）。
     "gate:rare-han": "scripts/rare_han_font.py",
+    # 2026-12-23：古谚文（옛한글）兜底字体（ko 词源/例句里的中世韩语字母）。不是 DATA_ONLY：
+    #   还查 styles.css 字体栈与 main.tsx 引入 —— 改源码不写库也会让它过期。
+    "gate:old-hangul": "scripts/old_hangul_font.py",
     "gate:etym-criterion": "scripts/ingest_etymology.py",       # B4：「这段不是词源」判据自测（套话各一例＋该保留的反控）
     "gate:example-residue": "scripts/test_example_template_residue_gate.py",  # B35：十门例句模板残渣全库扫描
     "gate:small-undo": "scripts/test_small_undo.py",             # 写库闸门的小改动模式：撤销后逐行一致、撤不干净的必须拒绝

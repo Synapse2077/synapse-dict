@@ -32,6 +32,12 @@
      个数不等的 **2,724 个词形留空并落账**（`(2,1)` 1,576／`(4,2)` 387／`(3,2)` 189…）。
    （这正是 pt 的 2d/2e 那条做法：两个独立信号一致才收。）
 
+⚠️ 2026-12-23：上面这条判据还漏了「**英文版 hangeul 不带 `phonetic` tag**」——
+   原来 `phons` 只认带 tag 的，英文版的发音形整批被当成 0 条（与库里已有发音形
+   18,204 对逐字一致、0 冲突；长音符信号 47,100 对 0 冲突）。现在 `hangeul_entries()`
+   按**字段**认（有标签且不是 `phonetic` 的仍排除）；存量缺口由
+   `ko/fixes/fill_hangeul_from_en.py` 回填 23,827 行。
+
 ═══ `notation`：韩语 98.6% 是窄式，这一列**必须真的用起来** ═══
     英文版  narrow 49,285 ／ phonemic 36
     韩文版  narrow 104,311 ／ bare 1,514 ／ phonemic 8
@@ -98,6 +104,21 @@ def norm_ipa(v):
     # 没有定界符 —— 韩文版有 1,514 条。**不猜**它是哪种记法：
     # 记 `bare`，让展示层知道"源头没说"，而不是替源头做决定。
     return v, "bare"
+
+
+def hangeul_entries(ss):
+    """sounds 里带发音形谚文的条目。**按字段认，不只认 `phonetic` tag**：2026-12-23。
+
+    🔴 tag `phonetic` 不是每个版都给：韩文版 / 中文版写 `tags:["phonetic"]`，英文版直接
+       `{"hangeul": "일따"}` 不带 tag（全量实测 40,031 条记录、47,100 对；与库里已有发音形
+       18,204 对逐字一致 0 冲突，长音符信号 0 冲突）。第一版只认 tag ⇒ 英文版的发音形整批被
+       当成 0 条，23,827 行该有发音形的读音（`읽다` 第二行 `[iɭt͈a̠]`→`일따`…）一直是 NULL。
+       ⇒ 有 `hangeul` 且没带别的 tag（或带 `phonetic`）就是发音形。
+       ⚠️ 仍然**不读 `other`**（判据 7：那边是日语假名）。
+    """
+    return [s for s in ss
+            if s.get("hangeul")
+            and (not s.get("tags") or "phonetic" in (s.get("tags") or []))]
 
 
 def pick_notation(ns):
@@ -174,10 +195,9 @@ def main():
                 seen_entry[k] += 1
                 eid = inentry.get("kk-ko:%s:%s:%s:%d" % (w, praw, etym, seq))
             ss = d.get("sounds") or []
-            # 🔴 只读 ipa / hangeul(phonetic)，**不读 `other`**（判据 7）
+            # 🔴 只读 ipa / hangeul，**不读 `other`**（判据 7）；hangeul 的 tag 可有可无
             ipas = [s for s in ss if s.get("ipa")]
-            phons = [s for s in ss if "phonetic" in (s.get("tags") or [])
-                     and s.get("hangeul")]
+            phons = hangeul_entries(ss)
             pairable = len(ipas) == len(phons) and ipas
             if ipas and not pairable and phons:
                 unpaired.append((w, src, len(ipas), len(phons)))

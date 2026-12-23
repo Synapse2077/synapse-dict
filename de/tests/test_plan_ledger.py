@@ -535,6 +535,14 @@ DONE = {
     "C42": _py(lambda con: len(__import__("drop_half_ipa").bad_rows(con)), "半截音标"),
     "C43": _py(_c43, "关系分组名读者会看到英文的 kind 值"),
     "C13": _py(_c13, "`german.ts` 里没按 kind 分区的取数路径条数"),
+    # 2026-12-21 G167：C9/C19 补完后 0，改为 ✅ 并用数据判据锁住
+    "C9": _zero("SELECT COUNT(DISTINCT r.sense_id) FROM sense_relation r "
+                "WHERE r.kind='alt_of' AND r.sense_id IS NOT NULL AND NOT EXISTS"
+                "(SELECT 1 FROM sense_gloss g WHERE g.sense_id=r.sense_id AND g.lang='zh')",
+                "alt_of 义项没有中文"),
+    "C19": _zero("SELECT COUNT(*) FROM sense s WHERE NOT EXISTS"
+                 "(SELECT 1 FROM sense_gloss g WHERE g.sense_id=s.id AND g.lang='zh')",
+                 "义项没有中文"),
     # C7 与 P5 共用同一条判据（`unsourced`）：一个问「还剩几条说不出来源」，
     # 一个问「账上那个数对不对」。**同一份 SQL 只此一处**，不各写一版。
     "C7": _py(lambda con: __import__("backfill_field_src").unsourced(con),

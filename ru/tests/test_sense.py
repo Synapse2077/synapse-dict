@@ -262,17 +262,16 @@ def checks(con):
                 if cov["blank"].get(k, 0) > bb.get(k, 0)}
         out.append(("E13", not grew, "" if not grew else
                     "空白页某一类涨了（现, 基线）：%s" % grew))
-    # ── E14 模型中文：每条义项至多一条、必须含汉字、只挂在可印义项上 ──────────────
+    # ── E14 模型中文：每条义项至多一条、必须含汉字、模型登记对 ──────────────
+    # 2026-12-22 用户定：只要有义项占位，即使 hidden=1 也应翻译；不再把「挂在隐藏
+    # 义项上」当红（原先 c 项抓的是钱花在不出版行上，现在这是有意为之）。
     a = q("SELECT COUNT(*) FROM (SELECT sense_id FROM sense_gloss WHERE src LIKE 'model:%' "
           "GROUP BY sense_id HAVING COUNT(*)>1)")
     b = sum(1 for (t,) in con.execute("SELECT text FROM sense_gloss WHERE src LIKE 'model:%'")
             if not any("\u3400" <= ch <= "\u9fff" for ch in t))
-    c = q("SELECT COUNT(*) FROM sense_gloss g JOIN sense s ON s.id=g.sense_id "
-          "WHERE g.src LIKE 'model:%' AND s.hidden=1")
     d = q("SELECT COUNT(*) FROM sense_gloss WHERE src LIKE 'model:%' AND src<>'model:deepseek-v4-flash'")
-    out.append(("E14", not (a or b or c or d), "" if not (a or b or c or d) else
-                "一条义项多条模型中文 %s ／ 模型中文没有汉字 %s ／ 挂在隐藏义项上（钱花在不出版的行上）%s"
-                " ／ 没登记的模型 %s" % (a, b, c, d)))
+    out.append(("E14", not (a or b or d), "" if not (a or b or d) else
+                "一条义项多条模型中文 %s ／ 模型中文没有汉字 %s ／ 没登记的模型 %s" % (a, b, d)))
     # ── E15 R29 中文出版正文（简体）：逐行 ＝ 判据；非 zh 行不许有；判据本身过已知答案 ──────
     #    🔴 只比「库 ＝ 判据」逮不到判据本身写坏（两边一起坏仍相等）⇒ 已知答案是另一半：
     #       `覆上` 不许变 `复上`（OpenCC 短语表的错）、繁简对举不转、扩展平面不转、真繁体要转

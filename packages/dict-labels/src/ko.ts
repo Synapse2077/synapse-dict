@@ -302,20 +302,6 @@ export const KO_PRON_SRC_NOTE: Record<string, string> = {
 };
 
 /**
- * 读音区 `pronunciation.region` 的展示名。2026-11-24。
- *
- * 🔴 原来直接印源头码：`析` 的页面上两行都写着 **`SK-Standard,Seoul`** ——
- *    一本中文词典里的一串英文，读者既不知道指什么，也分不出两行是不是同一个地区。
- *    全库值域目前是两个（110,236 / 8），但判据不按「这两个值」写：
- *    ko 契约闸查的是**全库 `pronunciation.region` 值域**，
- *    源头下一版多给一个码就当场红（与词性/关系类别同一种覆盖闸）。
- */
-export const KO_PRON_REGION_LABELS: Record<string, string> = {
-  'SK-Standard,Seoul': '首尔标准音',
-  'North-Korea': '朝鲜',
-};
-
-/**
  * 词源段的来源标注（2026-10-27，K36①）。页尾「其余词源」区里中文版与英文版的词源会并排出现，
  * **不标来源就像同一个词有两个来历** —— 它们是两部词典各自的说法（照 vi 的 `VI_EDITION_LABELS`）。
  */
@@ -337,3 +323,76 @@ export const KO_EXAMPLE_TAG_LABELS: Record<string, string> = {
   honorific: '敬语', polite: '敬体', formal: '格式体', informal: '非格式体',
   colloquial: '口语', slang: '俚语', literary: '书面', poetic: '诗歌', vulgar: '粗俗',
 };
+
+// ══════════════════════════════════════════════════════════════════════════
+// 活用表按语体分组（2026-12-23，ko 美化 C）
+//
+// 63 种 `label_zh` 全部是「语体 + 尊敬 → 时制 → 式」的固定拼接
+// （`ko/pipeline/infl_tags.LABEL_ZH` 按声明顺序拼），所以展示层可以**确定性地拆开**，
+// 不用再给 63 个标签各写一条分组。
+// ══════════════════════════════════════════════════════════════════════════
+
+/** 语体分组顺序。`无标记`＝源头没标语体/尊敬（不定、顺序、名词形…）。 */
+export const KO_INFL_STYLE_ORDER = (
+  ['无标记', '非格式体', '非格式体尊敬', '格式体', '格式体尊敬', '其他'] as const
+);
+export type KoInflStyle = (typeof KO_INFL_STYLE_ORDER)[number];
+
+/** 式（语气）顺序：陈述→疑问→命令→共动→…→名词形→冠形→不定→顺序→活用。
+ *  照韩语语法书/活用表的常规次序；认不出的排最后（`其他`）。 */
+export const KO_INFL_MOOD_ORDER = (
+  ['陈述', '疑问', '命令', '共动', '断定', '条件', '使动', '对比', '连接', '意图',
+    '名词形', '冠形', '不定', '顺序', '活用'] as const
+);
+
+/** 时制顺序：**无时制在前**（名词形 / 过去名词形 时，`名词形` 应排在 `过去 名词形` 前），
+ *  然后 非过去 → 现在 → 过去 → 将来。 */
+const KO_INFL_TENSE_ORDER = ['非过去', '现在', '过去', '将来'] as const;
+const KO_INFL_STYLES = ['非格式体尊敬', '格式体尊敬', '非格式体', '格式体'];
+const KO_INFL_TENSES = ['非过去', '过去', '现在', '将来'];
+const KO_INFL_MOODS = new Set<string>(KO_INFL_MOOD_ORDER);
+
+export type KoInflParts = {
+  /** 语体（类别列）；`无标记`＝源头没标语体/尊敬。 */
+  style: KoInflStyle;
+  /** 时制：非过去 / 现在 / 过去 / 将来 / ''（没标）。 */
+  tense: string;
+  /** 式（语气）：陈述 / 疑问 / … / ''（标签里没有式的那几种：非格式体尊敬、格式体尊敬）。 */
+  mood: string;
+  /** 活用形列的展示文字：`[tense, mood].join(' ')`，都空时 `—`；认不出的标签原样印。 */
+  display: string;
+};
+
+/** 拆一条活用标签。例：`非格式体尊敬非过去陈述` → style 非格式体尊敬 / tense 非过去 / mood 陈述 /
+ *  display `非过去 陈述`。⚠️ 前缀必须**长的先试**（`非格式体尊敬` 先于 `非格式体`；
+ *  `非过去` 先于 `过去`），否则 `非格式体尊敬…` 会被拆成 `非格式体` + `尊敬…`。 */
+export function koInflParts(label: string): KoInflParts {
+  let rest = label;
+  let style = '';
+  for (const s of KO_INFL_STYLES) {
+    if (rest.startsWith(s)) { style = s; rest = rest.slice(s.length); break; }
+  }
+  let tense = '';
+  for (const t of KO_INFL_TENSES) {
+    if (rest.startsWith(t)) { tense = t; rest = rest.slice(t.length); break; }
+  }
+  const mood = rest;
+  // 认不出的形状（不是已知的 语体/时制/式 拼接）⇒ 整条退回原标签，不拆出一个假维度。
+  if (mood && !KO_INFL_MOODS.has(mood)) {
+    return { style: '其他', tense: '', mood: '', display: label };
+  }
+  return {
+    style: (style || '无标记') as KoInflStyle,
+    tense, mood,
+    display: [tense, mood].filter(Boolean).join(' ') || '—',
+  };
+}
+
+/** 组内排序：语体 → 式 → 时制（无时制在前）→ 原标签。 */
+export function koInflSortKey(label: string): [number, number, number, string] {
+  const p = koInflParts(label);
+  const si = KO_INFL_STYLE_ORDER.indexOf(p.style);
+  const mi = p.mood ? (KO_INFL_MOOD_ORDER as readonly string[]).indexOf(p.mood) : -1;
+  const ti = p.tense ? (KO_INFL_TENSE_ORDER as readonly string[]).indexOf(p.tense) : -1;
+  return [si < 0 ? 99 : si, mi < 0 ? 99 : mi, ti < 0 ? -1 : ti, label];
+}

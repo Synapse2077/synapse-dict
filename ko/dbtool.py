@@ -130,6 +130,9 @@ TRACK = [
     'sense_src.sense_id',
     # 例句的原文译文
     'example.src_translation',
+    # 2026-12-23：发音形谚文（`읽다`→`익따`/`일따`）。原来不在 TRACK ⇒ 改这一列写库闸看不见；
+    #   回填 23,827 行（`ko/fixes/fill_hangeul_from_en.py`）时顺手纳入写库闸。
+    'pronunciation.hangeul_phonetic',
     # 🔴 关系边被藏起来的原因（2026-09-27，K30）。**盯 `hidden_why` 而不是 `hidden`**：
     #    `hidden` 是 0/1，而 TRACK 的口径是「非空计数」—— `TRIM('0')` 也非空
     #    ⇒ 0→1 的改动在它眼里是 0 变化，**等于没盯**。

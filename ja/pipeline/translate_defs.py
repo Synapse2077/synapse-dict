@@ -43,7 +43,7 @@ from pipeline.ds_batch import run as ds_run          # noqa: E402  ja 自己那�
 
 SYS = """你在把日语词典的释义翻译成中文，用于一部给中文读者的日语词典。
 
-输入是 JSON 数组，每项有：
+输入是 JSON 对象，键是 id（字符串），每个值有：
   `id`    标识号，**不是序号**，原样回传
   `word`  被解释的日语词
   `kana`  该词条的假名读音（同形异读时用它区分：月 つき 月亮／げつ 月份）
@@ -56,9 +56,12 @@ SYS = """你在把日语词典的释义翻译成中文，用于一部给中文�
 1. 输出**中文释义**，不是逐字翻译。能用一个常用汉语词对应就给那个词，
    不能对应就给一句简短的解释。
 2. 🔴 **不许出现任何假名**（ひらがな・カタカナ）。出现假名说明没翻完。
+   例外：`pos=kana` 的假名字符条目，译文必须保留原假名字形（如「平假名音节 か゚（nga）」）。
 3. 🔴 **不要把词头本身抄回来当释义**。原文只是重复 `word` 时，`zh` 给空字符串。
-4. 🔴 **不要输出元描述**。「…的连用形」「…的异体字」「…的旧字体」说的是语法关系
-   不是词义，`zh` 给空字符串。
+4. 🔴 **义项位置的任何 gloss 都必须输出中文**。即使是元描述、语法关系、专名/名字说明
+   （「…的连用形」「…的异体字」「女性名字」「与…相同」等），也要照字面译成中文；
+   只有原文本身是空字符串时才允许 `zh` 为空。
+   例外：`pos=kana` 的假名字符条目本身就是假名，其音节说明必须翻译成中文。
 5. 🔴 **词性要对上 `pos`**：`v` 给动词说法（「吃」不是「食物」），`n` 给名词说法。
 6. 专名（`pos=name`）：有通用中文译名的用通用译名（`東京` →「东京」）；
    没有通用译名的**保留原文汉字**，不要音译生造。
@@ -66,7 +69,7 @@ SYS = """你在把日语词典的释义翻译成中文，用于一部给中文�
    不要写成「汉字『犬』」这种元描述。
 8. 学名、化学式、度量单位原样保留。
 9. **不加句末标点**，不写「指」「表示」这类引导语。
-10. 原文残缺或看不出意思，`zh` 给空字符串，不要猜。
+10. 原文残缺或看不出意思，尽量直译说明（如「含义不明」），只有原文为空才给空字符串。
 
 输出 JSON **对象**，键是 `id`（字符串），值是 `{"zh": "<中文释义>"}`：
 {"12345": {"zh": "狗"}, "12346": {"zh": "吃"}}
@@ -74,7 +77,7 @@ SYS = """你在把日语词典的释义翻译成中文，用于一部给中文�
 
 SYS_JA = """你在把日语词典的释义翻译成中文，用于一部给中文读者的日语词典。
 
-输入是 JSON 数组，每项有：
+输入是 JSON 对象，键是 id（字符串），每个值有：
   `id`    标识号，**不是序号**，原样回传
   `word`  被解释的日语词
   `kana`  该词条的假名读音（同形异读时用它区分）
@@ -87,15 +90,19 @@ SYS_JA = """你在把日语词典的释义翻译成中文，用于一部给中�
    不能对应就给一句简短的解释。
 2. 🔴🔴 **不许出现任何假名**（ひらがな・カタカナ）。原文是日语，抄回原文最省事也最没用 ——
    出现假名一律视为没翻。
+   例外：`pos=kana` 的假名字符条目，译文必须保留原假名字形（如「平假名音节 か゚（nga）」）。
 3. 🔴 **日语汉字词与汉语同形不等于同义**：`勉強` 是「学习」不是「勉强」，
    `手紙` 是「信」不是「手纸」，`大丈夫` 是「没问题」不是「大丈夫」。
    **按日语的意思译，不要看见汉字就照搬。**
-4. 🔴 **不要输出元描述**。「…的连用形」「…的异体字」说的是语法关系不是词义，`zh` 给空字符串。
+4. 🔴 **义项位置的任何 gloss 都必须输出中文**。即使是元描述、语法关系、专名/名字说明
+   （「…的连用形」「…的异体字」「女性名字」「与…相同」等），也要照字面译成中文；
+   只有原文本身是空字符串时才允许 `zh` 为空。
+   例外：`pos=kana` 的假名字符条目本身就是假名，其音节说明必须翻译成中文。
 5. 🔴 **词性要对上 `pos`**：`v` 给动词说法，`n` 给名词说法。
 6. 专名（`pos=name`）：有通用中文译名的用通用译名；没有的**保留原文汉字**，不要音译生造。
 7. 学名、化学式、度量单位原样保留。
 8. **不加句末标点**，不写「指」「表示」这类引导语。
-9. 原文残缺或看不出意思，`zh` 给空字符串，不要猜。
+9. 原文残缺或看不出意思，尽量直译说明（如「含义不明」），只有原文为空才给空字符串。
 
 输出 JSON **对象**，键是 `id`（字符串），值是 `{"zh": "<中文释义>"}`：
 {"12345": {"zh": "学习"}, "12346": {"zh": "信"}}
@@ -104,6 +111,7 @@ SYS_JA = """你在把日语词典的释义翻译成中文，用于一部给中�
 
 OUT = paths.WORK / "translate" / "defs.jsonl"
 OUT_JA = paths.WORK / "translate" / "defs_ja.jsonl"
+FROM_JA = False
 CHUNK = 60
 
 
@@ -228,10 +236,12 @@ def load():
             continue
         seen.add(sid)
         rows.append((sid, "zh", "equivalent", 0, zh,
-                     "model:deepseek-v4-flash" + (":from-ja" if OUT is OUT_JA else "")))
+                     "model:deepseek-v4-flash" + (":from-ja" if FROM_JA else "")))
     print("■ 可落 %s 条 ｜ 留空不落 %s ｜ 已有中文跳过 %s ｜ 孤儿 %s"
           % (f"{len(rows):,}", f"{empty:,}", f"{dup:,}", f"{orphan:,}"))
-    with dbtool.session("ja-translate-defs", expect={"#sense_gloss": len(rows)}) as s:
+    with dbtool.session("ja-translate-defs-gap-" + ("ja" if FROM_JA else "en"),
+                        expect={"#sense_gloss": len(rows)}, small=len(rows) + 10,
+                        rerun=[]) as s:
         s.executemany("INSERT INTO sense_gloss (sense_id, lang, kind, seq, text, src)"
                       " VALUES (?,?,?,?,?,?)", rows)
     con = _sq.connect("file:%s?mode=ro" % paths.DB, uri=True)
@@ -270,10 +280,14 @@ def main():
     ap.add_argument("--load", action="store_true", help="把答案落库")
     ap.add_argument("--from", dest="frm", default="en", choices=["en", "ja"],
                     help="从哪个语言译（en＝阶段 1.5b，ja＝阶段 3b）")
+    ap.add_argument("--out", help="覆盖答案文件路径（断点重跑/定向补译）")
     a = ap.parse_args()
-    global OUT
+    global OUT, FROM_JA
+    FROM_JA = a.frm == "ja"
+    if a.out:
+        OUT = _pl.Path(a.out)
     if a.frm == "ja":
-        OUT = OUT_JA
+        OUT = OUT_JA if not a.out else OUT
     if a.read:
         return read_back()
     if a.load:
@@ -282,13 +296,14 @@ def main():
     p = pool(a.slice, a.frm)
     batches, meta = [], []
     for i in range(0, len(p), CHUNK):
-        batches.append(p[i:i + CHUNK])
-        meta.append([(str(x["id"]), x["id"]) for x in p[i:i + CHUNK]])
+        chunk = p[i:i + CHUNK]
+        batches.append({str(x["id"]): x for x in chunk})
+        meta.append([(str(x["id"]), x["id"]) for x in chunk])
     print("■ 池子 %s 条 / %s 批（CHUNK=%d）" % (f"{len(p):,}", f"{len(batches):,}", CHUNK))
     est = sum(len(json.dumps(b, ensure_ascii=False)) for b in batches) / 2.5
     print("■ 粗估入 token ≈ %s" % f"{int(est):,}")
     tok = asyncio.run(ds_run(SYS_JA if a.frm == "ja" else SYS, batches, meta, OUT,
-                             mode=a.mode, conc=10,
+                             mode=a.mode, conc=60,
                              every=5, thinking="disabled"))
     print("■ 实跑 token %s" % f"{tok:,}")
 

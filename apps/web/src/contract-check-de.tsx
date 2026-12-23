@@ -626,7 +626,7 @@ for (const w of words) {
   //    （`[[fix-regression-and-gate]]`：一条永远通过的检查等于没检查）。
   if (mutate) {
     // 顺序变异：把「多词表达」整块挪到页尾（用户 2026-12-11 定的顺序被推翻）。
-    const idiomSec = /<section class="entry-section de-phrases">[\s\S]*?<\/section>/.exec(html)?.[0];
+    const idiomSec = /<section class="entry-section de-phrases"[^>]*>[\s\S]*?<\/section>/.exec(html)?.[0];
     if (idiomSec) html = html.replace(idiomSec, '') + idiomSec;
     html = html
       .replace(/class="sense-zh"/g, 'class="x"')

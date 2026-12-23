@@ -1,0 +1,27 @@
+{
+ "family": "SD Old Hangul",
+ "source": "https://github.com/notofonts/noto-cjk/blob/main/Sans/OTF/Korean/NotoSansCJKkr-Regular.otf",
+ "license": "SIL OFL 1.1",
+ "src_sha256": {
+  "NotoSansCJKkr-Regular.otf": "6bcb2a0703aa137e874fc2dffa85f6c21ba9a67fa329e81b8c801663af7e992a"
+ },
+ "ranges": [
+  "U+1100-U+11FF",
+  "U+302E-U+302F",
+  "U+A960-U+A97F",
+  "U+D7B0-U+D7FF",
+  "U+3130-U+318F"
+ ],
+ "slices": [
+  {
+   "file": "oh-00.woff2",
+   "src": "NotoSansCJKkr-Regular.otf",
+   "chars": "ᄀᄂᄃᄄᄅᄆᄇᄈᄉᄊᄋᄌᄍᄎᄏᄐᄑᄒᄞᄠᄡᄢᄣᄧᄩᄫᄭᄮᄯᄲᄶᅀᅌᅘᅙᅟᅡᅢᅣᅥᅦᅧᅩᅪᅫᅬᅭᅮᅯᅱᅲᅳᅴᅵᆈᆑᆒᆔᆜᆝᆞᆡᆢᆨᆫᆮᆯᆰᆱᆲᆳᆵᆶᆷᆸᆺᆼᆽᆾᇀᇁᇂᇄᇇᇈᇕᇙᇚᇝᇡᇢᇦᇧᇨᇫᇰᇹ〮〯ㄱ"
+  },
+  {
+   "file": "oh-01.woff2",
+   "src": "NotoSansCJKkr-Regular.otf",
+   "chars": "ㄲㄳㄴㄵㄶㄷㄸㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅃㅄㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣㅥㅭㅱㅸㅺㅼㅽㅾㅿㆁㆄㆆㆈㆉㆋㆌㆍㆎꥸퟅퟗ"
+  }
+ ]
+}

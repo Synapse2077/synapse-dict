@@ -225,7 +225,7 @@ const CHECKS: Check[] = [
       // 归属不明（混进冠词/代词等）时这些信息不许印。判据只看**词形区**，
       // 避免词形字符串恰好在释义里出现而造成假红。
       const formsHtml = html.match(
-        /<section class="entry-section entry-forms">[\s\S]*?<\/section>/)?.[0] ?? '';
+        /<section class="entry-section entry-forms"[^>]*>[\s\S]*?<\/section>/)?.[0] ?? '';
       // React 会把 `'` 转成 `&#x27;` —— 复数形 `freni d'emergenza` 直接比会漏掉。
       const esc = (x: string) => x.replace(/&/g, '&amp;').replace(/</g, '&lt;')
         .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;');

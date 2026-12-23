@@ -103,7 +103,7 @@ body {
 }
 
 body {
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', 'SD Rare Han', sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', 'SD Old Hangul', 'SD Rare Han', sans-serif;
   background: var(--bg);
   background-image: var(--bg-gradient);
   background-attachment: fixed;
@@ -491,7 +491,7 @@ button.brand:focus-visible {
   border-radius: 6px;
   background: var(--surface-soft);
   color: var(--text-secondary);
-  font-family: ui-monospace, 'SF Mono', Menlo, 'SD Rare Han', monospace;
+  font-family: ui-monospace, 'SF Mono', Menlo, 'SD Old Hangul', 'SD Rare Han', monospace;
   font-size: 9.5px;
   font-weight: 700;
   letter-spacing: 0.03em;
@@ -639,14 +639,6 @@ button.brand:focus-visible {
    pointer 是「点得动」的承诺。带 title 的徽标（性别、来源注、汉字表记…）用 `cursor: help`，
    与 `.ru-tilde` 同一套语言；纯展示、没有 title 的徽标保持默认箭头。 */
 .badge[title] { cursor: help; }
-
-/* 角色：地区徽标（de 读音区的「奥地利」）—— 有意**用中性底色**，
-   不跟学科标签抢颜色。写出来是为了「类名存在但没有规则」这件事不再发生，
-   而不是为了改外观：它本来就该等于 `.badge` 基样式。 */
-.badge.region {
-  background: var(--surface-soft);
-  color: var(--text-secondary);
-}
 
 .badge.tag {
   background: var(--surface-soft);
@@ -849,7 +841,7 @@ button.brand:focus-visible {
   /* IPA 需含 ˈ(U+02C8) 等修饰字符的字体：系统字体(SF/Segoe)优先，再退 IPA 专用字体。
      旧值 'Noto Sans' 未加载 → 回退老 Helvetica，缺 IPA 字形导致重音符/连结弧不可见。 */
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Charis SIL',
-    'Doulos SIL', 'Gentium Plus', 'Lucida Grande', 'Arial Unicode MS', 'SD Rare Han', sans-serif;
+    'Doulos SIL', 'Gentium Plus', 'Lucida Grande', 'Arial Unicode MS', 'SD Old Hangul', 'SD Rare Han', sans-serif;
 }
 
 /* ---- Definition sections ---- */
@@ -866,7 +858,9 @@ button.brand:focus-visible {
 .entry-section h3,
 .vi-sec-title,
 .ru-sec-title,
-.ja-kanji-readings h3 {
+.ja-readings h3,
+.ja-kanji-readings h3,
+.ko-readings h3 {
   /* 2026-11-26（用户定）：**层级靠字号与颜色，不靠缩进。**
      原来区块标题 13px 次级灰，而它下面的词性组标题 14px 蓝色 —— **一级比二级还小**，
      读者只能靠颜色猜谁管谁。现在一级 14px / 700 / 主色，二级 13px / 600 / 蓝，
@@ -973,7 +967,7 @@ button.brand:focus-visible {
 .badge.pos {
   background: var(--accent-soft);
   color: var(--accent);
-  font-family: 'Noto Sans', 'SD Rare Han', sans-serif;
+  font-family: 'Noto Sans', 'SD Old Hangul', 'SD Rare Han', sans-serif;
   letter-spacing: 0.02em;
 }
 
@@ -1154,7 +1148,7 @@ button.brand:focus-visible {
 .etym-text,
 .ko-etym-orphan-text,
 .etym-more-body {
-  font-family: Georgia, 'Iowan Old Style', 'Times New Roman', 'SD Rare Han', serif;
+  font-family: Georgia, 'Iowan Old Style', 'Times New Roman', 'SD Old Hangul', 'SD Rare Han', serif;
   font-style: italic;
 }
 .etym-text .sense-src-lang,
@@ -2384,7 +2378,7 @@ button.brand:focus-visible {
   font-weight: 400;
   color: var(--text-secondary);
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Charis SIL',
-    'Doulos SIL', 'Gentium Plus', 'Lucida Grande', 'Arial Unicode MS', 'SD Rare Han', sans-serif;
+    'Doulos SIL', 'Gentium Plus', 'Lucida Grande', 'Arial Unicode MS', 'SD Old Hangul', 'SD Rare Han', sans-serif;
 }
 
 
@@ -2533,7 +2527,6 @@ button.brand:focus-visible {
 .form-row-body .rel-item > .exchange-label { margin-left: -1px; }
 /* 2026-12-15（ja 美化）：词形槽里的原形与活用表去掉外层上边距（槽本身已排）。 */
 .form-row-body .ja-bases { margin-top: 0; }
-.form-row-body .inflection-list { margin-top: 0; }
 .entry-forms .form-row + .form-row { margin-top: 10px; }
 
 .sense-altof .alt-of {
@@ -2575,6 +2568,8 @@ button.brand:focus-visible {
 
 /* 「更多 (N)」在读音列里靠左，不跟着居中。 */
 .ja-readings .phonetic-more-btn { align-self: flex-start; }
+.ja-readings > h3 { margin-bottom: 4px; }
+.ko-readings > h3 { margin-bottom: 4px; }
 
 .ja-reading {
   display: flex;
@@ -2583,6 +2578,40 @@ button.brand:focus-visible {
   gap: 8px;
   font-size: 13.5px;
   line-height: 1.6;
+}
+
+.ja-tip {
+  position: relative;
+  cursor: default;
+}
+.ja-tip::after {
+  content: attr(data-tip);
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  transform: translateX(-50%) translateY(2px);
+  width: max-content;
+  max-width: min(280px, 70vw);
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: var(--text);
+  color: var(--surface);
+  font-size: 11.5px;
+  font-weight: 400;
+  line-height: 1.5;
+  text-align: center;
+  white-space: normal;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.08s ease, transform 0.08s ease;
+  z-index: 20;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+}
+.ja-tip:hover::after {
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(-50%) translateY(0);
 }
 
 /* 假名读音是日语词条页的第一信息 —— 汉字词头单看形不知道怎么念。
@@ -2601,15 +2630,6 @@ button.brand:focus-visible {
   font-size: 12px;
   color: var(--text-tertiary);
   font-style: normal;
-}
-
-/* 2026-12-16（用户定）：正体转写看起来像英文 ⇒ 加一个可见的小号浅灰文字标签标明「罗马音」
-   （读音行与例句都用这一个类；不用单独符号/hover 才知道）。 */
-.ja-romaji-tag {
-  margin-right: 4px;
-  font-size: 10.5px;
-  color: var(--text-tertiary);
-  opacity: 0.85;
 }
 
 .ja-kana-hist {
@@ -2700,21 +2720,35 @@ button.brand:focus-visible {
 /* 声调标记 `[néꜜkò]` ＋ 声调型。`ꜜ` 是下降符，必须与前后字母同基线，
    所以整块用等宽族，避免比例字体把它挤歪。 */
 .ja-pitch {
-  font-family: ui-monospace, SFMono-Regular, Menlo, 'SD Rare Han', monospace;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, 'SD Old Hangul', 'SD Rare Han', monospace;
   font-size: 12.5px;
   color: var(--text-secondary);
   background: var(--surface-soft);
   border-radius: 3px;
-  padding: 0 5px;
+  padding: 0 4px;
 }
 
 /* 🔴 推不准时只印标记不印型（见 `JaReadingRow`），所以这个 `<em>` 经常不在 —— 
-   样式不能依赖它存在。 */
+   样式不能依赖它存在。2026-12-21 用户：声调标记和声调型要像一个整体，
+   不能再被看成两个部分 —— 间距收 2px、型降为同色小字，不另起强调色。 */
 .ja-pitch-type {
-  margin-left: 4px;
+  margin-left: 0;
   font-style: normal;
-  font-size: 11px;
-  color: var(--accent);
+  font-size: 10.5px;
+  color: var(--text-tertiary);
+}
+
+/* 重音核编号（0=平板、1=头高、2=中高…）。与声调型同一个整体里的第二位，
+   数字略深一档、等宽，避免和前面的标记/型混成一串。 */
+.ja-pitch-num {
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
 /* 每个读音行前面那个朗读按钮。
@@ -2772,7 +2806,7 @@ button.brand:focus-visible {
 .ja-pointer { margin-right: 4px; }
 
 /* 原形指针块：原形与语法标签之间要看得出断句。
-   🔴 原来靠 `.ja-pointer-zh` 的 4px margin 分隔 —— `食べる可能敬体` 黏成一坨。
+   🔴 原来原形与语法标签之间没有分隔 —— `食べる可能敬体` 黏成一坨。
    一个词形对同一原形可以有多个语法标签（`食べられます` ＝ 被动敬体 + 可能敬体），
    所以标签做成可重复的小片，不是一句话。 */
 .ja-base {
@@ -2791,26 +2825,10 @@ button.brand:focus-visible {
   white-space: nowrap;
 }
 
-.ja-pointer-zh {
-  margin-left: 4px;
-  font-size: 12px;
-  color: var(--text-tertiary);
-}
-
-/* ---- 活用表 ----
-   一行 ＝ 一格。同格的汉字形与假名形并排（`痛かろ ／ いたかろ`）。 */
-.inflection-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 14px;
-  margin-top: 6px;
-}
-
-.inflection-list li {
-  font-size: 13px;
-  line-height: 1.7;
-}
-
+/* ---- 活用表共享小件 ----
+   `.infl-form` / `.infl-sep` 被 ja / ko 的活用表共用（同格的多个形式并排，
+   用 `／` 隔开）。⚠️ 2026-12-23：`.inflection-list` / `.infl-label` 随 ko
+   改成表格（`ko-infl-table`）后没有视图再用，已删（`gate:css-audit` 死规则）。 */
 .infl-form { white-space: nowrap; }
 
 .infl-sep {
@@ -2818,10 +2836,63 @@ button.brand:focus-visible {
   color: var(--text-tertiary);
 }
 
-.infl-label {
-  margin-left: 5px;
-  font-size: 11px;
+
+/* 日语活用形按功能分六组的表格（2026-12-18，日语专属）。
+   类别列用 rowspan 合并；表单沿用 ru-infl-table 的细边框与字号层级。 */
+.ja-infl-table-wrap {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.ja-infl-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.ja-infl-table th,
+.ja-infl-table td {
+  border: 1px solid var(--border);
+  padding: 4px 10px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.ja-infl-table thead th {
   color: var(--text-tertiary);
+  font-weight: 500;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.ja-infl-table .ja-infl-cat {
+  color: var(--text-secondary);
+  font-weight: 600;
+  font-size: 12px;
+  white-space: nowrap;
+  background: var(--surface-soft);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.ja-infl-table .ja-infl-label {
+  color: var(--text-tertiary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.ja-infl-table .ja-infl-forms .infl-form {
+  display: inline-block;
+}
+
+/* 2026-12-18（用户报「变化形式」与表头不在一条水平线）：表格元素的基线不同于
+   左边的 `.form-row-label`（表格有 1px 边框 + 4px 内边距），改按顶对齐再给标签补
+   同样的上边距，让「变化形式」与「类别 / 活用形 / 词形」处在同一视觉水平线。 */
+.ja-entry .entry-forms .form-row:has(.ja-infl-table) { align-items: start; }
+.ja-entry .entry-forms .form-row:has(.ja-infl-table) > .form-row-label {
+  padding-top: 5px;
+  line-height: 1.6;
 }
 
 /* ---- 例句 ----
@@ -2969,7 +3040,7 @@ button.brand:focus-visible {
       本文件的总规矩是「同一个视觉角色只许有一份声明」⇒ 直接复用，少写一条规则。
       ko 视图已经在用的共用件：`entry-detail`/`entry-section`/`form-list`/
       `inflection-list`/`infl-form`/`infl-sep`/`infl-label`/`phonetic-row`/
-      `phonetic-btn`/`badge.region`/`rel-link`/`rel-plain`/`ja-base`* —— 一个都不重复声明。
+      `phonetic-btn`/`rel-link`/`rel-plain`/`ja-base`* —— 一个都不重复声明。
    ② 剩下的才在这里声明。
 
    ⚠️ **不许用「加一条空规则」把闸弄绿** —— 那是 `[[proxy-metric-gets-optimized]]`。
@@ -2978,7 +3049,7 @@ button.brand:focus-visible {
 
 /* 作用域钩子。本身不画任何东西，只用来把下面几条限制在韩语页内。 */
 .ko-entry {
-  --ko-hanja-font: 'Noto Serif KR', 'Songti SC', 'SD Rare Han', serif;
+  --ko-hanja-font: 'Noto Serif KR', 'Songti SC', 'SD Old Hangul', 'SD Rare Han', serif;
 }
 
 /* ---- 词头旁：罗马字 ----
@@ -3015,30 +3086,115 @@ button.brand:focus-visible {
 .ko-readings {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   margin-bottom: 26px;
 }
 
+/* 2026-12-23（用户定：照 ja 的读音行展现方式）：每行 = 独立圆形朗读按钮 + 内容行
+   （发音形谚文 → IPA → g2p 来源徽标）。不再用 `.phonetic-btn` 胶囊包住整行。 */
 .ko-readings .ko-reading {
   margin-bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+/* 没有发音形谚文 ⇒ 没有朗读按钮；补按钮宽度 + gap（22 + 8）保持左缘对齐。 */
+.ko-reading-nospeak { padding-left: 30px; }
+
+.ko-reading-content {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* 独立圆形朗读按钮（与 ja 的 `.ja-speak` 同一个视觉角色 / 同一套尺寸）。 */
+.ko-speak {
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s;
+}
+
+.ko-speak:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.ko-speak:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.ko-speak:disabled:hover {
+  border-color: var(--border);
+  background: var(--surface-soft);
+}
+
+.ko-speak .phonetic-speaker { width: 12px; height: 12px; }
+
+/* 读音各部分的即时悬浮说明（照 ja G157 的 `.ja-tip`；类名按语种分开，
+   不把 `.ja-tip` 这个语种名借给 ko）。 */
+.ko-tip {
+  position: relative;
+  cursor: default;
+}
+
+.ko-tip::after {
+  content: attr(data-tip);
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  transform: translateX(-50%) translateY(2px);
+  width: max-content;
+  max-width: min(280px, 70vw);
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: var(--text);
+  color: var(--surface);
+  font-size: 11.5px;
+  font-weight: 400;
+  line-height: 1.5;
+  text-align: center;
+  white-space: normal;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.08s ease, transform 0.08s ease;
+  z-index: 20;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+}
+
+.ko-tip:hover::after {
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(-50%) translateY(0);
 }
 
 /* ---- 读音的出处标记：两个方向都要如实说 ----
    🔴 `[[dont-say-source-lacks-what-we-skipped]]`：我们算的与源头给的要在**结构上**
       分开，展示层不许抹平。ko 有 73% 的读音是我们按 표준발음법 算的（G2P）。
-   ⇒ `src-note`＝「不是源头给的」，用**警示色但低饱和**：它是限定条件，不是错误；
-     `endorsed`＝「多版一致」（几份源给出同一个读音），用**认可色**。
-   ⚠️ 两个都做成 `.badge`，字号交给 `.badge` 那条，这里只给颜色 ——
-     `styles.css` 的总规矩：同一个视觉角色只许有一份声明。 */
+   ⇒ `src-note`＝「不是源头给的」，用**警示色但低饱和**：它是限定条件，不是错误。
+   ⚠️ 做成 `.badge`，字号交给 `.badge` 那条，这里只给颜色 ——
+     `styles.css` 的总规矩：同一个视觉角色只许有一份声明。
+   （2026-12-23 用户定：`.badge.endorsed`「多版一致」已从页面撤掉，数据保留。） */
 .badge.src-note {
   background: color-mix(in srgb, #d9822b 14%, transparent);
   color: #d9822b;
-  font-weight: 500;
-}
-
-.badge.endorsed {
-  background: color-mix(in srgb, #2e9e5b 14%, transparent);
-  color: #2e9e5b;
   font-weight: 500;
 }
 
@@ -3055,12 +3211,22 @@ button.brand:focus-visible {
 }
 
 /* 发音形谚文（`읽다` → `익따`）—— ko 独有的一层，是**音变之后的实际读法**。
-   它和 IPA 同在发音按钮里，必须一眼分得开：IPA 是国际记号，这个是韩文。
-   ⇒ 用谚文本身的字重和强调色，不用斜体（谚文没有斜体传统，拉宽反而糊）。 */
+   2026-12-23（照 ja）：读音行的第一信息（对应 ja 的假名），15px 主色 500；
+   IPA 降到辅助层（`.ko-reading .ipa`）。没有发音形谚文时 IPA 升回主信息档。 */
 .ko-hangeul-phonetic {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--accent);
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.ko-reading .ipa {
+  font-size: 12.5px;
+  color: var(--text-tertiary);
+}
+
+.ko-reading-nospeak .ipa {
+  font-size: 15px;
+  color: var(--text);
 }
 
 /* ---- 汉字音区（谚文音节 → 一组汉字）----
@@ -3071,19 +3237,47 @@ button.brand:focus-visible {
   margin-top: 10px;
 }
 
-.ko-hanja-readings .form-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 16px;
+/* 2026-12-23（ko 美化 E）：改成三列表格（汉字 / 音训 / 英文释义）+ >24 条默认折叠
+   （`사` 180 条原来是一堵 13px 字墙）。折叠摘要照活用表：三角 inside，不越进左侧列间距。 */
+.ko-hanja-readings details > summary {
+  list-style-position: inside;
+  cursor: pointer;
 }
 
-/* 🔴 这三个 span 原来**紧挨着印**（`一한 일one`）—— 汉字、音训、英文释义之间
-   一个像素的间隔都没有，那正是 K32 最刺眼的一处。间隔交给 li 的 flex gap。 */
-.ko-hanja-readings .form-list li {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
+.ko-hanja-readings details[open] > summary {
+  margin-bottom: 4px;
+}
+
+.ko-hanja-summary .ko-infl-count {
+  margin-left: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.ko-hanja-table-wrap {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.ko-hanja-table {
+  width: 100%;
+  border-collapse: collapse;
   font-size: 13px;
+  line-height: 1.6;
+}
+
+.ko-hanja-table th,
+.ko-hanja-table td {
+  border: 1px solid var(--border);
+  padding: 4px 10px;
+  text-align: left;
+}
+
+.ko-hanja-table thead th {
+  color: var(--text-tertiary);
+  font-weight: 500;
+  font-size: 11.5px;
+  white-space: nowrap;
 }
 
 /* 汉字本体 —— 这一区的主角，比周围大一档并上衬线体。 */
@@ -3091,6 +3285,7 @@ button.brand:focus-visible {
   font-size: 17px;
   line-height: 1.4;
   font-family: var(--ko-hanja-font);
+  white-space: nowrap;
 }
 
 /* 音训（`한 일` ＝「一个的 일」）：韩语给这个字的训读＋音读，是**韩语侧**的信息。 */
@@ -3172,8 +3367,11 @@ button.brand:focus-visible {
    ⇒ 正确解法是反过来：**不动 `<summary>` 的 display**，只把里面的 `<h3>` 改成
      行内，三个子元素就自然跟在三角后面排成一行，间距用 margin 给。 */
 .ko-inflections details > summary {
-  list-style-position: outside;
-  margin-left: 2px;
+  /* 2026-12-23（ko 美化 B）：`outside` 的 ▶ 画在 summary 盒左侧，正好压到
+     `.form-row-label`「变化形式」的「式」上（实测 label 396–444、details 454 起）；
+     改成 `inside`：三角落在正文盒里，不再越进左侧 10px 列间距。 */
+  list-style-position: inside;
+  margin-left: 0;
 }
 
 .ko-inflections details[open] > summary {
@@ -3225,6 +3423,59 @@ button.brand:focus-visible {
   white-space: nowrap;
 }
 
+/* ---- 活用表：语体分组表格（2026-12-23，ko 美化 C）----
+   63 种 `label_zh` 是「语体/尊敬 + 时制 + 式」的固定拼接 ⇒ 拆成
+   类别（语体，rowspan 合并）/ 活用形（时制+式）/ 词形 三列。
+   与 ja 的活用表同一个视觉角色（细边框、表头 11.5px 三级灰、类别列浅底），
+   但类名独立（`.ko-infl-table`），不借 ja 的类。 */
+.ko-infl-table-wrap {
+  overflow-x: auto;
+  max-width: 100%;
+  margin-top: 6px;
+}
+
+.ko-infl-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.ko-infl-table th,
+.ko-infl-table td {
+  border: 1px solid var(--border);
+  padding: 4px 10px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.ko-infl-table thead th {
+  color: var(--text-tertiary);
+  font-weight: 500;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.ko-infl-table .ko-infl-cat {
+  color: var(--text-secondary);
+  font-weight: 600;
+  font-size: 12px;
+  white-space: nowrap;
+  background: var(--surface-soft);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.ko-infl-table .ko-infl-label {
+  color: var(--text-tertiary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.ko-infl-table .ko-infl-forms .infl-form {
+  display: inline-block;
+}
+
 /* ══════════════════════════════════════════════════════════════════════════
    越南语（vi）—— 第九门。2026-10-03
    ══════════════════════════════════════════════════════════════════════════
@@ -3256,7 +3507,7 @@ button.brand:focus-visible {
   flex-direction: column;
   gap: 18px;
   /* 汉字/喃字表记要上衬线体：喃字笔画比汉字更密，无衬线里糊成一团 */
-  --vi-han-font: 'Noto Serif CJK SC', 'Songti SC', 'SD Rare Han', serif;
+  --vi-han-font: 'Noto Serif CJK SC', 'Songti SC', 'SD Old Hangul', 'SD Rare Han', serif;
 }
 
 /* ---- 词头 ---- */
@@ -3379,7 +3630,7 @@ button.brand:focus-visible {
 }
 
 .vi-ipa {
-  font-family: 'Charis SIL', 'Doulos SIL', 'Gentium Plus', 'SD Rare Han', serif;
+  font-family: 'Charis SIL', 'Doulos SIL', 'Gentium Plus', 'SD Old Hangul', 'SD Rare Han', serif;
   font-size: 15px;
   color: var(--text-secondary);
 }
@@ -3682,10 +3933,10 @@ button.brand:focus-visible {
   vertical-align: 1px;
 }
 /* 重音符是组合字符：字体缺字形时会画成方框 —— 用带完整西里尔扩展的字体栈 */
-.ru-stressed { font-size: 17px; color: var(--text); font-family: 'PT Serif', 'Noto Serif', Georgia, 'SD Rare Han', serif; }
+.ru-stressed { font-size: 17px; color: var(--text); font-family: 'PT Serif', 'Noto Serif', Georgia, 'SD Old Hangul', 'SD Rare Han', serif; }
 .ru-prons { display: inline-flex; flex-wrap: wrap; gap: 8px; }
 .ru-prons-form { font-size: 13px; color: var(--text-secondary); margin-bottom: 6px; }
-.ru-ipa { font-family: 'Charis SIL', 'Doulos SIL', 'Gentium Plus', 'SD Rare Han', serif; font-size: 15px; color: var(--text-secondary); }
+.ru-ipa { font-family: 'Charis SIL', 'Doulos SIL', 'Gentium Plus', 'SD Old Hangul', 'SD Rare Han', serif; font-size: 15px; color: var(--text-secondary); }
 .ru-senses { margin: 0; padding-left: 1.4em; display: flex; flex-direction: column; gap: 12px; }
 .ru-sense { line-height: 1.6; }
 .ru-zh { color: var(--text); font-size: 15px; margin-right: 8px; }

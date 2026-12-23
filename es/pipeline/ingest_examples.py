@@ -76,6 +76,7 @@ CREATE TABLE IF NOT EXISTS example (
   src_lang        TEXT,             -- 上一列是什么语言
   src             TEXT NOT NULL,    -- 哪个版本给的
   tags            TEXT,             -- B31：源头例句标签（`|` 分隔，受控值域见 example_tags.py）
+  hidden          INTEGER NOT NULL DEFAULT 0,  -- 2026-12-22 G174：缺中文例句审计隐藏非例句
   UNIQUE(word, text)
 )
 """

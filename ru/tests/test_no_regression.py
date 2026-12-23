@@ -118,7 +118,8 @@ CHECKS = [
     ("P4", "可出版义项", "SELECT COUNT(*) FROM sense WHERE hidden=0", 630612,
      "2026-11-07 R3 ＋4,814：zh-s 纸质词典洗出释义放出 4,881 −在印改藏 79（元描述／指针／乱码／洗不出）"
      "−撤下破例 26（词元有了中文版自己的释义，破例条件不再成立）。2026-11-02 R19 −2：移出不是俄语的词头 `且聽下回分解`（它的 2 条义项）。5a 落库 ＋ 5b 破例 11,496。`--rebuild` 改判据会动它"),
-    ("P5", "🔴 付费：5b+5c 模型中文释义", "SELECT COUNT(*) FROM sense_gloss WHERE src='model:deepseek-v4-flash'", 515663,
+    # 2026-12-21 G170：补 raw-tag 177 条 → 515663→515834；2026-12-22 G171 又补 228 条 → 516062
+    ("P5", "🔴 付费：5b+5c 模型中文释义", "SELECT COUNT(*) FROM sense_gloss WHERE src='model:deepseek-v4-flash'", 516062,
      "2026-11-07 R3 −26：撤下的破例义项挂着的模型中文（`translate_glosses.py --prune-xl`；**钱没丢**，"
      "译文仍在 `xl-` 答案文件里按 `sense_src.id` 存，页面再变空白时 `--load` 原样收回）。5b 331,639（≈106 元）＋ 5c 184,050（2026-10-26，≈59 元，答案 `ru-C1`/`en-C1`）。**少一条都是付费数据丢了**"
      "（答案文件在 `data/work/ru/gloss_zh/`，可按 id 回收）"),

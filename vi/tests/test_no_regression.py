@@ -92,7 +92,9 @@ READ_PATH = [
 
     ("P2", "例句：写入列 vs 展示层（`x.hidden = 0`）",
      "SELECT COUNT(*) FROM example",
-     "SELECT COUNT(*) FROM example WHERE hidden = 0", 2093,
+     "SELECT COUNT(*) FROM example WHERE hidden = 0", 2102,
+     "🔴 **基线 2,093 → 2,102（2026-12-22，G174）**：缺中文例句审计把 9 条非例句 hidden=1"
+     "（`scripts/hide_example_gap_noise.py`；这 9 条没有中文，隐藏后读者口径缺口归零）。"
      "🔴 **基线 2,092 → 2,093（2026-11-01）**：`Cao đình'''` 去掉粗体标记后与词头逐字相同 ⇒ 例句层既有规则判 `same-as-headword` 隐藏（2026-11-01，B21 顺带逮到的 wiki 标记残渣）。"
      "🔴 **基线 2,059 → 2,092（2026-10-30，B29 的连带）**：多折的 523 条义项把例句并到同一格，W24 又隐藏 33 条重复。"
      "🔴 **基线 2,057 → 2,059（2026-10-06，W20 结清）**：fr 版 2 条 JS 实参残渣"
@@ -174,7 +176,8 @@ READ_SCALE = [
 
     ("P7", "W10：带 `ref`（出处）的出版例句",
      "SELECT COUNT(*) FROM example WHERE hidden = 0 AND ref IS NOT NULL"
-     " AND TRIM(ref) <> ''", 5296,
+     " AND TRIM(ref) <> ''", 5291,
+     "🔴 **基线 5,296 → 5,291（2026-12-22，G174）**：隐藏的 9 条非例句里 5 条带 ref。"
      "🔴 **基线 5,274 → 5,296（2026-11-02，W21）**：+22，出处判据第四次收窄（汉喃文献的叶码 `page 6b`/`folio 13b`、"
      "`published in 1998 by …`、`translated into English as …`）⇒ 22 条首行出处从出版正文搬进 `ref`，22 条的 `ref` 原先全是空的。"
      "🔴 **基线 5,282 → 5,274（2026-10-30，B29 的连带）**：那 33 条里 8 条带中文格式的出处，同格留下来那条都带同一出处的英文格式（逐条对过：`Exodus 20:2`、`Mạnh Quân`…）⇒ 读者仍看得到出处，只是不印两遍。"

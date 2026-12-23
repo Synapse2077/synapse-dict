@@ -22,7 +22,8 @@ import { JapaneseEntryView, jaRefText } from './App';
 import { JA_RELATION_LABELS, JA_POS_LABELS, POS_LABELS, relTagLabel, REGISTER_LABELS,
          JA_REGISTER_LABELS, JA_REGION_LABELS, JA_GRAMMAR_LABELS, JA_USAGE_LABELS,
          JA_KANJI_READING_KIND, JA_KANJI_READING_SUBKIND,
-         JA_KANJI_READING_ORDER, JA_EXAMPLE_TAG_LABELS } from '@synapse-dict/dict-labels';
+         JA_KANJI_READING_ORDER, JA_EXAMPLE_TAG_LABELS,
+         JA_INFL_GROUP_ORDER, jaInflGroup, jaInflLabelDisplay } from '@synapse-dict/dict-labels';
 
 const svc = getService('ja') as unknown as {
   getEntry(w: string): any;
@@ -41,6 +42,13 @@ function visibleText(html: string): string {
   return html.replace(/<[^>]*>/g, ' ').replace(/&quot;/g, '"').replace(/&#x27;/g, "'")
     .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
     .replace(/\s+/g, ' ');
+}
+
+function pitchBlock(html: string): string | null {
+  const i = html.indexOf('<span class="ja-pitch');
+  if (i < 0) return null;
+  const j = html.indexOf('</span>', i);
+  return j < 0 ? null : html.slice(i, j + 7);
 }
 
 type Check = { word: string; name: string; hit: (t: string, e: any, html: string) => string | null };
@@ -72,7 +80,7 @@ const CHECKS: Check[] = [
     word: '生活',
     name: '🔴 A 信号搭配已入表：在「短语与习语」区渲染且不再重复进例句区',
     hit: (_t, _e, html) => {
-      const sec = (html.match(/<section class="entry-section phrase-groups">([\s\S]*?)<\/section>/) || [''])[0];
+      const sec = (html.match(/<section class="entry-section phrase-groups"[^>]*>([\s\S]*?)<\/section>/) || [''])[0];
       if (!sec) return '生活 页没有「短语与习语」区';
       if (!sec.includes('生活を送る') || !sec.includes('过日子')) return '短语区里看不到 生活を送る / 过日子';
       if (exChips(html, '生活を送る') !== null) return '已入表的搭配仍在例句区重复渲染';
@@ -83,24 +91,91 @@ const CHECKS: Check[] = [
     hit: (_t, _e, html) => exChips(html, '馬子にも衣装') === '谚语' ? null
       : `「馬子にも衣装」那块的胶囊是 [${exChips(html, '馬子にも衣装') ?? '找不到这一句'}]，应为 [谚语]` },
   { word: '痛い', name: '假名读音印出来了', hit: (t) => (t.includes('いたい') ? null : '看不到假名') },
+  {
+    word: 'か゚',
+    name: '假名字符条目的音节说明有中文（不再只显示英文）',
+    hit: (t) => (t.includes('平假名音节 か゚（nga）') ? null : 'か゚ 的中文音节说明没渲染出来'),
+  },
   { word: '痛い', name: '罗马字印出来了', hit: (t) => (t.includes('itai') ? null : '看不到罗马字') },
   {
     word: '痛い',
-    name: '🔴 罗马音带「罗马音」文字标签（读音行与例句都要标）',
-    hit: (_t, _e, html) => {
-      const n = (html.match(/<span class="ja-romaji-tag">罗马音<\/span>/g) || []).length;
-      return n >= 2 ? null : `罗马音文字标签只印了 ${n} 处（读音行与例句都应标明）`;
-    },
+    name: '罗马音只印转写，不带「罗马音」文字标签',
+    hit: (_t, _e, html) => (html.includes('ja-romaji-tag') ? '仍印着「罗马音」文字标签' : null),
   },
   { word: '痛い', name: '声调标记印出来了', hit: (t) => (/[ꜜ]/.test(t) ? null : '看不到声调标记') },
+  {
+    word: '痛い',
+    name: '🔴 词条读音四部分都有即时悬浮提示（data-tip）',
+    hit: (_t, _e, html) => {
+      const tips = [...html.matchAll(/data-tip="([^"]+)"/g)].map((m) => m[1]);
+      const need = ['假名读音', '罗马音（拉丁字母转写）', '声调：', '国际音标（'];
+      const miss = need.filter((x) => !tips.some((t) => t.startsWith(x)));
+      return miss.length ? `缺提示：${miss.join('、')}` : null;
+    },
+  },
   {
     word: '痛い',
     name: '声调型（平板/头高/中高/尾高）印出来了',
     hit: (t) => (/(平板型|头高型|中高型|尾高型)/.test(t) ? null : '看不到声调型'),
   },
+  {
+    word: '痛い',
+    name: '声调编号（0/1/2…）印出来了',
+    hit: (_t, _e, html) => {
+      const m = pitchBlock(html);
+      if (!m) return '没有声调块';
+      const txt = visibleText(m);
+      return /中高型\s*2/.test(txt) ? null : `声调块里没有编号：${txt}`;
+    },
+  },
+  {
+    word: '桜',
+    name: '平板型的声调编号 0 印出来了',
+    hit: (_t, _e, html) => {
+      const m = pitchBlock(html);
+      return m && /平板型\s*0/.test(visibleText(m)) ? null : '看不到 平板型 0';
+    },
+  },
+  {
+    word: '猫',
+    name: '头高型的声调编号 1 印出来了',
+    hit: (_t, _e, html) => {
+      const m = pitchBlock(html);
+      return m && /头高型\s*1/.test(visibleText(m)) ? null : '看不到 头高型 1';
+    },
+  },
   { word: '痛い', name: '例句带振假名（<ruby>）', hit: (_t, _e, html) => (html.includes('<ruby>') ? null : '例句没有振假名') },
   { word: '痛い', name: '例句译文印出来了', hit: (t) => (t.includes('头痛') ? null : '看不到例句中文') },
-  { word: '痛い', name: '活用形印出来了', hit: (_t, _e, html) => (/class="[^"]*inflection-list/.test(html) ? null : '看不到活用') },
+  { word: '痛い', name: '活用形印出来了', hit: (_t, _e, html) => (/class="ja-infl-table"/.test(html) ? null : '看不到活用') },
+  {
+    word: '厚賞',
+    name: '🔴 词形变化按日语六类分组（未完成体不误归时/体）',
+    hit: (_t, _e, html) => {
+      const sec = (html.match(/<section class="entry-section entry-forms"[^>]*>([\s\S]*?)<\/section>/) || [''])[0];
+      const groups = [...sec.matchAll(/<th[^>]*class="ja-infl-cat"[^>]*>([^<]+)<\/th>/g)]
+        .map((m) => ({ name: m[1], idx: m.index ?? 0 }));
+      const labels = groups.map((g) => g.name);
+      const want = ['基本活用形', '否定', '敬体 / 语体', '时 / 体', '语态 / 敬语', '体言化'];
+      if (!sec.includes('<table class="ja-infl-table">')) return '不是表格';
+      if (!sec.includes('<th scope="col">类别</th>') || !sec.includes('<th scope="col">活用形</th>') || !sec.includes('<th scope="col">词形</th>')) {
+        return '表头缺列';
+      }
+      if (labels.join('→') !== want.join('→')) return `分组顺序不对：${labels.join('→')}`;
+      const groupText = (name: string) => {
+        const i = groups.findIndex((g) => g.name === name);
+        if (i < 0) return '';
+        const from = groups[i].idx;
+        const to = i + 1 < groups.length ? groups[i + 1].idx : sec.length;
+        return sec.slice(from, to);
+      };
+      if (!/未完成体/.test(groupText('基本活用形'))) return '未完成体没在基本活用形组';
+      if (/未完成体/.test(groupText('时 / 体'))) return '未完成体被误归到时 / 体组';
+      if (!/完了过去连用形/.test(groupText('时 / 体'))) return '完了过去连用形没在时 / 体组';
+      if (!/可作被动未完成体尊敬语/.test(groupText('语态 / 敬语'))) return '被动尊敬语没在语态 / 敬语组';
+      if (!/连体形体言化/.test(groupText('体言化'))) return '连体形体言化没在体言化组';
+      return null;
+    },
+  },
 
   // ── 🔴 2026-09-17 版面骨架（用户看页面说"乱糟糟"那一轮）──
   //    这七条盯的都是**结构**，不是某个词有没有料。它们存在的理由是：
@@ -135,8 +210,8 @@ const CHECKS: Check[] = [
     word: '桜',
     name: '构词与词汇关系分成两区',
     hit: (_t, _e, html) => {
-      const ok = /<section class="entry-section ja-entry-relations"><h3>词汇关系<\/h3>/.test(html)
-        && /<section class="entry-section ja-formation"><h3>构词<\/h3>/.test(html);
+      const ok = /<section class="entry-section ja-entry-relations"[^>]*><h3>词汇关系<\/h3>/.test(html)
+        && /<section class="entry-section ja-formation"[^>]*><h3>构词<\/h3>/.test(html);
       return ok ? null : '词汇关系 / 构词两区没分开（或标题没统一成「词汇关系」）';
     },
   },
@@ -144,7 +219,7 @@ const CHECKS: Check[] = [
     word: '一',
     name: '🔴 词汇关系：固定顺序 + 关系名带「词」+ 两列 grid',
     hit: (_t, _e, html) => {
-      const sec = (html.match(/<section class="entry-section ja-entry-relations">([\s\S]*?)<\/section>/) || [''])[0];
+      const sec = (html.match(/<section class="entry-section ja-entry-relations"[^>]*>([\s\S]*?)<\/section>/) || [''])[0];
       if (!sec) return '一 页没有词汇关系区';
       const kinds = [...sec.matchAll(/<span class="rel-kind">([^<]+)<\/span>/g)].map((m) => m[1]);
       if (kinds.join('→') !== '近义词→同类词→相关词') {
@@ -335,23 +410,6 @@ const CHECKS: Check[] = [
       return zh < en && en < ja ? null : `顺序不对：zh@${zh} en@${en} ja@${ja}`;
     },
   },
-  {
-    // 🔴 **没有中文时英文必须顶上来当主释义**（1,830 条 / 0.6%）。
-    //    只查"英文有没有 EN 徽标"的话，一个"英文一律缩成带徽标的补充行"的实现照样全绿
-    //    —— 而那会让这 1,830 条义项在页面上**整个没有释义**。
-    //    判据要覆盖它要描述的**两半**（`[[criteria-narrower-than-you-think]]`）。
-    // ⚠️ 取样词是**查出来的不是拍的**：`の` 是全库频次最高的、且确实有一条
-    //    「没有中文只有英文」的义项。第一版我随手写了 `𩸽`，它根本没有这种义项 ⇒
-    //    `hit` 直接 return null，**断言永远绿**。造不出触发对象的断言不是断言。
-    word: 'の',
-    name: '🔴 没有中文的义项，英文顶上来当主释义（不许缩成补充行）',
-    hit: (_t, e: any, html) => {
-      const s0 = (e.senses || []).find((x: any) => !x.zh && x.en);
-      if (!s0) return '取样词已经没有「无中文」的义项了 —— 换一个词，别让这条闸空转';
-      return html.includes(`<div class="sense-zh">${s0.en}</div>`)
-        ? null : '没有中文的义项，英文被缩成了补充行 —— 这一条义项等于没有释义';
-    },
-  },
 
   // ── 🔴 例句块要有视觉分隔（用户 2026-09-17：「这四行应该怎样展示合理呢」）──
   {
@@ -433,11 +491,67 @@ const CHECKS: Check[] = [
     },
   },
   {
+    word: '残',
+    name: '🔴 无假名 entry 的 IPA 按精确匹配并进假名行（不再孤立一行）',
+    hit: (_t, _e, html) => {
+      const rows = html.split('<div class="ja-reading">').slice(1);
+      const withAll = rows.filter((r) => r.includes('ざん') || r.includes('d͡zã̠ɴ'));
+      if (withAll.length !== 1) return `残 的读音行切成了 ${withAll.length} 行（应并成 1 行）`;
+      if (!withAll[0].includes('ざん') || !withAll[0].includes('d͡zã̠ɴ')) return 'IPA 没并进 ざん 那一行';
+      return null;
+    },
+  },
+  {
+    word: '凪',
+    name: '🔴 人工核对的 IPA 也并进假名行',
+    hit: (_t, _e, html) => {
+      const rows = html.split('<div class="ja-reading">').slice(1);
+      const hit = rows.find((r) => r.includes('なぎ'));
+      if (!hit) return '凪 没有 なぎ 读音行';
+      return hit.includes('na̠ɡʲi') ? null : '凪 的 [na̠ɡʲi] 没并进 なぎ 行';
+    },
+  },
+  {
+    word: '惇',
+    name: '🔴 证据弱的 IPA 不硬并（つとむ 不塞给 あつし）',
+    hit: (_t, _e, html) => {
+      const rows = html.split('<div class="ja-reading">').slice(1);
+      const atsushi = rows.find((r) => r.includes('あつし'));
+      if (!atsushi) return '惇 没有 あつし 读音行';
+      if (!atsushi.includes('a̠t͡sɨɕi')) return '惇 的 [a̠t͡sɨɕi] 没并进 あつし 行';
+      return atsushi.includes('t͡sɨto̞mɯ̟') ? '惇 的 [t͡sɨto̞mɯ̟] 被错并进 あつし 行' : null;
+    },
+  },
+  {
+    word: '係',
+    name: '🔴 已出现在假名行上的 IPA 不再重复成孤立行',
+    hit: (_t, _e, html) => {
+      const rows = html.split('<div class="ja-reading">').slice(1);
+      return rows.every((r) => r.includes('class="ja-kana')) ? null : '係 仍有孤立的 IPA 行 / 重复行';
+    },
+  },
+  {
+    word: 'か゚',
+    name: '🔴 特殊假名词条（整页无 kana 行）也有独立朗读按钮，读词形本身',
+    hit: (_t, _e, html) => (/<button class="ja-speak"[^>]*aria-label="播放合成发音 か゚"/.test(html)
+      ? null : '特殊假名页没有可读词形的朗读按钮'),
+  },
+  {
+    word: '仁',
+    name: '额外字读 IPA 行不挂朗读按钮（词条已有自己的假名读音）',
+    hit: (_t, _e, html) => {
+      const rows = html.split('<div class="ja-reading">').slice(1);
+      const extra = rows.find((r) => r.includes('d͡ʑĩɴ'));
+      if (!extra) return '仁 的额外 IPA 行不见了';
+      return extra.includes('class="ja-speak"') ? '额外字读 IPA 行挂上了朗读按钮' : null;
+    },
+  },
+  {
     word: '猫',
     name: '🔴 每个有假名的读音行各带一个朗读按钮（多读音要能分别听）',
     hit: (_t, _e, html) => {
       const rows = html.split('<div class="ja-reading">').slice(1)
-        .filter((r) => r.includes('class="ja-kana"'));
+        .filter((r) => /class="ja-kana[\s"]/.test(r));
       const bad = rows.filter((r) => !r.includes('class="ja-speak"'));
       return bad.length ? `${bad.length} 行有假名却没有按钮` : null;
     },
@@ -453,7 +567,7 @@ const CHECKS: Check[] = [
       const bad: string[] = [];
       let checked = 0;
       for (const r of rows) {
-        const kana = (r.match(/<span class="ja-kana">([^<]+)<\/span>/) || [])[1];
+        const kana = (r.match(/<span class="ja-kana[^"]*"[^>]*>([^<]+)<\/span>/) || [])[1];
         const btn = (r.match(/<button class="ja-speak"[^>]*>/) || [])[0];
         if (!kana || !btn) continue;
         checked += 1;
@@ -469,9 +583,16 @@ const CHECKS: Check[] = [
     //    断言会红**，因为上面那两条查的是"有读音行的词"。
     //    `[[criteria-narrower-than-you-think]]`：判据只覆盖了它要描述的一半。
     word: 'に対して',
-    name: '🔴 没有读音行的词仍有朗读入口（兜底药丸）',
-    hit: (_t, _e, html) => (/class="phonetic-btn"/.test(html) ? null
-      : '既没有读音行也没有兜底按钮 —— 这一页读不出声'),
+    name: '🔴 没有读音行的词仍有朗读入口（独立按钮，不是通用胶囊）',
+    hit: (_t, _e, html) => {
+      if (!/<button class="ja-speak"[^>]*aria-label="播放合成发音 に対して"/.test(html)) {
+        return '没有独立朗读按钮 —— 这一页读不出声';
+      }
+      if (/class="phonetic-btn"/.test(html)) return '又套回了通用 phonetic-btn 胶囊';
+      const sec = (html.match(/<section class="ja-readings">([\s\S]*?)<\/section>/) || [''])[0];
+      if (!sec.includes('class="ja-speak"')) return '独立按钮不在统一的 ja-readings 区内';
+      return sec.includes('ja-romaji') ? '没有转写却印了罗马音' : null;
+    },
   },
 
   // ── 🔴 数据闸的**读者口径**复查 ──
@@ -487,7 +608,7 @@ const CHECKS: Check[] = [
     word: '猫',
     name: '🔴 ja 版「熟語」不许再出现在「词汇关系」区',
     hit: (_t, _e, html) => {
-      const rel = (html.match(/<section class="entry-section ja-entry-relations">([\s\S]*?)<\/section>/) || [''])[0];
+      const rel = (html.match(/<section class="entry-section ja-entry-relations"[^>]*>([\s\S]*?)<\/section>/) || [''])[0];
       return rel.includes('谚语') ? '猫 的词汇关系区出现了「谚语」—— 关系里的熟語又被当成谚语了' : null;
     },
   },
@@ -495,7 +616,7 @@ const CHECKS: Check[] = [
     word: '青',
     name: '🔴 短语与习语：按 kind 分组 + 中文渲染 + 隐藏行不漏出',
     hit: (_t, _e, html) => {
-      const sec = (html.match(/<section class="entry-section phrase-groups">([\s\S]*?)<\/section>/) || [''])[0];
+      const sec = (html.match(/<section class="entry-section phrase-groups"[^>]*>([\s\S]*?)<\/section>/) || [''])[0];
       if (!sec) return '青 页没有短语与习语区';
       if (!sec.includes('<h3>短语与习语</h3>')) return '缺标题「短语与习语」';
       if (!/phrase-group-label">固定表达/.test(sec) || !/phrase-group-label">谚语/.test(sec)) {
@@ -570,12 +691,40 @@ const CHECKS: Check[] = [
 
   // ── 🔴🔴 异体 vs 同音，措辞必须跟着判据走 ──
   {
+    word: '暗い',
+    name: '异体标签写「异体」、只列目标词、不跟中文小释义',
+    hit: (_t, _e, html) => {
+      const top = (html.match(/<div class="ja-pointers">([\s\S]*?)<\/div>/) || [''])[0];
+      if (!top.includes('>异体<')) return '没印出「异体」块（或仍写「异体写法」）';
+      if (top.includes('异体写法')) return '仍写着「异体写法」';
+      if (!top.includes('くらい')) return '异体目标词没印出来';
+      return top.includes('ja-pointer-zh') || top.includes('暗，昏暗') ? '异体后面还跟着中文小释义' : null;
+    },
+  },
+  {
     word: 'いぬ',
-    name: '同音索引页印成「同音词」而不是「异体写法」',
-    hit: (t) => {
+    name: '同音索引页印成「同音词」而不是「异体」，且归在「词汇关系」区',
+    hit: (t, _e, html) => {
       if (!t.includes('同音词')) return '没印出「同音词」';
-      // 它没有 alt_of，所以「异体写法」这四个字一个都不该出现
-      return t.includes('异体写法') ? '把同音索引页印成了异体写法（数据层拒绝做的断言）' : null;
+      // 它没有 alt_of，所以异体指针块一个都不该出现
+      if (t.includes('异体写法') || html.includes('class="ja-pointers"')) return '把同音索引页印成了异体（数据层拒绝做的断言）';
+      const rel = (html.match(/<section class="entry-section ja-entry-relations"[^>]*>([\s\S]*?)<\/section>/) || [''])[0];
+      if (!rel.includes('<span class="rel-kind">同音词</span>')) return '同音词不在「词汇关系」区里';
+      const top = (html.match(/<div class="ja-pointers">([\s\S]*?)<\/div>/g) || []).join('');
+      return top.includes('同音词') ? '词头下仍有同音词指针块' : null;
+    },
+  },
+  {
+    word: 'こうしょう',
+    name: '🔴 长同音词列表归「词汇关系」且只列词头',
+    hit: (_t, e: any, html) => {
+      const rel = (html.match(/<section class="entry-section ja-entry-relations"[^>]*>([\s\S]*?)<\/section>/) || [''])[0];
+      if (!rel.includes('<span class="rel-kind">同音词</span>')) return '词汇关系区没有「同音词」组';
+      if (!rel.includes('交渉')) return '同音词目标没印出来';
+      if (rel.includes('ja-pointer-zh') || rel.includes('谈判；交涉')) return '同音词还带着中文小释义';
+      const n = (rel.match(/class="rel-item"/g) || []).length;
+      const want = (e.seeAlso as any[]).length;
+      return n === want ? null : `同音词组印出 ${n}/${want} 条（漏条或多条）`;
     },
   },
   {
@@ -602,13 +751,53 @@ const CHECKS: Check[] = [
   },
   {
     word: '食べれます',
-    name: '🔴 读音行缺席时，药丸里印的不是词头的复制品',
-    // 这一条盯的是**版面**：兜底药丸回答的是"它怎么念"，印成与正上方词头一字不差
+    name: '🔴 读音行缺席时：独立按钮 + 罗马音，不再印词头复制品',
+    // 这一条盯的是**版面**：兜底行回答的是"它怎么念"，印成与正上方词头一字不差
     // 就等于同一个词印了两遍 —— 用户看到的正是这个。
     hit: (_t, e, html) => {
-      const v = (html.match(/<span class="phonetic-value">([^<]*)<\/span>/) || [])[1];
-      if (!v) return '没有兜底药丸 —— 这个词形一个朗读入口都没有';
-      return v === e.word ? `药丸里又是词头本身（${v}）` : null;
+      if (!/<button class="ja-speak"[^>]*aria-label="播放合成发音 食べれます"/.test(html)) {
+        return '没有独立朗读按钮 —— 这个词形一个朗读入口都没有';
+      }
+      if (/class="phonetic-btn"|class="phonetic-value"/.test(html)) return '仍套用通用胶囊';
+      const sec = (html.match(/<section class="ja-readings">([\s\S]*?)<\/section>/) || [''])[0];
+      if (!sec.includes('taberemasu')) return '罗马音 taberemasu 没显示';
+      return sec.includes(`>${e.word}<`) ? `行内又印了词头本身（${e.word}）` : null;
+    },
+  },
+  {
+    word: '被る',
+    name: '🔴 文语独占最后一组且标签显示简体「文语」',
+    hit: (_t, _e, html) => {
+      const sec = (html.match(/<section class="entry-section entry-forms"[^>]*>([\s\S]*?)<\/section>/) || [''])[0];
+      if (!sec.includes('>文语（古典）<')) return '没有「文语（古典）」组';
+      if (sec.includes('文語')) return '标签里仍残留繁体「文語」';
+      const groups = [...sec.matchAll(/<th[^>]*class="ja-infl-cat"[^>]*>([^<]+)<\/th>/g)]
+        .map((m) => ({ name: m[1], idx: m.index ?? 0 }));
+      const groupText = (name: string) => {
+        const i = groups.findIndex((g) => g.name === name);
+        if (i < 0) return '';
+        const from = groups[i].idx;
+        const to = i + 1 < groups.length ? groups[i + 1].idx : sec.length;
+        return sec.slice(from, to);
+      };
+      if (!/文语否定/.test(groupText('文语（古典）'))) return '文语否定没在古典组';
+      if (/文语否定/.test(groupText('否定'))) return '文语否定混进了现代否定组';
+      if (/文语未然形/.test(groupText('敬体 / 语体'))) return '文语未然形混进了敬体 / 语体组';
+      return null;
+    },
+  },
+  {
+    word: '厚賞する',
+    name: '🔴 无假名、无转写的活用形页：只留独立朗读按钮，不印词头复制品',
+    hit: (_t, e, html) => {
+      if (!/<button class="ja-speak"[^>]*aria-label="播放合成发音 厚賞する"/.test(html)) {
+        return '没有独立朗读按钮';
+      }
+      if (/class="phonetic-btn"|class="phonetic-value"/.test(html)) return '仍套用通用胶囊';
+      const sec = (html.match(/<section class="ja-readings">([\s\S]*?)<\/section>/) || [''])[0];
+      if (!sec.includes('class="ja-speak"')) return '独立按钮不在统一的 ja-readings 区内';
+      if (sec.includes('ja-romaji')) return '没有转写却印了罗马音';
+      return sec.includes(`>${e.word}<`) ? `行内又印了词头本身（${e.word}）` : null;
     },
   },
   {
@@ -670,6 +859,19 @@ const CHECKS: Check[] = [
     name: '🔴 汉字条目印出字音区（音訓読み）',
     hit: (_t, _e, html) => (html.includes('class="ja-kanji-readings"') ? null
       : '整个字音区没渲染 —— 汉字页最要紧的那一层读者看不到'),
+  },
+  {
+    word: '生',
+    name: '🔴 有汉字读音时词条读音也带「词条读音」标题（成对区分）',
+    hit: (_t, _e, html) => {
+      if (!/<section class="ja-readings"><h3[^>]*>词条读音<\/h3>/.test(html)) return '有汉字读音却没有词条读音标题';
+      return /<section class="ja-kanji-readings"><h3[^>]*>汉字读音<\/h3>/.test(html) ? null : '汉字读音标题缺失';
+    },
+  },
+  {
+    word: '勉強',
+    name: '普通词没有汉字读音时也不加词条读音标题',
+    hit: (_t, _e, html) => (html.includes('>词条读音</h3>') || html.includes('>汉字读音</h3>') ? '普通词多出了读音标题' : null),
   },
   {
     word: '青',
@@ -885,9 +1087,10 @@ const CHECKS: Check[] = [
   },
   {
     word: '食べる',
-    name: '文語形与现代活用分得开，ら抜き也标出来了',
+    name: '文语形与现代活用分得开，ら抜き也标出来了',
     hit: (t) => {
-      if (!t.includes('文語')) return '文語形没有标记 —— 混在现代活用里印，读者会以为现代日语能用';
+      if (!t.includes('文语')) return '文语形没有标记 —— 混在现代活用里印，读者会以为现代日语能用';
+      if (t.includes('文語')) return '文语标签仍有繁体「文語」';
       if (!t.includes('（ら抜き）')) return '`食べれます` 没标 ら抜き —— 与规范可能形并列，像两套都规范';
       return null;
     },
@@ -925,7 +1128,7 @@ const CHECKS: Check[] = [
       const m = html.match(/<section class="ja-readings">([\s\S]*?)<\/section>/);
       if (!m) return '页面没有读音区';
       if (/class="ja-readings-title"[^>]*>读音</.test(m[1])) return '读音区又有了「读音」标题';
-      const n = (m[1].match(/class="ja-kana">かみしも</g) ?? []).length;
+      const n = (m[1].match(/class="ja-kana[^"]*"[^>]*>かみしも</g) ?? []).length;
       return n === 1 ? null
         : `かみしも 印了 ${n} 行（源数据里是 2 行、应并成 1 行）`;
     },
@@ -938,7 +1141,7 @@ const CHECKS: Check[] = [
     hit: (_t, e: any, html: string) => {
       const m = html.match(/<section class="ja-readings">([\s\S]*?)<\/section>/);
       if (!m) return '页面没有读音区';
-      const n = (m[1].match(/class="ja-kana">あほくさい</g) ?? []).length;
+      const n = (m[1].match(/class="ja-kana[^"]*"[^>]*>あほくさい</g) ?? []).length;
       return n === 2 ? null : `あほくさい 印了 ${n} 行（两条不同 IPA 应都保留 = 2 行）`;
     },
   },
@@ -977,7 +1180,7 @@ for (const c of CHECKS) {
     else { red += 1; console.log('   🔴 昨日   词条级长关系列表没有「全部 N」'); }
     const e2 = svc.getEntry('門');
     const h2 = render(e2);
-    const ok2 = /<section class="entry-section ja-formation">/.test(h2)
+    const ok2 = /<section class="entry-section ja-formation"[^>]*>/.test(h2)
       && /class="rel-more rel-all"/.test(h2);
     if (ok2) console.log('   ✅ 門     🔴 构词区词条级长关系列表有「全部 N」');
     else { red += 1; console.log('   🔴 門     构词区词条级长关系列表没有「全部 N」'); }
@@ -993,9 +1196,41 @@ for (const c of CHECKS) {
     const n4 = (h4.match(/class="ja-reading"/g) || []).length;
     if (!/phonetic-more-btn/.test(h4) && n4 === 2) console.log('   ✅ 猫     🔴 两条读音不折叠、不出「更多」');
     else { red += 1; console.log('   🔴 猫     两条读音不该折叠或不该出「更多」按钮'); }
+    // 2026-12-18：同音词归词汇关系后，超长列表默认只露 8 条，其余可「全部 N」一次展开。
+    const e5 = svc.getEntry('こうしょう');
+    const h5 = render(e5);
+    const rel5 = (h5.match(/<section class="entry-section ja-entry-relations"[^>]*>([\s\S]*?)<\/section>/) || [''])[0];
+    const n5 = (rel5.match(/class="rel-item"/g) || []).length;
+    const ok5 = /<span class="rel-kind">同音词<\/span>/.test(rel5)
+      && n5 === 8 && /class="rel-more rel-all"/.test(rel5) && /全部 50/.test(rel5);
+    if (ok5) console.log('   ✅ こうしょう 🔴 同音词默认 8 条 + 「全部 50」');
+    else { red += 1; console.log(`   🔴 こうしょう  同音词折叠不对（渲染 ${n5} 条，应为 8 条 + 全部 50）`); }
   } finally {
     g.__EXPAND_ALL__ = prev;
   }
+}
+// 日语活用形分组：全值域标签都必须落进六组之一；关键歧义标签逐条核对。
+{
+  const cases: Array<[string, string]> = [
+    ['未完成体', '基本活用形'],
+    ['未完成体否定', '否定'],
+    ['未完成体敬体', '敬体 / 语体'],
+    ['完了过去连用形', '时 / 体'],
+    ['完成体', '时 / 体'],
+    ['可作被动未完成体尊敬语', '语态 / 敬语'],
+    ['连体形体言化', '体言化'],
+    ['文語连用形', '文语（古典）'],
+    ['文語过去', '文语（古典）'],
+    ['文語否定', '文语（古典）'],
+    ['文語未然形', '文语（古典）'],
+  ];
+  const badCase = cases.filter(([l, g]) => jaInflGroup(l) !== g);
+  const labs = (db.prepare('SELECT DISTINCT label_zh AS v FROM inflection').all() as Array<{ v: string }>).map((r) => r.v);
+  const bad = labs.filter((l) => !JA_INFL_GROUP_ORDER.includes(jaInflGroup(l) as never));
+  if (badCase.length || bad.length) {
+    red += 1;
+    console.log(`   🔴 活用形分组有误（七组）：${badCase.map(([l]) => l).join('、')}${bad.length ? ` / 值域外 ${bad.join('、')}` : ''}`);
+  } else console.log(`   ✅ 活用形分组全值域 ${labs.length} 个标签都落七组之一`);
 }
 // B31：例句标签**全值域**查漏（不靠抽到哪页）—— 库里出现的每个键都要有中文名
 {

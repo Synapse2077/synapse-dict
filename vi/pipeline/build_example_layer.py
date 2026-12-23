@@ -192,7 +192,7 @@ def collect(wid, s2id, groups):
                     #    换成 `pub` 会让一批行的隐藏状态漂移 ⇒ 付费列的落点跟着变。
                     #    ⚠️ 实测这一族 52 条全部 `hidden=0`，两种口径结果相同，
                     #      所以这不是「迁就现状」，是**不为零收益承担漂移风险**。
-                    why = S6.example_hidden_why(t, w, x.get("tags") or [], syl)
+                    why = S6.example_hidden_why(t, w, x.get("tags") or [], syl, src)
                     stat[("隐藏：" + why) if why else "✅ 可出版"] += 1
                     # 🔴 出处对中文读者完全不可读 ⇒ 不发布（679 条韩语圣经章节号）。
                     #    ⚠️ 判据是「一个拉丁字母都没有」，**不是「含韩文就切」** ——

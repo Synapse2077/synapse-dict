@@ -56,6 +56,7 @@
     "gate:zh-t2s": "python3 scripts/zh_t2s.py",
     "gate:track": "python3 -u scripts/test_track_gate.py --mutate",
     "gate:rare-han": "python3 -u scripts/rare_han_font.py --mutate",
+    "gate:old-hangul": "python3 -u scripts/old_hangul_font.py --mutate",
     "gate:schema-drift": "python3 -u scripts/test_schema_drift_gate.py --mutate",
     "gate:small-undo": "python3 -u scripts/test_small_undo.py",
     "gate:etym-criterion": "python3 -u scripts/ingest_etymology.py --selftest",

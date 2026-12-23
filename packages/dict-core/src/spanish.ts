@@ -779,7 +779,7 @@ export class SpanishDictService {
       SELECT e.id, e.sense_id, e.text, g.text AS zh, e.ref, e.tags
       FROM example e
       LEFT JOIN example_gloss g ON g.example_id = e.id AND g.lang = 'zh'
-      WHERE e.word = ?
+      WHERE e.word = ? AND COALESCE(e.hidden, 0) = 0
       ORDER BY (e.sense_id IS NULL), e.sense_id,
                CASE WHEN e.tags LIKE '%collocation%' THEN 0 WHEN e.tags IS NOT NULL THEN 1 ELSE 2 END,
                e.id

@@ -21,10 +21,11 @@ import {
   JA_POS_LABELS, JA_KANJI_GRADE_LABELS, JA_RELATION_LABELS, JA_RELATION_SECTION, jaRelationRank, jaPitchType, JA_EXAMPLE_TAG_LABELS,
   JA_KANJI_READING_KIND, JA_KANJI_READING_SUBKIND, JA_KANJI_READING_ORDER,
   JA_REGISTER_LABELS, JA_REGION_LABELS, JA_GRAMMAR_LABELS, JA_USAGE_LABELS,
-  jaVclassLabel, mostSpecificTopics,
+  jaVclassLabel, mostSpecificTopics, JA_INFL_GROUP_ORDER, jaInflGroup, jaInflLabelDisplay,
   KO_POS_LABELS, KO_RELATION_LABELS, koRelationRank, KO_ANNOTATION_KINDS, koRelationTagLabels, KO_EXAMPLE_TAG_LABELS,
-  KO_CONJ_CLASS_LABELS, KO_CONJ_SRC_LABELS, koIpaWrap, KO_PRON_SRC_NOTE, KO_PRON_REGION_LABELS,
+  KO_CONJ_CLASS_LABELS, KO_CONJ_SRC_LABELS, koIpaWrap, KO_PRON_SRC_NOTE,
   KO_EDITION_LABELS, koConjMeaningDependent, koHanjaIsMixed,
+  koInflParts, koInflSortKey,
   VI_POS_LABELS, VI_RELATION_LABELS, VI_DIALECT_LABELS, VI_ETYM_TYPE_LABELS,
   VI_SPELLING_RULE, VI_EDITION_LABELS, viEditionRank, VI_EXAMPLE_TAG_LABELS,
   RU_POS_LABELS, RU_RELATION_LABELS, RU_ASPECT_SUBKIND_LABELS, RU_FAMILY_POS_LABELS, RU_FAMILY_FORM_LABELS,
@@ -677,7 +678,8 @@ type DeEntry = {
 //    `kanjiGrade`                       —— 常用/教育/人名用/表外（单字条目才有）
 //    `seeAlso`                          —— 🔴 **与 `altOf` 分开**：同音索引页
 //       （`いぬ → 犬 狗 戌 率寝 寝ぬ 去ぬ`）在数据层被有意降级成「同音词」，
-//       就是为了不断言它们是异体字。印成「异体写法」＝替数据层做一个它拒绝做的断言。
+//       就是为了不断言它们是异体字。印成「异体」以外的断言词(=「同音词的异体」)不行；
+//       2026-12-18 用户定：标签统一用「异体」（与其余语言一致）。
 type JaReading = {
   kana: string | null; kanaHist: string | null; romaji: string | null;
   ipa: string | null; notation: string | null;
@@ -3294,7 +3296,6 @@ export function EnglishEntryView({ entry, speakLocale, onWord, speak, onPhrase }
         fallback={() => speak(entry.word, speakLocale)}
         regionLabel={(r) => EN_REGION_LABELS[r] ?? r}
       />
-
       {readableSenses.length > 0 && (
         <section className={`entry-section entry-senses en-senses${etymRuns.length > 1 ? ' multi-etym en-multi-etym' : ''}`}>
           <h3>释义<span className="section-count">（{etymologySummary}）</span>
@@ -4185,7 +4186,6 @@ export function SpanishEntryView({ entry, speakLocale, onWord, speak, onPhrase }
         {entry.reflexive && <span className="badge tag refl">代动词</span>}
         {showStubPos && <span className="badge pos">{posLabel(entry.pos)}</span>}
       </div>
-
       {/* 释义。数据来自统一义项层（`sense`/`sense_gloss`/`sense_tag`）。
           🔴 2026-08-07 之前这里是**两个并列区块**：上面「释义」读 `dict` 的行号对齐列，
              下面「西语版释义」读 `sense_es` 表 —— 同一个词的两套义项摆在一起，
@@ -5152,8 +5152,6 @@ export function ItalianEntryView({ entry, speakLocale, onWord, speak, onPhrase }
         {entry.pronominal && <span className="badge tag refl">代动词</span>}
         {showStubPos && <span className="badge pos">{posLabel(entry.pos)}</span>}
       </div>
-
-
       {/* 🔴 2026-08-16 去掉 `entry.isLemma &&`（用户查 `TVTB` 时发现的）。
           `is_lemma` 是七月压平结构时打的标，那会儿还没有 entry/sense 分层，
           它被当成了「值不值得显示释义」的代理 —— 而**「不是变形」和「是词元」不是一回事**：
@@ -6032,7 +6030,6 @@ export function FrenchEntryView({ entry, speakLocale, onWord, speak, onPhrase }:
         {entry.pronominal && <span className="badge tag refl">代动词</span>}
         {showStubPos && <span className="badge pos">{posLabel(entry.pos)}</span>}
       </div>
-
       {/* 🔴 2026-08-26 去掉 `entry.isLemma &&`。**这一条挡住 21,833 个词形（4.0%）**
           —— 它们有可见义项，整块释义却不渲染。
           与 it 那次 `TVTB` 一模一样的形状（那次 8,552 个）：接口返回完全正确，
@@ -6665,7 +6662,6 @@ export function PortugueseEntryView({ entry, onWord, speak, onPhrase }: {
         {entry.pronominal && <span className="badge tag refl">代动词</span>}
         {showStubPos && <span className="badge pos">{posLabel(entry.pos)}</span>}
       </div>
-
       {/* 🔴🔴 **不许加 `entry.isLemma &&`** —— `it` 的 `TVTB` 就是死在这一行：
           一个 `entry.isLemma &&` 挡住 8,552 个词形的整块释义，而接口返回完全正确，
           查库、查接口都看不见。pt 上同一行挡住 **6,520 个词形**
@@ -7357,7 +7353,6 @@ export function GermanEntryView({ entry, speakLocale, onWord, speak, onPhrase }:
         {isVerb && entry.reflexive && <span className="badge tag">反身 sich</span>}
         {showStubPos && <span className="badge pos">{posLabel(entry.pos)}</span>}
       </div>
-
       {/* 🔴🔴 判据只问「有没有义项」，**不许加 `entry.isLemma &&`** —— 它挡住 124,291
           个有义项的词形（`'Ndrangheta`、`'n Abend`），接口返回完全正确、页面一个字不显示。 */}
       {entry.senses.length > 0 && (
@@ -7724,7 +7719,7 @@ export function GermanEntryView({ entry, speakLocale, onWord, speak, onPhrase }:
 //   ③ **字种等级**（常用/教育/人名用/表外）—— 单字条目才有
 //   ④ **振假名**：例句里 `ruby` 是 [[汉字, 读音], …]，用 <ruby> 标签渲染
 //
-// ⚠️ **「异体写法」和「同音词」必须分开印。** 见 `JaEntry` 类型上的注释。
+// ⚠️ **「异体」和「同音词」必须分开印。** 见 `JaEntry` 类型上的注释。
 // ============================================================================
 
 /** 把例句正文按 `ruby` 渲染成带振假名的 <ruby>。
@@ -7820,7 +7815,7 @@ function JaKanjiReadings({ items, speak, canSpeak }: {
   if (extra.length > 0) groups.push(['?', extra] as const);
   return (
     <section className="ja-kanji-readings">
-      <h3 title="这个字怎么念 —— 与上面「这个词怎么念」是两件事">字音</h3>
+      <h3 title="这个汉字怎么念 —— 与上面的词条读音是两件事">汉字读音</h3>
       {groups.map(([kind, rows]) => (
         <div className="ja-kr-group" key={kind}>
           <span className="ja-kr-kind">{JA_KANJI_READING_KIND[kind] ?? kind}</span>
@@ -7906,43 +7901,55 @@ function dedupeJaReadings(readings: JaReading[]): JaReading[] {
   return out;
 }
 
-function JaReadingRow({ r, speak, canSpeak }: {
+function JaReadingRow({ r, speak, canSpeak, fallbackKana }: {
   r: JaReading; speak: (w: string) => void; canSpeak: boolean;
+  /** 整页没有带假名的读音行时，特殊假名词条的词形本身就是可读文本（2026-12-21）。 */
+  fallbackKana?: string | null;
 }) {
   const type = jaPitchType(r.pitchPos, r.mora ?? 0);
+  const spoken = r.kana ?? fallbackKana ?? null;
   return (
     <div className="ja-reading">
       {/* 🔴 这个按钮**永远是浏览器合成音**（真人录音在下面单独一行，带「真人发音」标签）。
           2026-12-03（用户定）：悬停提示统一「播放语音」，不再写合成音档次；
           这个按钮具体读哪个字音，写在 `aria-label` 里（闸据此验证读的是字音）。 */}
-      {r.kana && (
+      {spoken && (
         <button className="ja-speak" type="button"
           title={canSpeak ? '播放语音' : '暂无音源'} disabled={!canSpeak}
-          aria-label={`播放合成发音 ${r.kana}`} onClick={() => speak(r.kana!)}>
+          aria-label={`播放合成发音 ${spoken}`} onClick={() => speak(spoken)}>
           <SpeakerIcon />
         </button>
       )}
-      {r.kana && <span className="ja-kana">{r.kana}</span>}
+      {/* 四个部分都用 `data-tip` 做即时悬浮提示（CSS 伪元素，不用原生 title —— 太慢）。 */}
+      {r.kana && <span className="ja-kana ja-tip" data-tip="假名读音">{r.kana}</span>}
       {r.romaji && (
-        <span className="ja-romaji">
-          <span className="ja-romaji-tag">罗马音</span> {r.romaji}
-        </span>
+        <span className="ja-romaji ja-tip" data-tip="罗马音（拉丁字母转写）">{r.romaji}</span>
       )}
       {r.kanaHist && (
         <span className="ja-kana-hist" title="历史假名遣">（旧 {r.kanaHist}）</span>
       )}
       {r.pitchMark && (
-        <span className="ja-pitch" title={`重音核位置 ${r.pitchPos ?? '未定'}`}>
+        <span className="ja-pitch ja-tip"
+          data-tip={`声调：${type || '重音标记'}（重音核位置 ${r.pitchPos ?? '未定'}）`}>
           {r.pitchMark}
           {/* ⚠️ 推不准时 `pitchPos` 是 null ⇒ **只印标记不印型**。
-              印一个猜出来的型比不印更坏：读者没法分辨哪个是源头说的。 */}
-          {type && <em className="ja-pitch-type">{type}</em>}
+              印一个猜出来的型比不印更坏：读者没法分辨哪个是源头说的。
+              2026-12-23（用户定）：声调型旁边也印重音核编号（0=平板、1=头高、2=中高…）。 */}
+          {type && (
+            <>
+              <em className="ja-pitch-type">{type}</em>
+              {r.pitchPos !== null && (
+                <em className="ja-pitch-num">{r.pitchPos}</em>
+              )}
+            </>
+          )}
         </span>
       )}
       {/* 🔴 定界符由 `notation` 决定，不许写死：日语 99.98% 是窄式，
              给窄式套音位斜杠 `/…/` 是记法错误（另外四门视图早就这么判了）。 */}
       {r.ipa && (
-        <span className="ipa">
+        <span className="ipa ja-tip"
+          data-tip={r.notation === 'narrow' ? '国际音标（窄式记音）' : '国际音标（音位式记音）'}>
           {r.notation === 'narrow' ? `[${r.ipa}]` : `/${r.ipa}/`}
         </span>
       )}
@@ -7963,7 +7970,6 @@ function JaPointerList({ title, items, hint, onWord }: {
             ? <a className="rel-link" href={`#${hashFor(p.target)}`}
                         onClick={(e) => { e.preventDefault(); onWord(p.target); }}>{p.target}</a>
             : <span className="rel-plain">{p.target}</span>}
-          {p.zh && <span className="ja-pointer-zh">{p.zh}</span>}
         </span>
       ))}
     </div>
@@ -8003,6 +8009,21 @@ export function packJaInflections(xs: Array<{ base: string; label: string | null
   return out;
 }
 
+
+/** 日语活用形按六个展示组重排（组内保持源头顺序）。2026-12-18。 */
+export function groupJaInflections(rows: Array<{
+  forms: Array<{ word: string; clickable: boolean }>; label: string | null;
+}>) {
+  const by = new Map<string, typeof rows>();
+  for (const r of rows) {
+    const g = jaInflGroup(r.label);
+    const a = by.get(g);
+    if (a) a.push(r); else by.set(g, [r]);
+  }
+  return JA_INFL_GROUP_ORDER
+    .map((g) => ({ group: g as string, rows: by.get(g) ?? [] }))
+    .filter((g) => g.rows.length > 0);
+}
 /**
  * 把一组义项按**伞形标题**再分一层。2026-09-17。
  *
@@ -8180,6 +8201,7 @@ export function JapaneseEntryView({ entry, speakLocale, onWord, speak, onPhrase 
   const jaEtymGroupsProp = groups.map((g) => ({ etym: g.etymKey }));
   const jaOrphanEtymSummary = jaOrphanEtymKeys.length > 0;
   const uniqReadings = dedupeJaReadings(entry.readings);
+  const hasKanaReading = uniqReadings.some((r) => !!r.kana);
   const shownReadings = openMoreReadings || expandAll() ? uniqReadings : uniqReadings.slice(0, 3);
   const showStubPos = entry.senses.length > 0 && entry.isLemma && !!entry.pos
     && !entry.senses.some((s) => s.pos);
@@ -8227,7 +8249,17 @@ export function JapaneseEntryView({ entry, speakLocale, onWord, speak, onPhrase 
   //    「相关词」在页面上出现两次（义项里一次、页尾一次，内容一字不差）——
   //    我为了"不遗漏"而汇总，做出来的是重复。义项级的语义关系已经印在它该在的地方了。
   //    构词类相反：它**必须**汇（义项里已经不印了，见下面的 filter）。
+  // 2026-12-18（用户定）：同音词（see_also）归进「词汇关系」区，作为「同音词」一组。
+  // 读路径把 see_also 与 alt_of 分开存（`entry.seeAlso`，不进 `entry.relations`），
+  // 所以这里单独注进语义组；只列词头、**不带中文小释义**（用户：同音词没必要留），
+  // 长列表走关系区同一套折叠。
   const semantic = collectJaRelations(entry.relations, [], 'semantic');
+  if (entry.seeAlso.length > 0) {
+    semantic.push({
+      kind: 'see_also',
+      targets: entry.seeAlso.map((p) => ({ word: p.target, clickable: p.clickable })),
+    });
+  }
   const wordFormation = collectJaRelations(entry.relations, senseRels, 'word-formation');
   const inflRows = packJaInflections(entry.inflections);
   const jumpToSense = useSenseJump(groups, setOpenJaGroups);
@@ -8297,11 +8329,7 @@ export function JapaneseEntryView({ entry, speakLocale, onWord, speak, onPhrase 
           {/* B31：源头例句标签（搭配…）。键没映射就不印 —— 不拿英文键兜底（契约闸全值域查漏） */}
           <div className={`ex-ja${x.ruby && x.ruby.length ? ' has-ruby' : ''}`} lang="ja"><JaRuby text={x.text} ruby={x.ruby} />{x.tags ? x.tags.split('|').filter((t) => JA_EXAMPLE_TAG_LABELS[t]).map((t) => (
             <span key={t} className="ex-chip">{JA_EXAMPLE_TAG_LABELS[t]}</span>)) : null}</div>
-          {x.roman && (
-            <div className="example-roman">
-              <span className="ja-romaji-tag">罗马音</span> {x.roman}
-            </div>
-          )}
+          {x.roman && <div className="example-roman">{x.roman}</div>}
           {/* 🔴 中文优先、英文兜底 —— 但**两个都印不出来时不印空行**。
               中文版白送了 8,586 条译文，英文版 20,632 条。 */}
           {(x.zh || x.en) && <div className="ex-zh"><WikiText text={x.zh ?? x.en ?? ''} /></div>}
@@ -8447,11 +8475,17 @@ export function JapaneseEntryView({ entry, speakLocale, onWord, speak, onPhrase 
         <section className="ja-readings">
           {/* 2026-12-16（用户定 1）：**删掉「读音」标题** —— 与其余九门一致，词头下
               直接排读音行；普通词只有几条读音，这两字没有额外信息量。
-              2026-12-15（ja 美化，照标准 §2）：主音在前，之后默认 2 条（共 3 条），
+              2026-12-21（用户定）：当同一页有「汉字读音」区时（单字条目），给词条
+              读音加标题，与下面的「汉字读音」成对，避免两组读音混淆。 */}
+          {entry.kanjiReadings.length > 0 && (
+            <h3 title="这个单词怎么念 —— 与下面的汉字读音是两件事">词条读音</h3>
+          )}
+          {/* 2026-12-15（ja 美化，照标准 §2）：主音在前，之后默认 2 条（共 3 条），
               其余「更多 (N)」可展开 —— `上下` 有 13 条读音，不折叠会把页面撑爆；
               折叠是可展开的，不是死胡同。 */}
           {shownReadings.map((r, i) => (
-            <JaReadingRow key={i} r={r} speak={(w) => speak(w, speakLocale)} canSpeak={canSpeak} />
+            <JaReadingRow key={i} r={r} speak={(w) => speak(w, speakLocale)} canSpeak={canSpeak}
+              fallbackKana={hasKanaReading ? null : entry.word} />
           ))}
           {uniqReadings.length > 3 && !expandAll() && (
             <button className="phonetic-more-btn" type="button"
@@ -8462,21 +8496,23 @@ export function JapaneseEntryView({ entry, speakLocale, onWord, speak, onPhrase 
         </section>
       ) : (
         /* 🔴 没有任何读音行时**仍要有一个朗读入口** —— 18.5% 的词元没有假名，
-           把按钮整个挂到读音行上就等于这些页面再也读不出声。照六门的
-           `.phonetic-row` 形状给一个药丸。
-           🔴 2026-09-18：药丸里印**转写**，有转写才不印词形。
-              活用形页（`食べれます`）原来这里印的是 `entry.word` ——
-              和正上方的词头一字不差，读者看到的是同一个词印了两遍，
-              而那一行本该回答的是"它怎么念"。没有转写时才退回印词形。 */
-        <div className="phonetic-row">
-          <button className="phonetic-btn" type="button"
-            title={canSpeak ? '播放语音' : '暂无音源'}
-            disabled={!canSpeak}
-            onClick={() => speak(entry.word, speakLocale)}>
-            <span className="phonetic-value">{formRomaji ?? entry.word}</span>
-            <SpeakerIcon />
-          </button>
-        </div>
+           把按钮整个挂到读音行上就等于这些页面再也读不出声。
+           2026-12-18（用户定）：日语读音区统一成「独立朗读按钮 + 内容行」，
+           不再套其他语言的 `.phonetic-btn` 胶囊（那会把词头印进胶囊里，
+           `厚賞する` 与正上方词头一模一样）。无假名时只保留独立 `.ja-speak`
+           按钮；活用形页有 `inflection.romaji` 才在行内显示罗马音。 */
+        <section className="ja-readings">
+          <div className="ja-reading">
+            <button className="ja-speak" type="button"
+              title={canSpeak ? '播放语音' : '暂无音源'}
+              disabled={!canSpeak}
+              aria-label={`播放合成发音 ${entry.word}`}
+              onClick={() => speak(entry.word, speakLocale)}>
+              <SpeakerIcon />
+            </button>
+            {formRomaji && <span className="ja-romaji">{formRomaji}</span>}
+          </div>
+        </section>
       )}
 
       {playable.length > 0 && (
@@ -8507,11 +8543,10 @@ export function JapaneseEntryView({ entry, speakLocale, onWord, speak, onPhrase 
       <JaKanjiReadings items={entry.kanjiReadings}
         speak={(w) => speak(w, speakLocale)} canSpeak={canSpeak} />
 
-      {/* 🔴 两个指针块**分开印，措辞跟着判据走**。 */}
-      <JaPointerList title="异体写法" items={entry.altOf} onWord={onWord}
+      {/* 🔴 指针块措辞跟着判据走。同音词（see_also）2026-12-18 起归页尾「词汇关系」区，
+          词头下只留「异体」（与其余语言的「异体：」同一个词，不写「异体写法」）。 */}
+      <JaPointerList title="异体" items={entry.altOf} onWord={onWord}
         hint="源头把这个词形标为另一个词的不同写法" />
-      <JaPointerList title="同音词" items={entry.seeAlso} onWord={onWord}
-        hint="这几个词读音相同 —— 源头只说了这个，没说它们是异体字" />
 
       {/* 🔴 2026-09-17：加 `<h3>释义</h3>` 这道分区标题。
           日语这门原来是七门里**唯一**没有它的 —— 词性分组直接顶着读音行铺下来，
@@ -8541,22 +8576,42 @@ export function JapaneseEntryView({ entry, speakLocale, onWord, speak, onPhrase 
         ) : undefined}
         baseLabel={entry.bases.some((b) => b.labels.length > 0) ? '所属词条' : '参见'}
         forms={inflRows.length > 0 ? (
-          <ul className="form-list inflection-list">
-            {inflRows.map((row, i) => (
-              <li key={i}>
-                {row.forms.map((fm, fi) => (
-                  <span className="infl-form" key={fm.word}>
-                    {fi > 0 && <span className="infl-sep">／</span>}
-                    {fm.clickable
-                      ? <a className="rel-link" href={`#${hashFor(fm.word)}`}
-                        onClick={(e) => { e.preventDefault(); onWord(fm.word); }}>{fm.word}</a>
-                      : <span className="rel-plain">{fm.word}</span>}
-                  </span>
-                ))}
-                {row.label && <span className="infl-label">{row.label}</span>}
-              </li>
-            ))}
-          </ul>
+          <div className="ja-infl-table-wrap">
+            <table className="ja-infl-table">
+              <thead>
+                <tr>
+                  <th scope="col">类别</th>
+                  <th scope="col">活用形</th>
+                  <th scope="col">词形</th>
+                </tr>
+              </thead>
+              <tbody>
+                {groupJaInflections(inflRows).map((g) =>
+                  g.rows.map((row, i) => (
+                    <tr key={`${g.group}-${i}`}>
+                      {i === 0 && (
+                        <th scope="rowgroup" rowSpan={g.rows.length} className="ja-infl-cat">
+                          {g.group}
+                        </th>
+                      )}
+                      <td className="ja-infl-label">{jaInflLabelDisplay(row.label)}</td>
+                      <td className="ja-infl-forms">
+                        {row.forms.map((fm, fi) => (
+                          <span className="infl-form" key={fm.word}>
+                            {fi > 0 && <span className="infl-sep">／</span>}
+                            {fm.clickable
+                              ? <a className="rel-link" href={`#${hashFor(fm.word)}`}
+                                onClick={(e) => { e.preventDefault(); onWord(fm.word); }}>{fm.word}</a>
+                              : <span className="rel-plain">{fm.word}</span>}
+                          </span>
+                        ))}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         ) : undefined}
         formsLabel={entry.senses.length > 0 ? '变化形式' : '词形变化'}
       />
@@ -8734,44 +8789,45 @@ function KoRelationRow({ group, onWord, hideKind, allowAll = false }: {
   );
 }
 
-/** 一行读音。`notation` 决定定界符；发音形谚文与 IPA 并排（ko 独有的一层）。 */
-function KoReadingRow({ p, showRegion, speak, canSpeak }: {
-  p: KoEntry['pronunciations'][number]; showRegion: boolean; speak: (w: string) => void;
+/** 一行读音（2026-12-23 用户定：照 ja 的读音行展现方式）。
+ *  左侧独立圆形朗读按钮（`.ko-speak`，读的是**发音形谚文**而非词头 —— `읽다` 读 `익따`）；
+ *  右侧内容行：发音形谚文（第一信息，对应 ja 的假名）+ 国际音标（`.ipa`，辅助）+ g2p 来源徽标。
+ *  🔴 没有发音形谚文的读音**没有可读文本**（读词头会念错）⇒ 不画按钮、不留禁用按钮；
+ *     行首补 30px（22px 按钮 + 8px 间距）保持各行左对齐（`.ko-reading-nospeak`）。
+ *  ⚠️ 与 ja 的差别：ko 没有假名 / 罗马音 / 声调；罗马字 RR 是词条级的（在词头下 badges），不逐读音重复。
+ *  ⚠️ 地区徽标（首尔标准音 / 朝鲜）与「多版一致」已于 2026-12-23 按用户判断撤掉（G183/G184）。 */
+function KoReadingRow({ p, speak, canSpeak }: {
+  p: KoEntry['pronunciations'][number]; speak: (w: string) => void;
   /** 本机有没有该语言的语音 —— 由 `KoreanEntryView` 用 `useVoiceLocales` 算好传进来。 */
   canSpeak: boolean;
 }) {
+  const spoken = p.hangeul ?? null;
+  const ipaTip = p.notation === 'narrow' ? '国际音标（窄式记音）'
+    : p.notation === 'phonemic' ? '国际音标（音位式记音）' : '国际音标（源头未记记法）';
   return (
-    <div className="phonetic-row ko-reading">
-      {/* 🔴 朗读按钮挂在**发音形**上，不挂在词头上 —— 与 ja 同一条理由：
-          词头是「它长什么样」，读音是「它怎么念」。而韩语多一层：
-          `읽다` 的实际读音是 `익따`，读词头等于念错。 */}
-      <button className="phonetic-btn" type="button"
-        title={canSpeak ? '播放语音' : '暂无音源'}
-        onClick={() => speak(p.hangeul ?? '')}
-        disabled={!p.hangeul || !canSpeak}>
-        <span className="phonetic-value">{koIpaWrap(p.ipa, p.notation)}</span>
-        {p.hangeul && <span className="ko-hangeul-phonetic">{p.hangeul}</span>}
-        <SpeakerIcon />
-      </button>
-      {/* 🔴 2026-11-24：相邻两行同一个地区只印一次。
-          用户看 `析` 时两行各印「SK-Standard,Seoul」，读者会以为那是两条不同的地区信息
-          （其实是同一个出处的两条读音）。地区没变就不重复 —— 变了才印。 */}
-      {/* 印中文名，不印源头码；映射缺了退回原码由契约闸的全值域覆盖兜底。 */}
-      {p.region && showRegion && (
-        <span className="badge region">{KO_PRON_REGION_LABELS[p.region] ?? p.region}</span>
+    <div className={`phonetic-row ko-reading${spoken ? '' : ' ko-reading-nospeak'}`}>
+      {spoken && (
+        <button className="ko-speak" type="button"
+          title={canSpeak ? '播放语音' : '暂无音源'} disabled={!canSpeak}
+          aria-label={`播放合成发音 ${spoken}`} onClick={() => speak(spoken)}>
+          <SpeakerIcon />
+        </button>
       )}
-      {/* 🔴 `g2p` 必须如实说明是**我们按 표준발음법 算的**，不是源头给的。
-          `[[dont-say-source-lacks-what-we-skipped]]`：我们算的与源头给的
-          要在结构上分开，展示层不许抹平。 */}
-      {KO_PRON_SRC_NOTE[p.src] && (
-        <span className="badge src-note" title="这条读音不是源头给的">
-          {KO_PRON_SRC_NOTE[p.src]}
-        </span>
-      )}
-      {/* ⭐ 跨版背书：两个以上维基版本写了同一个读音。只标有、不标无。 */}
-      {p.endorsed && (
-        <span className="badge endorsed" title={`多版一致：${p.src}`}>多版一致</span>
-      )}
+      <span className="ko-reading-content">
+        {spoken && (
+          <span className="ko-hangeul-phonetic ko-tip"
+                data-tip="发音形谚文（实际读音，含音变）">{spoken}</span>
+        )}
+        <span className="ipa phonetic-value ko-tip" data-tip={ipaTip}>{koIpaWrap(p.ipa, p.notation)}</span>
+        {/* 🔴 `g2p` 必须如实说明是**我们按 표준발음법 算的**，不是源头给的。
+            `[[dont-say-source-lacks-what-we-skipped]]`：我们算的与源头给的
+            要在结构上分开，展示层不许抹平。 */}
+        {KO_PRON_SRC_NOTE[p.src] && (
+          <span className="badge src-note" title="这条读音不是源头给的">
+            {KO_PRON_SRC_NOTE[p.src]}
+          </span>
+        )}
+      </span>
     </div>
   );
 }
@@ -9119,6 +9175,23 @@ export function KoreanEntryView({ entry, speakLocale, onWord, speak }: {
   }));
   const nForms = entry.inflections.reduce((a, r) => a + r.forms.length, 0);
   const anyGenerated = entry.inflections.some((r) => r.generated);
+  // 2026-12-23（ko 美化 C）：活用表按语体分组、按「式 → 时制」排序（见 `koInflParts`）。
+  const koInflRows = entry.inflections
+    .map((row) => ({ row, parts: koInflParts(row.label) }))
+    .sort((a, b) => {
+      const ka = koInflSortKey(a.row.label);
+      const kb = koInflSortKey(b.row.label);
+      if (ka[0] !== kb[0]) return ka[0] - kb[0];
+      if (ka[1] !== kb[1]) return ka[1] - kb[1];
+      if (ka[2] !== kb[2]) return ka[2] - kb[2];
+      return ka[3] < kb[3] ? -1 : ka[3] > kb[3] ? 1 : 0;
+    });
+  const koInflGroups: Array<{ style: string; rows: typeof koInflRows }> = [];
+  for (const r of koInflRows) {
+    const last = koInflGroups[koInflGroups.length - 1];
+    if (last && last.style === r.parts.style) last.rows.push(r);
+    else koInflGroups.push({ style: r.parts.style, rows: [r] });
+  }
   // 词条级的汉字表记与活用类：取第一个有值的。
   const hanja = entry.entries.find((e) => e.hanja)?.hanja ?? null;
   const conj = entry.entries.find((e) => e.conjClass);
@@ -9131,9 +9204,14 @@ export function KoreanEntryView({ entry, speakLocale, onWord, speak }: {
 
       {entry.pronunciations.length > 0 ? (
         <section className="ko-readings">
+          {/* 2026-12-23（ko 美化 E，照 ja G155/G156）：有「汉字音」区时给词条读音加标题配对，
+              免得读者把两组读音当成一回事（词怎么念 vs 这个字对应哪些汉字）。
+              普通词仍不加标题。 */}
+          {entry.hanjaReadings.length > 0 && (
+            <h3 title="这个词怎么念 —— 与下面的汉字音是两件事">词条读音</h3>
+          )}
           {(openMorePron || expandAll() ? entry.pronunciations : entry.pronunciations.slice(0, 3)).map((p, i) => (
             <KoReadingRow key={i} p={p} canSpeak={canSpeak}
-              showRegion={i === 0 || entry.pronunciations[i - 1].region !== p.region}
               speak={(w) => speak(w, speakLocale)} />
           ))}
           {entry.pronunciations.length > 3 && !expandAll() && (
@@ -9145,15 +9223,23 @@ export function KoreanEntryView({ entry, speakLocale, onWord, speak }: {
         </section>
       ) : (
         /* 没有读音行时仍要有朗读入口，否则这些页面再也读不出声（照 ja 的处置）。 */
-        <div className="phonetic-row">
-          <button className="phonetic-btn" type="button"
-            title={canSpeak ? '播放语音' : '暂无音源'}
-            disabled={!canSpeak}
-            onClick={() => speak(entry.word, speakLocale)}>
-            <span className="phonetic-value">{entry.roman ?? entry.word}</span>
-            <SpeakerIcon />
-          </button>
-        </div>
+        <section className="ko-readings">
+          {entry.hanjaReadings.length > 0 && (
+            <h3 title="这个词怎么念 —— 与下面的汉字音是两件事">词条读音</h3>
+          )}
+          <div className="phonetic-row ko-reading">
+            <button className="ko-speak" type="button"
+              title={canSpeak ? '播放语音' : '暂无音源'}
+              disabled={!canSpeak}
+              aria-label={`播放合成发音 ${entry.word}`}
+              onClick={() => speak(entry.word, speakLocale)}>
+              <SpeakerIcon />
+            </button>
+            <span className="ko-reading-content">
+              <span className="phonetic-value">{entry.roman ?? entry.word}</span>
+            </span>
+          </div>
+        </section>
       )}
 
       {playable.length > 0 && (
@@ -9196,18 +9282,37 @@ export function KoreanEntryView({ entry, speakLocale, onWord, speak }: {
       {entry.hanjaReadings.length > 0 && (
         <section className="entry-section ko-hanja-readings">
           <h3>汉字音</h3>
-          <ul className="form-list">
-            {entry.hanjaReadings.map((h, i) => (
-              <li key={i}>
-                <span className="ko-hanja">{h.hanja}</span>
-                {h.eumhun && <span className="ko-eumhun">{h.eumhun}</span>}
-                {h.glossEn && <span className="ko-hanja-gloss" lang="en">{h.glossEn}</span>}
-              </li>
-            ))}
-          </ul>
+          {/* 2026-12-23（ko 美化 E）：13px 平铺列表在 `사`（180 条）上挤成一堵字墙
+              （条目之间分不出边界、38% 只有汉字一个字的条目混在句子中间）；
+              改成三列表格（汉字 / 音训 / 英文释义），并按条数折叠（>24 默认收起，
+              照活用表的 `<details open={n <= 24}>`；不是死胡同可展开）。 */}
+          <details open={entry.hanjaReadings.length <= 24}>
+            <summary className="ko-hanja-summary">
+              <span className="ko-infl-count">共 {entry.hanjaReadings.length} 字</span>
+            </summary>
+            <div className="ko-hanja-table-wrap">
+              <table className="ko-hanja-table">
+                <thead>
+                  <tr>
+                    <th scope="col">汉字</th>
+                    <th scope="col">音训</th>
+                    <th scope="col">英文释义</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {entry.hanjaReadings.map((h, i) => (
+                    <tr key={i}>
+                      <td className="ko-hanja">{h.hanja}</td>
+                      <td className="ko-eumhun">{h.eumhun || '—'}</td>
+                      <td className="ko-hanja-gloss" lang={h.glossEn ? 'en' : undefined}>{h.glossEn || '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </details>
         </section>
       )}
-
       {senseSections}
 
       {/* 有义项时「其余词源」已收进释义板块内（见 etymologyOrphans 注释）；无义项页仍在这里，
@@ -9281,23 +9386,40 @@ export function KoreanEntryView({ entry, speakLocale, onWord, speak }: {
                   </span>
                 )}
               </summary>
-              <ul className="form-list inflection-list">
-                {entry.inflections.map((row, i) => (
-                  <li key={i}>
-                    {row.forms.map((fm, fi) => (
-                      <span className="infl-form" key={fm}>
-                        {fi > 0 && <span className="infl-sep">／</span>}
-                        <a className="rel-link" href={`#${hashFor(fm)}`}
-                          onClick={(e) => { e.preventDefault(); onWord(fm); }}>{fm}</a>
-                      </span>
-                    ))}
-                    <span className="infl-label">{row.label}</span>
-                    {row.generated && (
-                      <span className="infl-generated" title="按规则生成">规则</span>
-                    )}
-                  </li>
-                ))}
-              </ul>
+              <div className="ko-infl-table-wrap">
+                <table className="ko-infl-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">类别</th>
+                      <th scope="col">活用形</th>
+                      <th scope="col">词形</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {koInflGroups.map((g) => g.rows.map(({ row, parts }, i) => (
+                      <tr key={row.label}>
+                        {i === 0 && (
+                          <th scope="rowgroup" rowSpan={g.rows.length}
+                              className="ko-infl-cat" title="语体 / 尊敬">{g.style}</th>
+                        )}
+                        <td className="ko-infl-label">{parts.display}</td>
+                        <td className="ko-infl-forms">
+                          {row.forms.map((fm, fi) => (
+                            <span className="infl-form" key={fm}>
+                              {fi > 0 && <span className="infl-sep">／</span>}
+                              <a className="rel-link" href={`#${hashFor(fm)}`}
+                                onClick={(e) => { e.preventDefault(); onWord(fm); }}>{fm}</a>
+                            </span>
+                          ))}
+                          {row.generated && (
+                            <span className="infl-generated" title="按规则生成">规则</span>
+                          )}
+                        </td>
+                      </tr>
+                    )))}
+                  </tbody>
+                </table>
+              </div>
             </details>
           </div>
         ) : undefined}
@@ -9682,7 +9804,6 @@ export function VietnameseEntryView({ entry, speakLocale, onWord, speak }: {
           </p>
         </section>
       )}
-
       {/* ── 义项 ── */}
       {groups.length > 0 && (
         <div className="examples-toggle-row"><ExamplesToggle /></div>
@@ -10220,7 +10341,6 @@ export function RussianEntryView({ entry, speakLocale, onWord, speak }: {
           ))}
         </section>
       )}
-
       {groups.length > 0 && (
         <div className="examples-toggle-row"><ExamplesToggle /></div>
       )}

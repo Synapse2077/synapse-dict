@@ -80,20 +80,74 @@ POS_MAP = {
 }
 
 
-def reading_of(o):
-    """→ (假名读音, 来源)。拿不到返回 (None, None)。判据见文件头。"""
+def kana_from_ruby(word, pairs):
+    """`ruby` 是**汉字片段→读音**的映射，拼出整词读音时还要保留词形里的假名/拉丁部分。
+
+    🔴 原来直接 `"".join(k for _, k in pairs)`：`気にする` 的 ruby 只有
+    `[["気","き"]]`，于是读音写成 `き`（丢了 `にする`）；`頭に来る` 写成
+    `あたまく`（丢了 `に` 和 `る`）—— 全库 8,494 条 ruby 兜底里 **4,277 条**
+    因此少了假名尾巴。正确做法是按 `word` 里的表面顺序逐段替换，段间字面原样保留。
+    """
+    out, pos = [], 0
+    for p in pairs:
+        if not (isinstance(p, (list, tuple)) and len(p) == 2):
+            return "".join(k for _, k in pairs)
+        surf, read = p
+        if not surf:
+            out.append(read)
+            continue
+        idx = word.find(surf, pos)
+        if idx < 0:
+            # 对不上时退回旧拼法，不让整条记录炸掉；调用方/闸会发现它仍是旧错值
+            return "".join(k for _, k in pairs)
+        out.append(word[pos:idx])
+        out.append(read)
+        pos = idx + len(surf)
+    out.append(word[pos:])
+    return "".join(out)
+
+
+# 2026-12-22（G176）：`head_templates` 的数字位读音参数里，wiktextract 用
+# 空格/点/连字符/^/%/中黑点/标点标记词素或重音边界：`たい.いく`、`き に する`、
+# `しち-じ`、`^セルビア・^モンテネグロ`。旧判据 `KANA_ONLY` 只认纯假名，于是
+# 带这些符号的**首读音**被跳过，退回到第二位读音或 ruby 兜底：
+#   `体育` 取 `たいく`（第二读音）而不是 `たいいく`；
+#   `気にする` 走 ruby 只得 `き`（丢 `にする`）。⇒ 先按原顺序去掉这些边界符再判纯假名。
+#   注意 `・`/`゠` 是词形里的中黑点/双连字符，不是读音的一部分；去掉后和既有
+#   `kana` 列的口径（KANA_ONLY 不含它们）一致。
+READING_SEP = re.compile(r"[\s　.・\-−‐―^%%、，？?！!…‥'’゠]")
+PURE_KANA = re.compile(r"^[ぁ-ゖァ-ヺー]+$")
+
+
+def _iters_args(o):
     for h in (o.get("head_templates") or []):
         args = h.get("args") or {}
         for k in sorted((k for k in args if str(k).isdigit()), key=int):
-            v = str(args[k] or "")
-            if v and KANA_ONLY.match(v):
-                return v, "head_templates"
-    for f in (o.get("forms") or []):
-        if "canonical" in (f.get("tags") or []) and f.get("ruby"):
-            return "".join(k for _, k in f["ruby"]), "ruby"
+            yield str(args[k] or "")
+
+
+def reading_of(o):
+    """→ (假名读音, 来源)。拿不到返回 (None, None)。判据见文件头。"""
     w = o.get("word") or ""
     if w and KANA_ONLY.match(w):
-        return w, "identity"          # 纯假名词头：读音就是它自己
+        # 纯假名词头：沿用旧行为 —— 先看源头有没有**严格**纯假名读音参数，没有就取自己；
+        # 不让扩展去重判（`プレーヤー` 这类纯假名词形不该被模板里的另一种转写覆盖）。
+        for v in _iters_args(o):
+            if v and KANA_ONLY.match(v):
+                return v, "head_templates"
+        return w, "identity"
+    # 非纯假名词形：按参数顺序逐个看 —— 同一个词条里第一位读音常带边界符，
+    # 旧代码跳过它而取后面的第二读音（`体育` 1:たい.いく, 2:たいく）。这里逐个
+    # 先判严格纯假名，再判去掉边界符后纯假名，保持首位读音优先。
+    for v in _iters_args(o):
+        if v and KANA_ONLY.match(v):
+            return v, "head_templates"
+        vv = READING_SEP.sub("", v)
+        if vv and PURE_KANA.match(vv):
+            return vv, "head_templates"
+    for f in (o.get("forms") or []):
+        if "canonical" in (f.get("tags") or []) and f.get("ruby"):
+            return kana_from_ruby(w, f["ruby"]), "ruby"
     return None, None
 
 
