@@ -60,9 +60,15 @@ COMMON_TS = HERE.parent.parent / "packages" / "dict-labels" / "src" / "common.ts
 #    而页面上每一个徽标都是空的。⇒ `[[correct-steps-can-compose-a-hole]]`：
 #    **闸至少要有一条是读者口径** —— 这里的读者口径就是「展示层 SELECT 了哪一列」。
 SHEETS = [
+    # 2026-12-25：`KoreanEntryView` 的义项分组标题读 **`sense.pos`**（`korean.ts` senses
+    #   查询 SELECT 的是 `s.pos`，不是 `e.pos`）。只查 entry.pos 时漏掉了
+    #   `proverb`/`contraction` 两个长码 85 行（页面印英文原码）；数据已规范化成
+    #   `prov`/`contr`。两列都是展示层渲染口径，这里一起查（UNION 避免把只在
+    #   entry.pos 出现的 `syl` 误报成「表里多出」）。
     ("KO_POS_LABELS",
-     "SELECT DISTINCT pos FROM entry WHERE pos IS NOT NULL",
-     "词性（`entry.pos` —— `KoreanEntryView` 渲染的那一列）", 5, "POS_LABELS"),
+     "SELECT DISTINCT pos FROM entry WHERE pos IS NOT NULL"
+     " UNION SELECT DISTINCT pos FROM sense WHERE hidden=0 AND pos IS NOT NULL",
+     "词性（`entry.pos` ∪ `sense.pos` —— `KoreanEntryView` 渲染的两列）", 5, "POS_LABELS"),
     ("KO_RELATION_LABELS",
      "SELECT DISTINCT kind FROM sense_relation",
      "关系", 18, None),
@@ -89,6 +95,22 @@ SHEETS = [
      "SELECT DISTINCT je.value FROM example x, json_each('[\"' || replace(x.tags, '|', '\",\"') || '\"]') je"
      " WHERE x.tags IS NOT NULL AND COALESCE(x.hidden,0)=0",
      "例句标签（`example.tags` —— `KoreanEntryView` 例句前的胶囊）", 10, None),
+    # 2026-12-25（照 ja）：义项标签 `sense_tag` 五桶（build_sense_tags.py 建）。
+    ("KO_REGISTER_LABELS",
+     "SELECT DISTINCT value FROM sense_tag WHERE kind='register'",
+     "义项标签·语域（sense_tag.register）", 5, "REGISTER_LABELS"),
+    ("KO_TOPIC_LABELS",
+     "SELECT DISTINCT value FROM sense_tag WHERE kind='topic'",
+     "义项标签·领域（sense_tag.topic）", 10, "TOPIC_LABELS"),
+    ("KO_REGION_LABELS",
+     "SELECT DISTINCT value FROM sense_tag WHERE kind='region'",
+     "义项标签·地区（sense_tag.region）", 25, None),
+    ("KO_GRAMMAR_LABELS",
+     "SELECT DISTINCT value FROM sense_tag WHERE kind='grammar'",
+     "义项标签·语法（sense_tag.grammar）", 50, None),
+    ("KO_USAGE_LABELS",
+     "SELECT DISTINCT value FROM sense_tag WHERE kind='usage'",
+     "义项标签·用法（sense_tag.usage）", 8, None),
 ]
 
 def parse_keys(body):

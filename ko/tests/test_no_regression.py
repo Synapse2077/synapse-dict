@@ -457,7 +457,7 @@ def _zh_trad(con, edition):
     _s.path.insert(0, str(HERE.parent.parent / "scripts"))
     from zh_t2s import t2s
     n = 0
-    for tb in ("sense_gloss", "example_gloss", "etymology_gloss", "collocation_gloss"):
+    for tb in ("sense_gloss", "example_gloss", "etymology_gloss", "phrase_gloss"):
         for t, src in con.execute("SELECT text, src FROM %s WHERE lang='zh'" % tb):
             if t and (src or "").startswith("zh-edition") == edition and t2s(t) != t:
                 n += 1

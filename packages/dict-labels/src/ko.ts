@@ -241,7 +241,7 @@ export const KO_ANNOTATION_KINDS = new Set(['hanja_spelling', 'alt_hanja']);
  */
 export const KO_CONJ_CLASS_LABELS: Record<string, string> = {
   규칙: '规则活用',
-  여불규칙: '여 不规则（하다 类）',
+  여불규칙: '여 不规则',
   ㅂ불규칙: 'ㅂ 不规则',
   ㄷ불규칙: 'ㄷ 不规则',
   ㅅ불규칙: 'ㅅ 不规则',
@@ -281,6 +281,19 @@ export function koHanjaIsMixed(hanja: string): boolean {
  * 活用类是怎么来的。🔴 **读者有权知道哪一格是源头给的、哪一格是我们算的。**
  * 把两者印成一样就是拿生成物冒充源头。
  */
+/** 2026-12-25（用户定）：活用类徽标的悬停提示 = 该类别的规则说明（不是来源注）。 */
+export const KO_CONJ_RULE_NOTES: Record<string, string> = {
+  'ㄷ불규칙': '遇到元音开头词尾时 ㄷ→ㄹ',
+  'ㅂ불규칙': '遇到元音开头词尾时 ㅂ→우（돕다/곱다 为 오）',
+  'ㅅ불규칙': '元音前 ㅅ 脱落',
+  'ㅎ불규칙': '词干末 ㅎ 脱落/变化（多作 애/에）',
+  '르불규칙': '르→ㄹㄹ',
+  '러불규칙': '词干不变＋러',
+  'ㄹ탈락': 'ㄴ/ㅅ/ㅂ 等开头词尾前 ㄹ 脱落',
+  '으탈락': '元音前 ㅡ 脱落',
+  '여불규칙': '하다→해',
+};
+
 export const KO_CONJ_SRC_LABELS: Record<string, string> = {
   forms: '据源头活用表推定',
   suffix: '据构词后缀推定',
@@ -313,6 +326,70 @@ export const KO_EDITION_LABELS: Record<string, string> = {
   'ko-edition': '韩文维基词典',
   // 日文版只印中文译文（原文是日语，三语方针不印）⇒ 标签要说清这段是**译过来的**，别和源头白送的中文版混。
   'ja-edition': '日文维基词典·中译',
+};
+
+/** 义项标签（`sense_tag`，2026-12-25 照 ja）。五桶分开；能复用全局表的复用，
+ * 只放韩语特有或全局表缺的。值域由 `ko/pipeline/build_sense_tags.py` 决定，
+ * `ko/tests/test_display_labels.py` 盯着。 */
+export const KO_REGISTER_LABELS: Record<string, string> = {
+  honorific: '敬语', humble: '谦让语', polite: '敬体', formal: '格式体',
+  informal: '非格式体', impolite: '非敬语', nonstandard: '非规范',
+};
+
+export const KO_TOPIC_LABELS: Record<string, string> = {
+  'Korean-medicine': '韩医学', 'Neo-Confucianism': '性理学',
+  Twitter: '推特', acupuncture: '针灸', animals: '动物', canoeing: '皮划艇',
+  'earth-science': '地球科学', 'field-hockey': '曲棍球', go: '围棋',
+  'international-law': '国际法', 'internet-meme': '网络迷因', lesbian: '女同性恋',
+  machinery: '机械', 'personal-name': '人名', shooting: '射击',
+  'table-tennis': '乒乓球', taekwondo: '跆拳道', theatre: '戏剧',
+  badminton: '羽毛球',
+};
+
+export const KO_REGION_LABELS: Record<string, string> = {
+  Busan: '釜山', Canada: '加拿大', China: '中国朝鲜语', Chungcheong: '忠清',
+  Dandong: '丹东', Eastern: '东部', Gangwon: '江原', Gyeongsang: '庆尚',
+  Hamgyong: '咸镜', Harbin: '哈尔滨', Japan: '在日朝鲜语', Jeju: '济州',
+  Jeolla: '全罗', 'Koryo-mar': '中亚高丽语', North: '北部', 'North-Korea': '朝鲜',
+  Northern: '北部', Ontario: '安大略', Russia: '中亚高丽语', Seoul: '首尔',
+  Shenyang: '沈阳', South: '南部', 'South-Korea': '韩国', 'South-Korean': '韩国',
+  Southeastern: '东南部', Southern: '南部', Southwestern: '西南部',
+  Taiwan: '台湾', UK: '英国', US: '美国', Ulsan: '蔚山', Yanbian: '延边',
+  Yukjin: '六镇', Yukon: '育空', dialectal: '方言',
+};
+
+export const KO_GRAMMAR_LABELS: Record<string, string> = {
+  abbreviation: '缩略', ablative: '夺格', accusative: '宾格', active: '主动',
+  adjectival: '形容词性', adjective: '形容词', adnominal: '冠形',
+  adverb: '副词', adverbial: '状语', ambitransitive: '自他动词',
+  article: '冠词', attributive: '冠形形', auxiliary: '助动词',
+  causative: '使动', collective: '集合', comparative: '比较级',
+  continuative: '接续', contraction: '缩合形', copulative: '系词',
+  counter: '量词', dative: '与格', defective: '缺形', definite: '限定',
+  demonstrative: '指示词', dependent: '依存', determiner: '限定词',
+  diminutive: '指小', ergative: '作格', feminine: '阴性',
+  'first-person': '第一人称', frequentative: '反复', future: '将来',
+  'gender-neutral': '中性', gerund: '动名词', imperative: '命令',
+  imperfect: '未完成', 'in-compounds': '复合词中', 'in-plural': '复数用',
+  infinitive: '不定式', initialism: '首字母缩写', interjection: '感叹词',
+  interrogative: '疑问', intransitive: '自动词', irregular: '不规则',
+  letter: '字母', masculine: '阳性', morpheme: '构词成分', negative: '否定',
+  nominative: '主格', noun: '名词', numeral: '数词', ordinal: '序数',
+  participle: '分词', particle: '助词', passive: '被动', past: '过去',
+  perfect: '完成', phrasal: '短语', place: '地名', plural: '复数',
+  positive: '肯定', potential: '可能', present: '现在', pronoun: '代词',
+  reflexive: '反身', 'second-person': '第二人称', singular: '单数',
+  suffix: '后缀', superlative: '最高级', surname: '姓氏',
+  'term-of-address': '称呼语', 'third-person': '第三人称', transitive: '他动词',
+  verb: '动词', 'with-negation': '带否定', affirmative: '肯定',
+  'proper-noun': '专有名词',
+};
+
+export const KO_USAGE_LABELS: Record<string, string> = {
+  broadly: '广义', emphatic: '强调', figuratively: '转义',
+  'four-character-idiom': '四字成语', ideophonic: '拟态词', idiomatic: '惯用',
+  literally: '字面', metaphoric: '比喻', metonymically: '转喻',
+  onomatopoeic: '拟声词', specific: '具体义',
 };
 
 /** 例句标签（B31，2026-11-07）：`example.tags` 的受控值域（`ko/pipeline/criteria.EXAMPLE_TAG_ORDER`）。
@@ -395,4 +472,15 @@ export function koInflSortKey(label: string): [number, number, number, string] {
   const mi = p.mood ? (KO_INFL_MOOD_ORDER as readonly string[]).indexOf(p.mood) : -1;
   const ti = p.tense ? (KO_INFL_TENSE_ORDER as readonly string[]).indexOf(p.tense) : -1;
   return [si < 0 ? 99 : si, mi < 0 ? 99 : mi, ti < 0 ? -1 : ti, label];
+}
+
+
+/** 从音训里拆出「训」：`고양이 묘` → `고양이`（最后一个空白段是读音音节）。
+ *  拆不出（没有空格 / 末段不是单音节）就返回 null —— 展示层不编造。 */
+export function koEumhunHun(eumhun: string | null | undefined): string | null {
+  const parts = (eumhun ?? '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length < 2) return null;
+  if (!/^[가-힣]$/.test(parts[parts.length - 1])) return null;
+  const hun = parts.slice(0, -1).join(' ');
+  return hun || null;
 }

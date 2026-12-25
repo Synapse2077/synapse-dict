@@ -53,7 +53,7 @@ DELIVERABLE = {
            "SELECT (SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN "
            "('dict','entry','sense','sense_src','sense_gloss','sense_tag',"
            "'sense_relation','inflection','pronunciation','hanja_reading',"
-           "'etymology','example','example_gloss','collocation','collocation_gloss',"
+           "'etymology','example','example_gloss','phrase','phrase_gloss',"
            "'audio'))=16")],
     "1": [("entry 词条层", "SELECT COUNT(*) FROM entry"),
           ("sense_src 证据层", "SELECT COUNT(*) FROM sense_src"),
@@ -271,6 +271,9 @@ FILES = {
            "ko/pipeline/analyze_db.py"),
           ("查询计划闸（从 `korean.ts` 抠真 SQL，4 条变异全过）",
            "ko/probes/query_plans.py"),
+          # 2026-12-25：搜索前缀预计算（照前 7 门；`--verify` 是可逆回核闸）。
+          ("搜索前缀预计算与缓存闸（照 ja 阶段 9）",
+           "ko/pipeline/build_search_prefix.py"),
           # 🔴 9e（K23）这五件是**一套**，缺一件就有一类缺陷没人看：
           #    标签不变式（展示）／Commons 文件等价判据（唯一的家）／
           #    录音重复闸（数据，跨语种）／标签闸（展示，跨语种）／张冠李戴的修复。

@@ -48,23 +48,24 @@ import { SRC_LABELS } from '@synapse-dict/dict-labels';
 import {
   SpanishEntryView, ItalianEntryView, FrenchEntryView,
   PortugueseEntryView, GermanEntryView, EnglishEntryView,
-  JapaneseEntryView, PhraseView,
+  JapaneseEntryView, KoreanEntryView, PhraseView,
 } from './App';
 
 const mutate = process.argv.includes('--mutate');
-const LANGS = ['es', 'it', 'fr', 'pt', 'de', 'en', 'ja'] as const;
+const LANGS = ['es', 'it', 'fr', 'pt', 'de', 'en', 'ja', 'ko'] as const;
 type Lang = typeof LANGS[number];
 
 const VIEWS: Record<Lang, unknown> = {
   es: SpanishEntryView, it: ItalianEntryView, fr: FrenchEntryView,
   pt: PortugueseEntryView, de: GermanEntryView, en: EnglishEntryView,
   ja: JapaneseEntryView,
+  ko: KoreanEntryView,
 };
 
 /** 2026-12-11：五门词条页都已**直接读 phrase 表**（P1-de 起，P2 推到 pt/fr/it/es）。
  *  这张表保留只是为了将来新开的语言在推广前明确「不适用这组断言」。 */
 const TABLE_VIEW: Record<Lang, boolean> = {
-  es: true, it: true, fr: true, pt: true, de: true, en: true, ja: true,
+  es: true, it: true, fr: true, pt: true, de: true, en: true, ja: true, ko: true,
 };
 
 type Colloc = { text: string; zh: string | null; src: string | null;

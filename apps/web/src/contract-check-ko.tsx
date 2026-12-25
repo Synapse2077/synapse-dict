@@ -16,6 +16,7 @@
  */
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { readFileSync } from 'node:fs';
 (globalThis as { __EXPAND_ALL__?: boolean }).__EXPAND_ALL__ = true;   // 折叠默认展开：闸验证完整内容（见 App.tsx expandAll）
 import { getService } from '@synapse-dict/dict-core';
 import { KoreanEntryView, EXAMPLES, hashFor } from './App';
@@ -73,6 +74,14 @@ const CHECKS: Check[] = [
     hit: (t) => (/\[\s*ik̚t͈a̠\s*\]/.test(t) ? null : '窄式音标没印成 [ ]') },
   { word: '아름답다', name: '活用类徽标印出来了',
     hit: (t) => (t.includes('ㅂ 不规则') ? null : '看不到活用类') },
+  // 2026-12-24（用户定 A）：规则活用是默认状态，不印徽标；只显示不规则/脱落类。
+  { word: '읽다', name: '🔴 反向：规则活用不印徽标（읽다 无「规则活用」/vclass）',
+    hit: (_t, e: any, html) => {
+      const cls = (e.entries ?? []).map((x: any) => x.conjClass).filter(Boolean);
+      if (!cls.includes('규칙')) return '样本读数不对：읽다 不是规则活用 ⇒ 检查空过了';
+      if (html.includes('规则活用') || /class="badge vclass"/.test(html)) return '规则活用仍印着徽标';
+      return null;
+    } },
   { word: '아름답다', name: '活用表印出来了并写明共多少个形式',
     hit: (t) => (/活用.*共 \d+ 个形式/.test(t) ? null : '活用区没写共多少个形式') },
   { word: '꽃', name: '关系类别用中文名（不是英文原码）',
@@ -81,12 +90,25 @@ const CHECKS: Check[] = [
   //    （数据侧：回归闸 R32／R33、外锚闸「键对上而标签不同」只证明「库里有」）。
   // 🔴 判据按**块**：在 `ex-ko` 块里找正文恰好等于这一句的那块，再看块里的胶囊 ——
   //    整页找字会被别的例句的胶囊顶替（ru C28 第一版就这么配错了块）。
-  { word: '실', name: '🔴 B31：已知搭配那一句前面印着「搭配」',
+  // 2026-12-24（P2-ko）：标 `collocation` 的例句已入 `phrase` 表 → 在「短语与习语」区「搭配」组显示，
+  // 例句区不再挂「搭配」胶囊（B42）。
+  { word: '실', name: '🔴 B31/P2：搭配例句入多词表达区「搭配」组（실을 감다）',
     hit: (_t, _e, html) => {
-      const m = [...html.matchAll(/<div class="ex-ko" lang="ko">([\s\S]*?)<\/div>/g)]
-        .find((b) => b[1].replace(/<span class="ex-chip">[^<]*<\/span>/g, '') === '실을 감다');
-      if (!m) return '页面上找不到例句 실을 감다';
-      return /<span class="ex-chip">搭配<\/span>/.test(m[1]) ? null : '那一句前面没有「搭配」胶囊';
+      const sec = (html.match(/<section class="entry-section phrase-groups[^"]*">([\s\S]*?)<\/section>/) || [''])[0];
+      if (!sec) return '没有多词表达区';
+      if (!/class="phrase-group-label">搭配</.test(sec)) return '多词表达区没有「搭配」分组';
+      if (!sec.includes('실을 감다')) return '「搭配」组里找不到 실을 감다';
+      if (!/class="phrase-sense-jump"[^>]*>↑</.test(sec)) return '搭配行为什么没有「↑」跳义项入口';
+      return null;
+    } },
+  { word: '대다', name: '🔴 谚语关系不再进词汇关系，改由多词表达区「谚语」组展示',
+    hit: (t, _e, html) => {
+      const rel = (html.match(/<section class="entry-section ko-entry-relations">([\s\S]*?)<\/section>/) || [''])[0];
+      if (rel.includes('谚语')) return '词汇关系里又出现了「谚语」';
+      const sec = (html.match(/<section class="entry-section phrase-groups[^"]*">([\s\S]*?)<\/section>/) || [''])[0];
+      if (!/class="phrase-group-label">谚语</.test(sec)) return '多词表达区没有「谚语」分组';
+      if (!sec.includes('길고 짧은 것은 대어 보아야 안다')) return '谚语组里缺 대다 的谚语';
+      return null;
     } },
   { word: '개', name: '🔴 B31：已知谚语那一句前面印着「谚语」',
     hit: (_t, _e, html) => {
@@ -167,32 +189,46 @@ const CHECKS: Check[] = [
       if (j < 0) return null;                    // 没印词性标签（ko 57% 如此）⇒ 不适用
       return i < j ? null : '词源正文印在词性标签之下 —— 读者会当成义项的一部分';
     } },
-  // 🔴 多词源的词：每支都要有标题。441 个词形以前一个都不印（判据只覆盖"词性相同"那一种）。
-  // 🔴🔴 2026-10-27 K36①：**读者口径** —— 库里这个词的每一条词源，第一句都得出现在页面上，
-  //    不论印在组里还是页尾「其余词源」区。词源闸（`contract-check-etym`）只数「组里那一支」，
-  //    页尾区它不看 ⇒ 没有这一条，页尾区整个消失两道闸都不会响。
-  //    四个词各钉一种情形：挂 entry（박질하다）／挂在词上（공산당、슬로벤스꼬）／
-  //    同来源被同号的组盖住、修前一直印不出来（-다 两条英文版）。
-  ...['-다', '공산당', '박질하다', '슬로벤스꼬'].map((w): Check => ({
-    word: w, name: '库里每一条词源都印出来（组里或页尾区）',
-    hit: (t, e) => {
-      const miss = (e.etymology as { edition: string; text: string }[])
-        .filter((y) => !t.includes(etymologyBrief(y.text).replace(/\s+/g, ' ').trim()));
-      if ((e.etymology as unknown[]).length < (w === '-다' ? 3 : 1)) return '变异前提不成立：库里词源行数不对';
-      return miss.length ? `${miss.length} 条没印：${miss.map((y) => y.edition).join('、')}` : null;
-    } })),
+  // 2026-12-24（用户定）：ko 的「其余词源」（`entry_id IS NULL` 的词级多版本词源）
+  // **隐去不展示**（数据保留）。判据改成两头钉：词条级词源照常印，孤立词源不再出现。
+  { word: '-다', name: '🔴 词条级词源仍印；词级的其余词源隐去（-다）',
+    hit: (t, e: any) => {
+      if ((e.etymology as unknown[]).length !== 3) return '样本读数不对：-다 应有 3 条词源（1 印 + 2 隐）';
+      if (!t.includes('From Middle Korean -다〮')) return '印出来的那一段词条级词源不见了';
+      for (const hidden of ['The contraction may be first attested', 'see the main entry for more']) {
+        if (t.includes(hidden)) return `词级其余词源仍显示：${hidden}`;
+      }
+      return null;
+    } },
+  { word: '공산당', name: '🔴 词条级 EN 词源仍印；词级中文词源隐去',
+    hit: (t, e: any) => {
+      if (!(e.etymology as unknown[]).length) return '样本空过了：공산당 没有词源';
+      if (!t.includes('Sino-Korean word from 공산')) return '词条级英文词源不见了';
+      if (t.includes('漢字語，來自共産黨')) return '词级中文词源仍显示';
+      return null;
+    } },
+  { word: '슬로벤스꼬', name: '🔴 词条级 EN 词源仍印；词级 zh/ko 词源隐去',
+    hit: (t, e: any) => {
+      if ((e.etymology as unknown[]).length < 3) return '样本读数不对：슬로벤스꼬 应有 3 条词源';
+      if (!t.includes('Borrowed from Slovak Slovensko.')) return '词条级英文词源不见了';
+      if (t.includes('借自斯洛伐克語') || t.includes('슬로바키아어')) return '词级 zh/ko 词源仍显示';
+      return null;
+    } },
+  { word: '박질하다', name: '🔴 词条级中文词源仍印（挂 entry 的）',
+    hit: (t) => (t.includes('박질(樸質)') ? null : '词条级中文词源不见了') },
   { word: '박질하다', name: '中文版词源的徽标不是 EN',
     hit: (_t, _e, html) => (/lang="zh"><span class="sense-src-lang">ZH</.test(html)
       ? null : '中文词源前面没有 ZH 徽标（以前写死成 EN）') },
-  // 🔴 2026-10-28 K36 收尾：日文版词源的原文是**日语**，库里存着（证据），而三语方针下读者一个字都不许看到。
-  //    读者口径两头都钉：中文译文印出来（带「日文维基词典·中译」）、日语原文**一个字都不在页面上**。
-  //    `밟히다` 原来一条词源都没有（只有日文版给了）；`보내다` 的译文带古谚文声点。
+  // 2026-12-24（用户定）：词级「其余词源」隐去后，日文版词源（全挂在词上、entry_id NULL）
+  // 也不再展示 —— 日语原文与中译都不出现在页面上。
   ...['밟히다', '보내다'].map((w): Check => ({
-    word: w, name: '日文版词源印中文译文、不印日语原文',
-    hit: (t) => {
-      if (/として|からの|中期朝鮮語/.test(t)) return '页面上出现了日文版的日语原文';
-      if (!t.includes('日文维基词典·中译')) return '没有「日文维基词典·中译」来源标注 —— 读者会当成源头白送的中文';
-      if (!t.includes('首见于')) return '日文版的中文译文没印出来';
+    word: w, name: '🔴 反：日文版词源（词级孤立）随「其余词源」隐去',
+    hit: (t, e: any, html) => {
+      if (!(e.etymology as { edition: string }[]).some((y) => y.edition === 'ja-edition')) {
+        return '样本没有 ja-edition 词源 ⇒ 检查空过了';
+      }
+      if (html.includes('日文维基词典')) return '日文版词源仍在页面';
+      if (/として|からの|中期朝鮮語|近世朝鮮語/.test(t)) return '页面出现了日文版的日语原文';
       return null;
     } })),
   { word: '-ㄹ', name: '两支不同来源的词各自印出词源号（K20 的展示面）',
@@ -204,12 +240,18 @@ const CHECKS: Check[] = [
     hit: (t) => (t.includes('鸚鵡새') && t.includes('汉字混写') ? null : '没标汉字混写') },
   { word: '한국', name: 'K28 反向：纯汉字表记（韓國）不标「汉字混写」',
     hit: (t) => (t.includes('韓國') && !t.includes('汉字混写') ? null : '纯汉字也被标成混写') },
-  { word: '걷다', name: 'K17：同形词活用类可能不同（걷다「走/卷起」）的标注印出来了',
-    hit: (t) => (t.includes('同形词可能不同') ? null : '没有「同形词可能不同」') },
-  { word: '감사하다', name: 'K17 反向：여불규칙（由发音决定）多词条也不标',
-    hit: (t) => (!t.includes('同形词可能不同') ? null : '-하다 词被误标') },
-  { word: '아름답다', name: 'K17 反向：只有一个词条的不标',
-    hit: (t) => (!t.includes('同形词可能不同') ? null : '单词条被误标') },
+  // 2026-12-25（用户定）：标签只写类别本身，不塞「同形词可能不同」等说明。
+  { word: '걷다', name: '🔴 活用类标签：不带同形词说明，悬停提示是规则说明',
+    hit: (t, _e, html) => {
+      if (t.includes('同形词可能不同')) return '标签仍塞着「同形词可能不同」';
+      if (!t.includes('ㄷ 不规则')) return '걷다 的 ㄷ 不规则 标签不见了';
+      if (html.includes('title="遇到元音开头词尾时 ㄷ→ㄹ"')) return '仍在用浏览器原生 title 提示';
+      return html.includes('class="badge vclass ko-tip"')
+        && html.includes('data-tip="遇到元音开头词尾时 ㄷ→ㄹ"')
+        ? null : 'ㄷ 不规则 没有走与罗马音相同的 .ko-tip 即时提示';
+    } },
+  { word: '감사하다', name: '🔴 反向：여불규칙 标签简短（不塞「하다 类」）',
+    hit: (t) => (t.includes('여 不规则') && !t.includes('하다 类') ? null : '여 不规则标签不对') },
   // ── K20（2026-11-11）：关系边落到具体词条。悬停提示原来取「词形下排第一的那句」，同形异义时 47% 是别的词。
   //    正反都断言（本闸没有变异档，正反互为对方的变异）。
   { word: '朝', name: 'K20：조정(朝廷) 的提示是 朝廷，不是同形词 漕艇（划船）',
@@ -270,19 +312,18 @@ const CHECKS: Check[] = [
       }
       return null;
     } },
-  // 2026-12-23（用户定，照 ja）：读音行 = 独立圆形朗读按钮 + 内容行（发音形谚文 / IPA），
-  // 不再用 `.phonetic-btn` 胶囊；没有发音形谚文就没有可读文本 ⇒ 不画按钮、补 30px 对齐。
-  // 걷다：回填英文版发音形后 2 条有 hangeul（걷(ː)따 / 걷따）＋ 1 条无（`ˈkɘːt̚t͈a̠`，日文版）。
-  { word: '걷다', name: '🔴 读音行照 ja：独立朗读按钮＋内容行（无 hangeul 不画按钮）',
+  // 2026-12-23（用户定，照 ja）：读音行 = 独立圆形朗读按钮 + 内容行（发音形谚文 / IPA）。
+  // 2026-12-25（用户定）：没有发音形谚文（没有朗读按钮）的行隐藏 —— 걷다 第 3 条日文版音位式
+  // `ˈkɘːt̚t͈a̠` 不再显示；걷다 只剩 2 条带发音形谚文的读音。
+  { word: '걷다', name: '🔴 读音行：独立朗读按钮＋内容行；无 hangeul 的行隐藏',
     hit: (_t, _e, html) => {
       const rows = [...html.matchAll(/<div class="phonetic-row ko-reading[^"]*">([\s\S]*?)<\/div>/g)]
         .map((m) => m[0]);
-      if (rows.length !== 3) return `样本读数不对：걷다 应有 3 条读音，实际 ${rows.length}`;
+      if (rows.length !== 2) return `样本读数不对：걷다 应显示 2 条读音，实际 ${rows.length}`;
       const speakBtn = (html.match(/<button class="ko-speak"/g) || []).length;
-      const nospeak = rows.filter((r) => r.includes('ko-reading-nospeak')).length;
-      if (speakBtn !== 2 || nospeak !== 1) {
-        return `应为 2 个朗读按钮 ＋ 1 条无按钮行，实际 ${speakBtn} / ${nospeak}`;
-      }
+      if (speakBtn !== 2) return `应为 2 个朗读按钮，实际 ${speakBtn}`;
+      if (rows.some((r) => r.includes('ko-reading-nospeak'))) return '无发音形的行仍在页面上';
+      if (html.includes('ˈkɘːt̚t͈a̠')) return '无发音形的音位式 IPA 仍显示';
       if (rows.some((r) => r.includes('phonetic-btn'))) return '读音行还套着旧的 .phonetic-btn 胶囊';
       if (!rows.some((r) => r.includes('aria-label="播放合成发音 걷따"'))) {
         return '朗读按钮没写明读的是发音形 걷따';
@@ -290,26 +331,31 @@ const CHECKS: Check[] = [
       if (!rows.some((r) => r.includes('aria-label="播放合成发音 걷(ː)따"'))) {
         return '第一条读音没拿到英文版配对出的发音形 걷(ː)따';
       }
-      if (!rows.some((r) => r.includes('ko-reading-nospeak') && r.includes('ˈkɘːt̚t͈a̠'))) {
-        return '无发音形的第三条（日文版音位式）应走 nospeak 行';
-      }
       if (!rows.some((r) => r.includes('class="ko-hangeul-phonetic ko-tip"')
-          && r.includes('data-tip="发音形谚文（实际读音，含音变）"'))) {
+          && r.includes('data-tip="发音形谚文"'))) {
         return '发音形谚文没有即时悬浮说明';
       }
-      if (!rows.some((r) => /\bipa\b/.test(r) && r.includes('data-tip="国际音标（窄式记音）"'))) {
+      if (!rows.some((r) => /\bipa\b/.test(r) && r.includes('data-tip="国际音标"'))) {
         return 'IPA 没有即时悬浮说明';
       }
+      if (rows.some((r) => !/>geotda<\/span>/.test(r))) return '有多条读音但并非每行都印了罗马音 geotda';
       return null;
     } },
-  { word: '읽다', name: '🔴 英文版未打 tag 的发音形也已配对（[iɭt͈a̠] → 일따 有朗读按钮）',
+  { word: '읽다', name: '🔴 英文版未打 tag 的发音形也已配对（[iɭt͈a̠] → 일따 有朗读按钮）；两条读音各印罗马音',
     hit: (_t, _e, html) => {
       const rows = [...html.matchAll(/<div class="phonetic-row ko-reading[^"]*">([\s\S]*?)<\/div>/g)]
         .map((m) => m[0]);
       if (rows.length !== 2) return `읽다 应有 2 条读音，实际 ${rows.length}`;
+      const r1 = rows.find((r) => r.includes('ik̚t͈a̠')) ?? '';
       const r2 = rows.find((r) => r.includes('iɭt͈a̠')) ?? '';
       if (!r2.includes('일따')) return '第二行缺发音形谚文 일따';
       if (!r2.includes('aria-label="播放合成发音 일따"')) return '第二行没有朗读按钮（或 aria-label 不对）';
+      if (!r1.includes('익따') || !/>ikda<\/span>/.test(r1)) return '第一行缺「익따 → ikda」';
+      if (!/>ikda<\/span>/.test(r2)) return '第二行缺罗马音（用户定：有多个读音就都加上）';
+      if (!/ko-hangeul-phonetic[^>]*>익따<\/span><span class="ko-roman/.test(r1)
+          || !/ko-hangeul-phonetic[^>]*>일따<\/span><span class="ko-roman/.test(r2)) {
+        return '罗马音不在谚文后面';
+      }
       return null;
     } },
   // 2026-12-23（用户定）：撤掉「多版一致」徽标 —— 它是建库阶段 3 的 QA 统计，不是读者信息。
@@ -325,9 +371,11 @@ const CHECKS: Check[] = [
     } },
 
   // ══ 2026-12-23 ko 美化 E（汉字音表格 + 折叠 + 词条读音标题）══
-  { word: '사', name: '🔴 汉字音：三列表格 + >24 默认折叠 + 词条读音标题',
+  // 2026-12-25（用户定）：汉字音去掉 `.entry-section` 顶部横线、归词头；默认全部折叠。
+  { word: '사', name: '🔴 汉字音：三列表格 + 默认折叠 + 无 entry-section 横线 + 词条读音标题',
     hit: (_t, e: any, html) => {
-      const sec = (html.match(/<section class="entry-section ko-hanja-readings"[^>]*>([\s\S]*?)<\/section>/) || [''])[0];
+      const sec = (html.match(/<section class="ko-hanja-readings"[^>]*>([\s\S]*?)<\/section>/) || [''])[0];
+      if (/class="entry-section ko-hanja-readings"/.test(html)) return '汉字音区仍带 entry-section（顶部横线还在）';
       if (!sec.includes('<table class="ko-hanja-table">')) return '汉字音不是表格';
       for (const h of ['<th scope="col">汉字</th>', '<th scope="col">音训</th>', '<th scope="col">英文释义</th>']) {
         if (!sec.includes(h)) return `表头缺列 ${h}`;
@@ -348,23 +396,86 @@ const CHECKS: Check[] = [
       if (!(mo.index < mh.index)) return '「词条读音」不在「汉字音」之前';
       return null;
     } },
-  { word: '쇄', name: '🔴 汉字音（≤24 条）默认展开 + 无读音行也有词条读音标题',
+  { word: '쇄', name: '🔴 汉字音（≤24 条）也默认折叠 + 无读音行也有词条读音标题',
     hit: (_t, e: any, html) => {
-      const sec = (html.match(/<section class="entry-section ko-hanja-readings"[^>]*>([\s\S]*?)<\/section>/) || [''])[0];
+      const sec = (html.match(/<section class="ko-hanja-readings"[^>]*>([\s\S]*?)<\/section>/) || [''])[0];
       const n = (e.hanjaReadings ?? []).length;
       if (n === 0 || n > 24) return `样本词 쇄 的汉字音条数 ${n} 不在 1–24 ⇒ 检查空过`;
-      if (!/<details[^>]*\bopen\b/.test(sec)) return `${n} 条的汉字音应默认展开`;
+      if (/<details[^>]*\bopen\b/.test(sec)) return `${n} 条的汉字音仍默认展开（应全部折叠）`;
       const rows = (sec.match(/<td class="ko-hanja">/g) || []).length;
       if (rows !== n) return `表格行数 ${rows} ≠ 数据 ${n}`;
       if (!/<section class="ko-readings">[\s\S]*?<h3[^>]*>词条读音<\/h3>/.test(html)) {
         return '无读音行（但有汉字音）的词条没有「词条读音」标题';
       }
+      const rd = (html.match(/<section class="ko-readings">([\s\S]*?)<\/section>/) || [''])[0];
+      if (!/ko-hangeul-phonetic[^>]*>쇄</.test(rd) || !rd.includes('data-tip="词头谚文"')) {
+        return '谚文词头的 fallback 行没印「词头谚文」';
+      }
       return null;
+    } },
+  // 2026-12-24（用户指出 `猫`）：无读音行的 fallback 行把词头一律当谚文 ——
+  // 汉字条目（`猫`，pos=character，0 读音行）的词头是汉字，不是谚文 ⇒ 不印词头文本、不提示「词头谚文」。
+  { word: '猫', name: '🔴 反：非谚文词头（汉字条目）不冒充「词头谚文」',
+    hit: (_t, _e, html) => {
+      const sec = (html.match(/<section class="ko-readings">([\s\S]*?)<\/section>/) || [''])[0];
+      if (!sec) return '找不到 .ko-readings';
+      if (!/class="ko-speak"/.test(sec)) return '无读音行的汉字条目缺朗读按钮';
+      if (sec.includes('ko-hangeul-phonetic')) return '汉字词头被套上了谚文样式';
+      if (sec.includes('词头谚文')) return '汉字词头悬停提示仍说「词头谚文」';
+      return null;
+    } },
+  // 2026-12-24（用户定）：汉字字符条目反挂 hanja_reading 的读音（`猫`→묘）。
+  { word: '猫', name: '🔴 汉字条目反挂（韩语定义）：训 고양이 ／ 音 묘',
+    hit: (_t, _e, html) => {
+      const sec = (html.match(/<section class="ko-char-readings">([\s\S]*?)<\/section>/) || [''])[0];
+      if (!sec) return '猫 没有「汉字音训」区';
+      if (!sec.includes('<h3 title="这个汉字的音与训 —— 与上面的词条读音是两件事">汉字音训</h3>')) {
+        return '缺标题「汉字音训」';
+      }
+      if (sec.includes('<table')) return '仍是表格 —— 应与 ja 汉字读音同款胶囊';
+      if (sec.includes('音读') || sec.includes('训读')) return '标签照搬日语的「音读/训读」';
+      if (!sec.includes('class="ko-kr-kind">音</span>')) return '缺「音」行';
+      if (!sec.includes('class="ko-kr-kind">训</span>')) return '缺「训」行';
+      if (!/<button class="ko-kr"[^>]*aria-label="播放合成发音 묘"[^>]*>/.test(sec)) {
+        return '缺音朗读按钮（读 묘）';
+      }
+      if (!/<span class="ko-kr-stem" lang="ko">묘<\/span>/.test(sec)) return '没印音 묘';
+      if (!/<button class="ko-kr"[^>]*aria-label="播放合成发音 고양이"[^>]*>/.test(sec)) {
+        return '缺训朗读按钮（读 고양이）';
+      }
+      if (!/<span class="ko-kr-stem" lang="ko">고양이<\/span>/.test(sec)) return '没印训 고양이';
+      if (sec.includes('고양이 묘')) return '仍把音训整串印成一个胶囊（音 묘 会重复）';
+      return null;
+    } },
+  { word: '不', name: '🔴 汉字条目多读音：音 부/불 都列出，训 아닐 去重',
+    hit: (_t, _e, html) => {
+      const sec = (html.match(/<section class="ko-char-readings">([\s\S]*?)<\/section>/) || [''])[0];
+      const cups = (sec.match(/<button class="ko-kr"/g) || []).length;
+      if (cups !== 3) return `不 应列出 3 个胶囊（부/불/아닐），实际 ${cups}`;
+      if (!sec.includes('>부<') || !sec.includes('>불<')) return '不 缺 부 或 불';
+      if ((sec.match(/>아닐</g) || []).length !== 1) return '不 的训 아닐 应去重为 1 个';
+      return null;
+    } },
+  { word: '丮', name: '🔴 反：汉字条目查不到读音就不强行（丮 无「汉字读音」区）',
+    hit: (_t, e: any, html) => {
+      if ((e.characterReadings ?? []).length !== 0) return '样本词 丮 反挂到了读音 ⇒ 检查空过';
+      return html.includes('ko-char-readings') ? '查不到读音却印了「汉字读音」区' : null;
     } },
   { word: '한국', name: '🔴 反向：没有汉字音区就不加「词条读音」标题',
     hit: (_t, e: any, html) => {
       if ((e.hanjaReadings ?? []).length !== 0) return '样本词 한국 有汉字音 ⇒ 检查空过';
       return html.includes('词条读音') ? '没有汉字音也加了「词条读音」标题' : null;
+    } },
+
+  // 2026-12-23：KO 原文定义 / 说明行必须与其他语言同一套 `.sense-src` + 语种徽标
+  // （G125 换了 markup，但漏了 `[lang='ko']` 的配色规则 ⇒ KO 退化成灰字、不是彩色胶囊）。
+  { word: '가경', name: '🔴 原文定义行带 KO 语种徽标（`.sense-src` + `KO`）',
+    hit: (_t, _e, html) => {
+      if (!/<div class="sense-src[^"]*" lang="ko"[^>]*><span class="sense-src-lang">KO<\/span>/.test(html)) {
+        return 'KO 原文定义没走 .sense-src + KO 徽标';
+      }
+      if (!html.includes('빼어나게 아름다운 경치.')) return 'KO 原文定义没印出来';
+      return null;
     } },
 
   // ══ 2026-12-16 ko 统一美化（照 DISPLAY_STANDARD）══
@@ -376,13 +487,113 @@ const CHECKS: Check[] = [
         && /隐藏例句/.test(html);
       return ok ? null : '缺 entry-senses / 标题统计 / 仅显示释义或隐藏例句开关';
     } },
-  { word: '한국', name: '🔴 词头只留 h2；罗马字/汉字表记/活用类在 entry-meta-row entry-badges',
+  // 2026-12-24（用户定）：罗马音从 entry-badges 单独一行挪到每条读音行的谚文后面；
+  // 有几个读音就每行都印（RR 是词形转写，同词各读音共用同一个值）。
+  // 2026-12-25（用户定）：汉字表记是词条级属性（`가사` 四条词源各 歌詞/家事/假死/袈裟），
+  // 不再以词头徽标展示 —— 全部下沉到各自词源/词性分支。
+  { word: '한국', name: '🔴 词头只留 h2；汉字表记下沉词条分支；活用类在 entry-badges；罗马音在每条读音的谚文后',
     hit: (_t, _e, html) => {
       const h = html.match(/<header class="entry-header">([\s\S]*?)<\/header>/)?.[1] ?? '';
       if (!h.includes('<h2')) return '找不到词头 header';
       if (h.includes('badge') || h.includes('ko-roman')) return '词头 header 里还留着徽标/罗马字';
+      if (/class="badge hanja/.test(html)) return '汉字表记仍以徽标形式展示';
+      if (!/<div class="pos-group-label">专名<span class="ko-hanja-branch[^"]*"[^>]*>韓國<\/span><\/div>/.test(html)) {
+        return '汉字表记没有挂在词条分支的词性标题上';
+      }
       const meta = html.match(/<div class="entry-meta-row entry-badges">([\s\S]*?)<\/div>/)?.[1] ?? '';
-      if (!meta.includes('hanja') || !meta.includes('ko-roman')) return 'entry-badges 里缺汉字表记或罗马字';
+      if (meta.includes(' hanja') || meta.includes('ko-hanja')) return '汉字表记还在 entry-badges 里';
+      if (meta.includes('ko-roman')) return '罗马音还在 entry-badges 单独占一行';
+      const rows = [...html.matchAll(/<div class="phonetic-row ko-reading[^"]*">([\s\S]*?)<\/div>/g)]
+        .map((m) => m[0]);
+      if (rows.length !== 1) return `样本读数不对：한국 应显示 1 条带发音形的读音，实际 ${rows.length}`;
+      if (html.includes('ˈha̠ːnɡuk̚')) return '无发音形的第二条读音仍显示';
+      for (const r of rows) {
+        if (!r.includes(">han&#x27;guk</span>")) return '读音行缺罗马音 han\'guk';
+        const ri = r.indexOf("class=\"ko-roman");
+        const ii = r.indexOf('class="ipa');
+        if (ri < 0 || ii < 0 || ri > ii) return '罗马音不在 IPA 之前';
+        if (r.includes('ko-hangeul-phonetic')) {
+          const hi = r.indexOf('ko-hangeul-phonetic');
+          if (hi > ri) return '罗马音没排在谚文后面';
+        }
+      }
+      return null;
+    } },
+  { word: '가사', name: '🔴 汉字表记逐词源对齐（가사 四条：歌詞/家事/假死/袈裟）',
+    hit: (_t, _e, html) => {
+      const want = ['歌詞', '家事', '假死', '袈裟'];
+      const got = [...html.matchAll(/<div class="pos-group-label">名词<span class="ko-hanja-branch[^"]*"[^>]*>([^<]+)<\/span><\/div>/g)]
+        .map((m) => m[1]);
+      if (got.join(',') !== want.join(',')) return `分支汉字序列不对：${got.join(',') || '无'}`;
+      return null;
+    } },
+  { word: '공사', name: '🔴 同词性同词源的两个汉字词条分开各印（공사 词源④：公私／公使）',
+    hit: (_t, _e, html) => {
+      for (const h of ['公私', '公使']) {
+        if (!new RegExp(`<div class="pos-group-label">名词<span class="ko-hanja-branch[^"]*"[^>]*>${h}<\\/span><\\/div>`).test(html)) {
+          return `缺分支汉字 ${h}`;
+        }
+      }
+      return null;
+    } },
+  { word: '가구', name: '🔴 单表记词也有分支归属（가구：家庭/家户 无汉字，家具 有「家具」）',
+    hit: (_t, _e, html) => {
+      const labels = [...html.matchAll(/<div class="pos-group-label">([\s\S]*?)<\/div>/g)]
+        .map((m) => m[1]);
+      if (labels.length !== 2) return `词性分支数不对：${labels.length}`;
+      if (labels[0].includes('ko-hanja-branch')) return '「家庭，家户」分支错挂了汉字';
+      if (!labels[1].includes('家具')) return '「家具」分支缺汉字表记';
+      return null;
+    } },
+  { word: '네코', name: '🔴 义项标签：ko-edition 括注 (역사) 变「历史」标签并从正文去掉',
+    hit: (_t, _e, html) => {
+      if (!/<span class="sense-chips">[\s\S]*?<span class="sense-chip lex">历史<\/span>/.test(html)) {
+        return '缺「历史」标签片';
+      }
+      if (html.includes('（历史）')) return '中文释义里仍留着「（历史）」';
+      if (html.includes('(역사)')) return '韩文原文里仍留着「(역사)」';
+      return null;
+    } },
+  { word: '한국말은 끝까지 들어봐야 한다', name: '🔴 sense.pos 长码规范化：proverb 印「谚语」不是英文原码',
+    hit: (t) => (t.includes('谚语') && !/\bproverb\b/.test(t)
+      ? null : '词性仍印 proverb 或缺「谚语」') },
+  { word: '⠷', name: '🔴 sense.pos 长码规范化：contraction 印「缩合」不是英文原码',
+    hit: (t) => (t.includes('缩合') && !/\bcontraction\b/.test(t)
+      ? null : '词性仍印 contraction 或缺「缩合」') },
+  { word: '가사도', name: '🔴 反向：规则生成读音的来源徽标不展示（g2p 数据仍在）',
+    hit: (_t, _e, html) => {
+      if (!html.includes('ka̠sʰa̠do̞')) return '读音音标没印出来';
+      if (/class="[^"]*\bsrc-note\b/.test(html)) return '仍显示 src-note 来源徽标';
+      if (html.includes('依《표준발음법》规则生成')) return '仍显示规则生成说明文字';
+      return null;
+    } },
+  { word: '피씨방', name: '🔴 无可见义项的词条：汉字表记并入「汉字表记」区（不走词头徽标）',
+    hit: (_t, _e, html) => {
+      if (!/class="entry-section ko-hanja-spellings"/.test(html)) return '缺「汉字表记」区';
+      if (!html.includes('피씨房')) return '缺汉字表记 피씨房';
+      if (!html.includes('汉字混写')) return '混写形未标注「汉字混写」';
+      if (/class="badge hanja/.test(html)) return '仍用词头徽标';
+      if (html.includes('词条') || html.includes('暂无释义')) return '仍出现旧的「词条/暂无释义」标题';
+      return null;
+    } },
+  { word: '가사동', name: '🔴 无释义的 entry.hanja：统一进「汉字表记」区、无词性前缀',
+    hit: (_t, _e, html) => {
+      const sec = (html.match(/<section class="entry-section ko-hanja-spellings"[^>]*>([\s\S]*?)<\/section>/) || [''])[0];
+      if (!sec.includes('<h3>汉字表记</h3>')) return '缺统一标题「汉字表记」';
+      if (!sec.includes('加士洞')) return '缺汉字表记 加士洞';
+      if (!sec.includes('同一个谚文拼写对应的汉字词，可能有多条。')) return '单条时缺统一说明句';
+      if (/class="ko-hanja-entry-pos"|>名词</.test(sec)) return '无释义词条仍印词性前缀';
+      if (html.includes('暂无释义') || html.includes('其他词条')) return '仍出现旧的无释义词条标题';
+      return null;
+    } },
+  { word: '가사도', name: '🔴 hanja_spelling 关系与无释义词条共用同一「汉字表记」区',
+    hit: (_t, _e, html) => {
+      const sec = (html.match(/<section class="entry-section ko-hanja-spellings"[^>]*>([\s\S]*?)<\/section>/) || [''])[0];
+      if (!sec.includes('加沙島') || !sec.includes('賈似道')) return '缺 hanja_spelling 目标';
+      if (!sec.includes('同一个谚文拼写对应的汉字词，可能有多条。')) return '缺统一说明句';
+      if (html.includes('对应下列多个汉字词')) return '仍显示旧说明句';
+      const n = (html.match(/class="entry-section ko-hanja-spellings"/g) || []).length;
+      if (n !== 1) return `汉字表记区数量不对：${n}`;
       return null;
     } },
   { word: '아름답다', name: '🔴 词形：走共用 WordFormsSection（词形 → 变化形式）',
@@ -439,22 +650,22 @@ const CHECKS: Check[] = [
       }
       return null;
     } },
-  { word: '사랑', name: '🔴 其余词源：收进释义板块、用 .etym-title 小字标题（不再是一级 h3）',
-    hit: (_t, _e, html) => {
-      if (!/class="entry-section entry-senses ko-senses/.test(html)) return '没有 entry-senses 板块';
-      if (/<h3>其余词源<\/h3>/.test(html)) return '其余词源还是独立的一级 h3';
-      if (!/class="etym-title">其余词源<\/div>/.test(html)) return '其余词源没有 .etym-title 小字标题';
-      const oe = html.indexOf('class="ko-etym-orphan"');
-      const es = html.indexOf('class="entry-section entry-senses ko-senses');
-      if (oe < 0 || es < 0 || oe < es) return '其余词源不在释义板块内（有义项时）';
-      if (!html.includes('韩文维基词典') || !html.includes('ᄉᆞ라ᇰ')) return '其余词源正文/来源标签丢了';
+  { word: '사랑', name: '🔴 反：「其余词源」隐去不展示（사랑 的词级 ko 词源不出现）',
+    hit: (t, e: any, html) => {
+      if (!(e.etymology as { edition: string }[]).some((y) => y.edition === 'ko-edition')) {
+        return '样本读数不对：사랑 应有 ko-edition 词源 ⇒ 检查空过';
+      }
+      if (html.includes('ko-etym-orphan') || html.includes('其余词源')) return '其余词源块仍渲染';
+      if (t.includes('ᄉᆞ라ᇰ →') || html.includes('韩文维基词典')) return '词级韩文词源仍显示';
       return null;
     } },
-  { word: '셋', name: '🔴 其余词源长文（>220 字）给「全文」入口，不静默截断',
-    hit: (t, _e, html) => {
-      if (!html.includes('类类似的词彙') && !t.includes('類似的詞彙')) return '样本词 셋 没有超长其余词源 ⇒ 这条检查空过了';
-      return /class="ko-etym-orphan"[\s\S]*?class="etym-more-btn"[^>]*>全文</.test(html)
-        ? null : '其余词源长文没有「全文」按钮（仍被静默截断）';
+  { word: '셋', name: '🔴 反：「其余词源」超长文也隐去（셋）',
+    hit: (t, e: any, html) => {
+      const hasLong = (e.etymology as { text: string }[]).some((y) => y.text.length > 220);
+      if (!hasLong) return '样本词 셋 没有超长其余词源 ⇒ 这条检查空过了';
+      if (html.includes('ko-etym-orphan') || html.includes('其余词源')) return '其余词源块仍渲染';
+      if (t.includes('類似的詞彙') || t.includes('类类似的词彙')) return '超长其余词源仍显示';
+      return null;
     } },
 ];
 
@@ -554,11 +765,11 @@ for (const c of CHECKS) {
     const e = svc.getEntry('대뇌');
     const h = render(e);
     const nRows = (h.match(/class="phonetic-row ko-reading[^"]*"/g) || []).length;
-    if (nRows === 3 && /class="phonetic-more-btn"[^>]*>更多 \(6\)/.test(h)) {
-      console.log('   ✅ 대뇌     🔴 读音默认 3 条 + 「更多 (6)」');
+    if (nRows === 3 && /class="phonetic-more-btn"[^>]*>更多 \(5\)/.test(h)) {
+      console.log('   ✅ 대뇌     🔴 读音默认 3 条 + 「更多 (5)」');
     } else {
       red += 1;
-      console.log(`   🔴 대뇌     读音折叠不对（渲染 ${nRows} 行，应为 3 行 + 更多 (6)）`);
+      console.log(`   🔴 대뇌     读音折叠不对（渲染 ${nRows} 行，应为 3 行 + 更多 (5)）`);
     }
     const e2 = svc.getEntry('가');
     const h2 = render(e2);
@@ -612,6 +823,23 @@ red += sweep([...(EXAMPLES.ko ?? []), ...heavy]);
     console.log(`   🔴 活用标签拆不开（全值域 ${labels.length} 个里 ${bad.length} 个）：${bad.join('、')}`);
   } else {
     console.log(`   ✅ 活用标签全值域 ${labels.length} 个都能拆成语体/时制/式`);
+  }
+}
+
+// 2026-12-23：布局 markup 对了，配色规则也得在 —— 其余语言都有 `[lang='xx']` 的彩色
+// 语种徽标，ko 缺这条规则时 `KO` 只是无底色的灰字（`css-audit` 查不到颜色）。
+{
+  const css = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
+  const rule = /\.sense-src\[lang='ko'\]\s+\.sense-src-lang\s*\{[^}]*background:\s*var\(--ko-soft\)[^}]*color:\s*var\(--ko-accent\)/s.test(css);
+  const vars = (css.match(/--ko-accent:/g) ?? []).length;
+  if (!rule) {
+    red += 1;
+    console.log("   🔴 styles.css 缺 .sense-src[lang='ko'] .sense-src-lang 配色规则（KO 徽标退化成灰字）");
+  } else if (vars < 2) {
+    red += 1;
+    console.log(`   🔴 --ko-accent 只定义了 ${vars} 次（亮/暗主题都要）`);
+  } else {
+    console.log('   ✅ KO 语种徽标配色规则在（--ko-soft / --ko-accent，亮暗两套）');
   }
 }
 

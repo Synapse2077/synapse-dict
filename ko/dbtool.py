@@ -147,6 +147,11 @@ TRACK = [
     #    在「非空计数」口径下是 0 变化，只有 `hidden_why` 看得见。
     #    R25 保证了 `example.hidden=1` ⟺ `hidden_why` 非空。
     'example.hidden_why',
+    # 2026-12-25：义项词性（`sense.pos` —— `KoreanEntryView` 分组标题渲染的那一列）。
+    #   它不在 TRACK 里的时候，把 `proverb`/`contraction` 长码规范化成 `prov`/`contr`
+    #   写库闸看不见；非空计数口径下改值本来就是 0 变化，但列进清单才能让
+    #   「以后谁把它清空/写成别的值域」至少改变非空计数。
+    'sense.pos',
 ]
 
 TRACK_TABLES = [
@@ -164,13 +169,17 @@ TRACK_TABLES = [
                 #    「建出来的当天列进来」，而表**从没建过**（译文那一步要花钱，且「译不译」是
                 #    跨门决定，见 BACKLOG）⇒ `test_dbtool_gate` M7 自 09-28 红了一个月没人看见。
                 #    ⚠️ K36① 的中文版词源进的是 `etymology` 本表，不是它。建出来的那天再加回来。
-                'collocation', 'collocation_gloss', 'audio',
+                # 2026-12-24（P2-ko）：`collocation`/`collocation_gloss` 改名
+                #   `phrase`/`phrase_gloss`（照 7 门；见 `ko/pipeline/ingest_phrase_table.py`）。
+                'phrase', 'phrase_gloss', 'audio',
                 # 汉字音层（谚文音节 → 一组汉字）。2026-09-20 阶段 1 途中补建 ——
                 # 建出来的当天就列进来，别等项目做完才数（ja 的 sense_tag 空了整个项目）。
                 'hanja_reading',
                 # B7（2026-10-31）：`field_src` 建表时建了（0 行）而一直不在清单里 —— T3 逮到。
                 #   列进来之后第一个往里写的脚本必须声明行数。
                 'field_src',
+                # 2026-12-25：搜索前缀预计算（照前 7 门；build_search_prefix.py 建）。
+                'search_prefix', 'search_prefix_meta',
                 # 🔴 **`pronunciation_entry` 有意不在这张表里**（2026-09-20 实测后删的）。
                 #    拷过来时它在，而 ko 的 schema 不建它 ⇒ 它会变成第五个死条目
                 #    （ja/en/de/pt 四门的 TRACK_TABLES 里都列着它、库里都没有，

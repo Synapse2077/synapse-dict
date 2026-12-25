@@ -107,7 +107,7 @@ GATES = [
         name="展示层值域覆盖闸",
         cmd="python3 -u ko/tests/test_display_labels.py",
         file="ko/tests/test_display_labels.py",
-        deps=frozenset({"dict", "entry", "sense_relation"}),
+        deps=frozenset({"dict", "entry", "sense_relation", "sense_tag"}),
         why="映射表 vs 库里实际值域，两个方向。新值进库＝页面上一个空徽标。",
     ),
     dict(
@@ -142,10 +142,17 @@ GATES = [
         why="同一条录音存成两行（转码名 vs 原始名）。ko 的配额是 0。",
     ),
     dict(
+        name="搜索前缀缓存闸",
+        cmd="python3 -u ko/pipeline/build_search_prefix.py --verify",
+        file="ko/pipeline/build_search_prefix.py",
+        deps=frozenset({"dict", "search_prefix", "search_prefix_meta"}),
+        why="`search_prefix` 预计算表与实时查询逐位一致 + dict 指纹未陈旧（照 ja 阶段 9）。",
+    ),
+    dict(
         name="查询计划闸",
         cmd="python3 -u ko/probes/query_plans.py",
         file="ko/probes/query_plans.py",
-        deps=frozenset({"dict", "sense", "inflection", "pronunciation"}),
+        deps=frozenset({"dict", "sense", "inflection", "pronunciation", "sense_tag"}),
         why="判据从 `korean.ts` 抠真 SQL。**大批写库会让 `ANALYZE` 的统计过期** ⇒ "
             "热查询从 0.04ms 掉回 51ms 而五道数据闸全绿。",
     ),
@@ -190,10 +197,6 @@ GATES = [
 #    哪天有人往里写了第一行，`self_check()` 当场红，逼人去登记一道闸。
 #    光写一句「以后再说」＝ ja 的 `sense_tag` 空了整个项目而阶段表全 ✅。
 UNCLAIMED = {
-    "sense_tag":        "ko 一条标签都没抽（0 行）。要收的那天先登记闸再收。",
-    "collocation":      "搭配层 ko 没做（0 行）。前五门那层 99.3% 是模型凭记忆写的，"
-                        "ko 有意不做（`[[collocation-layer-is-llm-generated]]`）。",
-    "collocation_gloss": "同上（0 行）。",
     "field_src":        "建表时建了、ko 一行字段来源都没写（0 行）。B7（2026-10-31）进了追踪清单；"
                         "第一次往里写之前先登记盯着它的闸。",
     # ✅ `etymology_gloss` 2026-10-28 建表（日文版词源的中文译文 3,093 行），由外锚闸认领 —— 下面是拿掉时的原话：

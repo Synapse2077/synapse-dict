@@ -61,7 +61,7 @@ TS = _pl.Path(__file__).resolve().parent.parent.parent / "packages" / "dict-core
 EXPECT_QUERIES = {
     "stats", "search", "exact", "entries", "pronunciations", "senses",
     "relations", "examples", "inflections", "baseOf", "hanjaReadings",
-    "etymology", "audio",
+    "characterReadings", "etymology", "audio", "tags", "searchCached",
 }
 
 # 每条查询用什么参数量。**挑最狠的那个词，不挑好看的**：
@@ -80,6 +80,7 @@ PARAMS = {
     "stats": [()],
     # 全库 11,944 个 1 字符前缀里候选最多的几个（`가` 19,700 条，最狠）
     "search": [(p, p + SEARCH_HI, 20) for p in ("가", "우", "사", "한국")],
+    "searchCached": [(p, 20) for p in ("가", "우", "사", "한국")],
     "exact": [("물",)],
 }
 HEAVY_WORDS = ["물", "걷다", "하다", "한국", "꽃"]
@@ -87,7 +88,8 @@ HEAVY_WORDS = ["물", "걷다", "하다", "한국", "꽃"]
 # 热态上限（毫秒）。🔴 不是拍的：取实测值的 3–5 倍留余量。
 # ⚠️ **别因为跑慢了就调高它** —— 调高＝把闸关掉（`[[proxy-metric-gets-optimized]]`）。
 LIMIT_MS = {
-    "search": 12.0,       # 实测最慢 `가` 5.20 ms
+    "search": 12.0,
+    "searchCached": 8.0,       # 实测最慢 `가` 5.20 ms
     # 🔴 `stats` 单独给一档，**理由要写清楚**：它是六个全表 COUNT
     #    （`dict` 123 万 ＋ `inflection` 115 万），SQLite 没有缓存行数，
     #    数一张表就是扫一张表 —— **这不是缺陷，是这件事本身的代价**。
@@ -127,6 +129,10 @@ ALLOW_TEMP_BTREE = {
         "🔴 什么会推翻它：① `LIMIT_MS['search']` 红了；② `ORDER BY` 改了或 SELECT 里"
         "加了按行计算的列；③ `dict` 再涨一个数量级。",
 
+    "characterReadings":
+        "反查汉字的音训（`WHERE h.hanja = ? ORDER BY d.word, h.id`）：按 `idx_hanja_char` 命中后排序，"
+        "一个汉字最多 5 个读音，热 0.0x ms。",
+
     # ↓ 以下候选集都是「一个词自己的行」，上界由源头决定，不随语料增长。
     "entries":  "排一个词的词条（`ORDER BY etym_no, seq`）。最多的 `하다` 也只有几条，热 0.02 ms",
     "senses":   "排一个词的义项（`ORDER BY e.etym_no, s.rank, s.id`，跨 LEFT JOIN 无法走单索引）。"
@@ -138,6 +144,8 @@ ALLOW_TEMP_BTREE = {
         "排一个词的读音（`ORDER BY (src='g2p'), is_primary DESC, id` —— 表达式不可索引；"
         "这个顺序是**内容决定**：源头给的排在我们算的前面）。最多 5 条，热 0.03 ms",
     "baseOf":   "排这个词形指回的原形（`ORDER BY i.base, i.id`）。热 0.02 ms",
+    "tags":     "排一个词的义项标签（`ORDER BY kind, value`）。每词最多几十条，热 0.0x ms",
+    "searchCached": "预计算前缀表按 rank 取 30 条（`ORDER BY p.rank`，走主键顺序）。热 0.0x ms",
     "etymology": "排一个词的词源段（`ORDER BY etym_no`）。热 0.03 ms",
     "audio":    "排一个词的录音（`ORDER BY (kind<>'human'), id` —— 表达式不可索引；"
                 "真人录音排在合成音前面）。并完转码重复之后最多 3 条，热 0.06 ms",
@@ -195,13 +203,21 @@ def table_rows(con):
 
 
 def nocase_audit(con):
-    """🔴 ko 的前提：全库没有 NOCASE。它没了，`word_norm` 那套判据就不成立。"""
+    """🔴 ko 的前提：`dict.word_norm` 那套判据不依赖 NOCASE；NOCASE 索引只许
+    作为 **BINARY 双胞胎**存在（照 de A6：`*_nocase` 索引必须配同表的 `*_bin` 索引，
+    否则 BINARY 查询会掉进 NOCASE 索引静默全表扫）。"""
     bad = []
-    for n, t, sql in con.execute(
-            "SELECT name, tbl_name, sql FROM sqlite_master"
-            " WHERE sql IS NOT NULL"):
-        if "NOCASE" in sql.upper():
-            bad.append((t, n))
+    rows = list(con.execute(
+        "SELECT name, tbl_name, sql FROM sqlite_master"
+        " WHERE sql IS NOT NULL"))
+    names = {n for n, _t, _sql in rows}
+    for n, t, sql in rows:
+        if "NOCASE" not in sql.upper():
+            continue
+        twin = n[:-len("_nocase")] + "_bin" if n.endswith("_nocase") else None
+        if twin and twin in names:
+            continue
+        bad.append((t, n))
     return bad
 
 

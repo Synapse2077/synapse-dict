@@ -356,6 +356,12 @@ button.brand:focus-visible {
   grid-row: 1;
 }
 
+/* 2026-12-24（用户定）：搜索结果里与查询词对应的部分高亮（NFC 归一、大小写不敏感）。 */
+.result-match {
+  background: none;
+  color: var(--accent);
+}
+
 .result-brief {
   font-size: 12.5px;
   color: var(--text-secondary);
@@ -860,7 +866,9 @@ button.brand:focus-visible {
 .ru-sec-title,
 .ja-readings h3,
 .ja-kanji-readings h3,
-.ko-readings h3 {
+.ko-readings h3,
+.ko-hanja-readings h3,
+.ko-char-readings h3 {
   /* 2026-11-26（用户定）：**层级靠字号与颜色，不靠缩进。**
      原来区块标题 13px 次级灰，而它下面的词性组标题 14px 蓝色 —— **一级比二级还小**，
      读者只能靠颜色猜谁管谁。现在一级 14px / 700 / 主色，二级 13px / 600 / 蓝，
@@ -1083,8 +1091,7 @@ button.brand:focus-visible {
    ⚠️ 字号刻意比义项中文小一档、颜色退到次级 —— 它是**背景信息**，
       不该跟释义抢视线；但也不能小到看不清（用户 2026-09-11：字体样式要统一，
       这里沿用 `.sense-src` 那一档）。 */
-.etym-text,
-.ko-etym-orphan-text {
+.etym-text {
   /* 2026-11-30（用户定）：**去掉左侧竖线**。词源正文已经用斜体 + 小字号 + 次级灰
      表明「这是源头原文」，竖线是第四重信号。缩进也一起去掉，正文与标题左对齐。 */
   font-size: 12.5px;
@@ -1146,7 +1153,6 @@ button.brand:focus-visible {
    ⚠️ `.etym-text.etym-unlabeled`（「未标注词源」）不是引文，仍由下面的
       `font-style: normal` 覆盖。 */
 .etym-text,
-.ko-etym-orphan-text,
 .etym-more-body {
   font-family: Georgia, 'Iowan Old Style', 'Times New Roman', 'SD Old Hangul', 'SD Rare Han', serif;
   font-style: italic;
@@ -2647,7 +2653,8 @@ button.brand:focus-visible {
   margin-top: 10px;
 }
 
-.ja-kr-group {
+.ja-kr-group,
+.ko-kr-group {
   display: flex;
   align-items: baseline;
   gap: 8px;
@@ -2656,7 +2663,8 @@ button.brand:focus-visible {
 
 /* 固定宽度 —— 音读/训读/名乗 三行的读音要左对齐成一列，
    否则两字和三字的标签会把每行的起点推到不同位置。 */
-.ja-kr-kind {
+.ja-kr-kind,
+.ko-kr-kind {
   flex: 0 0 auto;
   min-width: 2.8em;
   font-size: 11.5px;
@@ -2664,13 +2672,15 @@ button.brand:focus-visible {
   font-weight: 600;
 }
 
-.ja-kr-items {
+.ja-kr-items,
+.ko-kr-items {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 6px;
 }
 
-.ja-kr {
+.ja-kr,
+.ko-kr {
   display: inline-flex;
   align-items: baseline;
   gap: 3px;
@@ -2684,14 +2694,16 @@ button.brand:focus-visible {
   cursor: pointer;
 }
 
-.ja-kr:hover {
+.ja-kr:hover,
+.ko-kr:hover {
   border-color: var(--accent);
 }
 
 /* 🔴 字音与送假名**必须分色**：`あお-い` 里只有 `あお` 是这个字的读音。
    同色印出来读者分不出断点，而那正是这一层要回答的问题。
    连字符不印 —— 用颜色和字重表达断点比印一个 ASCII 符号干净。 */
-.ja-kr-stem {
+.ja-kr-stem,
+.ko-kr-stem {
   font-weight: 500;
 }
 
@@ -2699,6 +2711,8 @@ button.brand:focus-visible {
   color: var(--text-tertiary);
   font-size: 12px;
 }
+
+
 
 .ja-kr-sub {
   font-size: 10.5px;
@@ -2886,14 +2900,36 @@ button.brand:focus-visible {
   display: inline-block;
 }
 
-/* 2026-12-18（用户报「变化形式」与表头不在一条水平线）：表格元素的基线不同于
-   左边的 `.form-row-label`（表格有 1px 边框 + 4px 内边距），改按顶对齐再给标签补
-   同样的上边距，让「变化形式」与「类别 / 活用形 / 词形」处在同一视觉水平线。 */
-.ja-entry .entry-forms .form-row:has(.ja-infl-table) { align-items: start; }
-.ja-entry .entry-forms .form-row:has(.ja-infl-table) > .form-row-label {
-  padding-top: 5px;
-  line-height: 1.6;
+/* 2026-12-25（用户定，照 ko `.ko-inflections`）：日语活用表用 <details> 折叠；
+   ≤24 个形式默认展开、>24 收起。三角保持 list-item / summary 不设 flex。 */
+.ja-inflections details > summary {
+  list-style-position: inside;
+  margin-left: 0;
 }
+.ja-inflections details[open] > summary {
+  margin-bottom: 4px;
+}
+.ja-infl-summary {
+  cursor: pointer;
+}
+.ja-infl-summary .ja-infl-title {
+  display: inline;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.ja-infl-count {
+  margin-left: 8px;
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 2026-12-25（用户报折叠后「变化形式」与「活用 共 N 个形式」没对齐）：
+   原来表格直接是 `.form-row-body`，需要顶对齐 + 给标签补 5px；现在外面包了
+   `<details>` 后，两条都变成文本基线对齐，再补 5px 会把标签压到摘要下面 ——
+   与韩语一样走 `.form-row` 默认 baseline。 */
 
 /* ---- 例句 ----
    正文/罗马字/译文/出处四层，字号与颜色逐层降一档，读者一眼看出主次。
@@ -2932,8 +2968,10 @@ button.brand:focus-visible {
 
 /* 活用类（五段/一段/サ変/カ変）—— 动词的本质属性，与 it 的「变位类」同一个角色。 */
 .badge.vclass {
-  background: color-mix(in srgb, var(--accent) 13%, transparent);
-  color: var(--accent);
+  /* 2026-12-24（用户定）：活用类徽标原来用 --accent（蓝），容易和链接/汉字表记同质化；
+     改用已有的「动词变位类」语义色 --tag-conj（青：亮 #0e7490 / 暗 #5eead4）。 */
+  background: color-mix(in srgb, var(--tag-conj) 13%, transparent);
+  color: var(--tag-conj);
 }
 
 /* 日语原文释义的语言标 —— 与 en/es/it/fr/de 那几条同一个形状。 */
@@ -3047,31 +3085,74 @@ button.brand:focus-visible {
       下面每一条都对应渲染出来看得见的一处（`render-dump --lang ko --html` 读过）。
    ════════════════════════════════════════════════════════════════════════════ */
 
+/* 源语言标识色：KO 橄榄绿（与 en 蓝／es 琥珀／it 绿／fr 紫／de 绛红／ja 玫红／
+   vi 青／ru 品红 拉开色相 —— 黄色到绿色之间唯一没用的一块）。
+   2026-12-23：ko 之前只有 `.sense-src-lang` 的 markup、没有这条 `[lang='ko']` 规则，
+   `KO` 徽标退化成无底色的灰字，和其余语言的彩色胶囊不一样（同 EN_PLAN §16.4 的
+   fr → en → de 四次漏抄；这次是 ko 漏）。 */
+:root,
+:root[data-theme='light'] {
+  --ko-accent: #4d7c0f;
+  --ko-soft: rgba(77, 124, 15, 0.12);
+}
+:root[data-theme='dark'] {
+  --ko-accent: #a3e635;
+  --ko-soft: rgba(163, 230, 53, 0.16);
+}
+
+.sense-src[lang='ko'] .sense-src-lang {
+  background: var(--ko-soft);
+  color: var(--ko-accent);
+}
+
 /* 作用域钩子。本身不画任何东西，只用来把下面几条限制在韩语页内。 */
 .ko-entry {
   --ko-hanja-font: 'Noto Serif KR', 'Songti SC', 'SD Old Hangul', 'SD Rare Han', serif;
 }
 
-/* ---- 词头旁：罗马字 ----
+/* ---- 读音行里的罗马字（2026-12-24 用户定：从词头下单独一行挪到每条读音的谚文后）----
    只印 RR 一套（用户 2026-09-20 拍板）。比正文低一档＋斜体，与 `.ja-romaji` 同档 ——
-   它是**转写**不是词，不该和词头抢。 */
+   它是**转写**不是词，不该和谚文/IPA 抢。 */
 .ko-roman {
   font-size: 13px;
   color: var(--text-secondary);
   font-style: italic;
 }
 
-/* 汉字表记徽标（`한국` → 韓國）。中文读者靠它一眼认词，是 ko 最有价值的一格
-   ⇒ 用强调色而不是中性灰，并且上衬线体（汉字在无衬线里笔画容易糊）。 */
-.badge.hanja {
-  background: color-mix(in srgb, var(--accent) 13%, transparent);
-  color: var(--accent);
+/* 汉字表记（`한국` → 韓國）—— 2026-12-25 用户定：**全部下沉到词条的词源/词性分支**，
+   不再是词头徽标。它属于某个词条而不是分类标签，所以按正文+衬线体+强调色呈现，
+   紧跟在该词条词性之后；无释义的词条在「其他词条/词条」区按同样样式列出。 */
+.ko-hanja-branch {
+  margin-left: 8px;
   font-family: var(--ko-hanja-font);
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--accent);
 }
+.ko-hanja-branch small {
+  margin-left: 2px;
+  font-family: var(--font-sans, inherit);
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+.ko-hanja-entry-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ko-hanja-entry {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.ko-hanja-entry .ko-hanja-branch { margin-left: 0; }
 
-/* K28（2026-11-02）：汉字混写表记（`鸚鵡새`）—— 主体同上，后面的「（汉字混写）」说明降一档，不抢汉字的位置。
+/* K28（2026-11-02）：汉字混写表记（`鸚鵡새`）的「（汉字混写）」说明在上面的 small 里降一档。
    活用类徽标旁的「（同形词可能不同）」（K17）同一档。 */
-.badge.hanja-mixed small,
 .badge.vclass small {
   margin-left: 2px;
   font-family: var(--font-sans, inherit);
@@ -3084,10 +3165,14 @@ button.brand:focus-visible {
    ⚠️ 每行本身是 `.phonetic-row`，它带 `margin-bottom: 26px`（那是给「整块读音」
       留的间距）。多行并列时那个值太大 ⇒ 在这里压掉，间距交给容器的 `gap`。 */
 .ko-readings {
+  /* 2026-12-25（用户定：能统一的部分就统一）：与 `.ja-readings` 对齐 ——
+     margin-top 6px / margin-bottom 10px / gap 3px（原来 ko 是 mb 26px、gap 4px，
+     音标到下面的分隔横线比日语多 16px）。 */
+  margin-top: 6px;
+  margin-bottom: 10px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  margin-bottom: 26px;
+  gap: 3px;
 }
 
 /* 2026-12-23（用户定：照 ja 的读音行展现方式）：每行 = 独立圆形朗读按钮 + 内容行
@@ -3185,24 +3270,11 @@ button.brand:focus-visible {
   transform: translateX(-50%) translateY(0);
 }
 
-/* ---- 读音的出处标记：两个方向都要如实说 ----
-   🔴 `[[dont-say-source-lacks-what-we-skipped]]`：我们算的与源头给的要在**结构上**
-      分开，展示层不许抹平。ko 有 73% 的读音是我们按 표준발음법 算的（G2P）。
-   ⇒ `src-note`＝「不是源头给的」，用**警示色但低饱和**：它是限定条件，不是错误。
-   ⚠️ 做成 `.badge`，字号交给 `.badge` 那条，这里只给颜色 ——
-     `styles.css` 的总规矩：同一个视觉角色只许有一份声明。
-   （2026-12-23 用户定：`.badge.endorsed`「多版一致」已从页面撤掉，数据保留。） */
-.badge.src-note {
-  background: color-mix(in srgb, #d9822b 14%, transparent);
-  color: #d9822b;
-  font-weight: 500;
-}
-
 /* 关系边的源头标签（`녀자` 的「朝鲜」、`소세지` 的「非规范」、`따듯하다` 的「语感弱」）。
    🔴 它是**限定语不是内容**：紧跟在目标词后面、比目标词小一号、颜色更淡，
      读者的视线仍然落在词上。用中性灰而不是警示色 ——「朝鲜」不是毛病。
-   ⚠️ 与 `.badge.src-note` 有意不同色：那个说「这不是源头给的」，
-     这个说「源头说它是这种变体」，两件事。 */
+   （2026-12-25 用户定 A：ko 读音的 `.badge.src-note`「依《표준발음법》规则生成」
+     已从页面撤掉，数据/闸保留。） */
 .badge.rel-tag {
   background: var(--surface-soft);
   color: var(--text-secondary);
@@ -3235,6 +3307,16 @@ button.brand:focus-visible {
    ⚠️ 一个音节最多 29 条（`일`），所以是 wrap 的列表不是一行。 */
 .ko-hanja-readings {
   margin-top: 10px;
+  /* 2026-12-25（用户定）：和音标区一样与下方分隔横线保持 10px，不贴线。 */
+  margin-bottom: 10px;
+}
+
+/* 汉字字符条目的反挂读音区：照 ja `.ja-kanji-readings`，**不套 `.entry-section`**
+   ⇒ 上面没有大板块那条分隔横线（2026-12-24 用户指出）。
+   2026-12-24 用户定：排版与 ja 汉字读音统一成 `.ko-kr-*`（与 `.ja-kr-*` 共用声明）。 */
+.ko-char-readings {
+  margin-top: 10px;
+  margin-bottom: 10px;
 }
 
 /* 2026-12-23（ko 美化 E）：改成三列表格（汉字 / 音训 / 英文释义）+ >24 条默认折叠
@@ -3302,9 +3384,12 @@ button.brand:focus-visible {
 
 /* ---- 汉字表记区（`換面相訟` 这种多字汉字串，不做链接）----
    ⚠️ 它与上面的「汉字音」不是一回事：那是**一个字**，这是**整个词**的汉字写法。 */
-.ko-hanja-spellings .rel-item,
 .ko-hanja-spellings .rel-plain {
+  /* 2026-12-25（用户定）：区内汉字与词条分支里的汉字表记同一样式（蓝色衬线）。 */
   font-family: var(--ko-hanja-font);
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--accent);
 }
 
 /* 区内的一句说明（「同一个谚文拼写对应下列多个汉字词」）。
@@ -3605,7 +3690,6 @@ button.brand:focus-visible {
 .vi-pron-dialect,
 .vi-pron-composed,
 .vi-etym-src,
-.ko-etym-src,
 .vi-etym-type,
 .vi-pointer-src,
 .vi-classifier-note {
@@ -3823,8 +3907,7 @@ button.brand:focus-visible {
 
 /* B18 的落点：词源号与义项组对不上的 407 个词形，词源单独成区印在义项之后。
    ⇒ 与上文拉开，并且不带「词源 N」的编号（那个号对不上，印出来会误导）。 */
-.vi-etym-orphan,
-.ko-etym-orphan {
+.vi-etym-orphan {
   margin-top: 14px;
   padding-top: 12px;
   border-top: 1px dashed var(--border);

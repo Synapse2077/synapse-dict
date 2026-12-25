@@ -108,8 +108,8 @@ const CHECKS: Check[] = [
     name: '🔴 词条读音四部分都有即时悬浮提示（data-tip）',
     hit: (_t, _e, html) => {
       const tips = [...html.matchAll(/data-tip="([^"]+)"/g)].map((m) => m[1]);
-      const need = ['假名读音', '罗马音（拉丁字母转写）', '声调：', '国际音标（'];
-      const miss = need.filter((x) => !tips.some((t) => t.startsWith(x)));
+      const need = ['假名读音', '罗马音', '重音核位置', '国际音标'];
+      const miss = need.filter((x) => !tips.some((t) => t.includes(x)));
       return miss.length ? `缺提示：${miss.join('、')}` : null;
     },
   },
@@ -177,6 +177,28 @@ const CHECKS: Check[] = [
     },
   },
 
+  // 2026-12-25（用户定，照 ko）：日语活用表也用 <details> 折叠。
+  { word: '厚賞', name: '🔴 活用表（≤24 形式）默认展开 + 摘要「活用 共 N 个形式」',
+    hit: (_t, _e, html) => {
+      const sec = (html.match(/<section class="entry-section entry-forms"[^>]*>([\s\S]*?)<\/section>/) || [''])[0];
+      if (!sec.includes('class="ja-inflections"')) return '缺 ja-inflections 容器';
+      const det = (sec.match(/<details[^>]*>/) || [''])[0];
+      if (!det) return '缺 details 折叠';
+      if (!/\bopen\b/.test(det)) return '≤24 形形式应默认展开';
+      if (!/<span class="ja-infl-title">活用<\/span>/.test(sec)) return '摘要缺「活用」';
+      if (!/共 \d+ 个形式/.test(sec)) return '摘要缺「共 N 个形式」';
+      return null;
+    } },
+  { word: '被る', name: '🔴 活用表（>24 形式）默认折叠',
+    hit: (_t, _e, html) => {
+      const sec = (html.match(/<section class="entry-section entry-forms"[^>]*>([\s\S]*?)<\/section>/) || [''])[0];
+      if (!sec.includes('class="ja-inflections"')) return '缺 ja-inflections 容器';
+      const det = [...sec.matchAll(/<details[^>]*>/g)].map((m) => m[0]);
+      if (det.length === 0) return '缺 details 折叠';
+      if (det.some((d) => /\bopen\b/.test(d))) return '>24 形式不应默认展开';
+      if (!sec.includes('<table class="ja-infl-table">')) return '活用表不在 details 内';
+      return null;
+    } },
   // ── 🔴 2026-09-17 版面骨架（用户看页面说"乱糟糟"那一轮）──
   //    这七条盯的都是**结构**，不是某个词有没有料。它们存在的理由是：
   //    版面这件事**数据层全绿也看不见**，而改回去同样看不见（`[[it-display-layer-stage8]]`）。

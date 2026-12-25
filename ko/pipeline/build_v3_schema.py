@@ -327,23 +327,24 @@ DDL = [
          src          TEXT,
          PRIMARY KEY(etymology_id, lang)
        )""",
-    """CREATE TABLE collocation (
+    """CREATE TABLE phrase (
          id       INTEGER PRIMARY KEY AUTOINCREMENT,
          word_id  INTEGER NOT NULL,
          sense_id INTEGER,
          text     TEXT NOT NULL,
          rank     INTEGER NOT NULL,
-         src      TEXT,                   -- ⚠️ 五门的搭配层 99.3% 是模型凭记忆写的、无外部出处
-                                          --   （`[[collocation-layer-is-llm-generated]]`）。
-                                          --   ko 建空表，**要做先解决出处问题**
+         src      TEXT,
+         text_norm TEXT,
+         kind     TEXT NOT NULL DEFAULT 'collocation',
+         hidden   INTEGER NOT NULL DEFAULT 0,
          UNIQUE(word_id, rank)
        )""",
-    """CREATE TABLE collocation_gloss (
-         collocation_id INTEGER NOT NULL,
-         lang           TEXT NOT NULL,
-         text           TEXT NOT NULL,
-         src            TEXT,
-         PRIMARY KEY(collocation_id, lang)
+    """CREATE TABLE phrase_gloss (
+         phrase_id INTEGER NOT NULL,
+         lang      TEXT NOT NULL,
+         text      TEXT NOT NULL,
+         src       TEXT,
+         PRIMARY KEY(phrase_id, lang)
        )""",
     """CREATE TABLE field_src (
          word_id INTEGER NOT NULL,
@@ -396,6 +397,16 @@ DDL = [
                                           --   ⚠️ 这只是 dump 这一个入口，Commons 要另外量
          UNIQUE(word, file)
        )""",
+    # ── 搜索前缀预计算（2026-12-25，照前 7 门；build_search_prefix.py 建）──
+    """CREATE TABLE search_prefix (
+         prefix  TEXT    NOT NULL,
+         rank    INTEGER NOT NULL,
+         word_id INTEGER NOT NULL,
+         PRIMARY KEY (prefix, rank)
+       ) WITHOUT ROWID""",
+    """CREATE TABLE search_prefix_meta (
+         k TEXT PRIMARY KEY, v TEXT NOT NULL
+       )""",
 ]
 
 DDL_INDEX = [
@@ -422,7 +433,14 @@ DDL_INDEX = [
     "CREATE INDEX idx_etym_word ON etymology(word_id)",
     "CREATE INDEX idx_ex_word ON example(word)",
     "CREATE INDEX idx_ex_sense ON example(sense_id)",
-    "CREATE INDEX idx_col_word ON collocation(word_id)",
+    "CREATE INDEX idx_phrase_word ON phrase(word_id)",
+    "CREATE INDEX idx_phrase_sense ON phrase(sense_id)",
+    "CREATE INDEX idx_phrase_gloss_lang ON phrase_gloss(lang)",
+    "CREATE INDEX idx_phrase_text_nocase ON phrase(text COLLATE NOCASE)",
+    "CREATE INDEX idx_phrase_norm_nocase ON phrase(text_norm COLLATE NOCASE)",
+    "CREATE INDEX idx_phrase_text_bin ON phrase(text)",
+    "CREATE INDEX idx_phrase_norm_bin ON phrase(text_norm)",
+    "CREATE INDEX idx_phrase_word_kind ON phrase(word_id, kind)",
     "CREATE INDEX idx_audio_word ON audio(word)",
     "CREATE INDEX idx_hanja_word ON hanja_reading(word_id)",
     # 反查「这个汉字读什么音」要靠这个索引 —— 表是按音节存的，反向查得有路

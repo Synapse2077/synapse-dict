@@ -107,6 +107,9 @@ type Shape = {
    *  （「词源 ② · 0 条」+ 正文 +「暂无对应义项」），不再走 `.etym-orphan` 单独块。
    *  闸的期望序列要把这些键也算进去，否则 G1 会认为页面多印了一个标题。 */
   orphanAsEtym?: boolean;
+  /** 2026-12-24（用户定）：ko 隐去「其余词源」块 —— 只有挂得上义项组的正文算读者口径；
+   *  孤立（词级/无义项）词源全部不再展示，I1/I2 不把它们当应有的正文。 */
+  hideOrphan?: boolean;
 };
 const SHAPE: Record<Lang, Shape> = {
   en: { etymHeadings: 'always', noteMode: 'multi-or-text', unlabeledBranch: true, orphanAsEtym: true },
@@ -160,7 +163,7 @@ const SHAPE: Record<Lang, Shape> = {
   //    紧挨中文释义，而单词源时连「词源 ①」都不印 ⇒ 读起来就是义项的一部分。
   //    并给单词源的词印不带序号的「词源」（类名 `etym-title`，不是 `etym-label` ——
   //    G2 禁止的是"只有一支却印序号"，而"这一段是词源"在单词源时同样要说）。
-  ko: { etymHeadings: 'always', noteMode: 'etymology' },
+  ko: { etymHeadings: 'always', noteMode: 'etymology', hideOrphan: true },
 };
 
 /**
@@ -715,8 +718,11 @@ const CHECKS: Array<{
     //    **数据在库里、一个字都到不了读者**，而 G/H 组全绿 —— 它们只比「分组下该有几段」。
     name: '🔴 I1 库里有的词源正文，页面上找不到（读者口径）',
     hit: (senses, h, e, shape) => {
-      const texts = (e as { etymologyTexts?: Record<string, string> }).etymologyTexts;
-      if (!texts) return null;
+      const allTexts = (e as { etymologyTexts?: Record<string, string> }).etymologyTexts;
+      if (!allTexts) return null;
+      const texts = shape.hideOrphan
+        ? Object.fromEntries(Object.entries(allTexts).filter(([k]) => senses.some((s) => s.etymKey === k)))
+        : allTexts;
       const page = [...shownTexts(h), ...koOrphanTexts(h)].join('\n');
       // 🔴 2026-11-26：页面默认印的是 `etymologyDisplay`（第一句压到 ≤220 字）——
       //    这里必须用同一个函数算期望值，而不是 `etymologyBrief`。两者前 60 字相同
@@ -748,6 +754,8 @@ const CHECKS: Array<{
     hit: (senses, h, e, shape) => {
       const texts = (e as { etymologyTexts?: Record<string, string> }).etymologyTexts;
       if (!texts) return null;
+      // ko 2026-12-24 起隐去整块其余词源 ⇒ 没有独立块要核（I1 仍守词条级组正文）
+      if (shape.hideOrphan) return null;
       // 页面用的是 ko 那种「按正文去重」的汇总块 ⇒ 配对契约不同（同正文只印一次），本条不管；I1 照样守「印没印」
       if (h.includes('ko-etym-orphan')) return null;
       const used = new Set(etymBlocksOf(senses, shape, textsOf(e)));
@@ -771,8 +779,8 @@ const CHECKS: Array<{
 
 const MUTS: Array<[string, (h: string) => string]> = [
   ['M-I1 单独印的词源块整块不见（B4 之前的样子）', (h) => h.replace(ORPHAN_RX, '')],
-  ['M-I1b ko 的汇总词源块整块不见（I1 认了它的类名，得证明它没了会红）',
-    (h) => h.replace(/<section class="ko-etym-orphan">[\s\S]*?<\/section>/g, '')],
+  ['M-I1b ko 的词条级词源正文整块被抹掉（hideOrphan 后由 I1 逮）',
+    (h) => h.replace(/<div class="etym-text"[^>]*>[\s\S]*?<\/div>/g, '')],
   ['M-I2 单独块里的正文换成别的', (h) => h.replace(ORPHAN_RX, (s) => s.replace(
     /(class="etym-text"[^>]*>(?:<span class="sense-src-lang">[^<]*<\/span>)?)([^<]{3})/, '$1ZZZ'))],
   ['M1 抹掉所有词源标题（改前那个样子）',

@@ -56,6 +56,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { sourcesForWord, type SourceLink } from './sources.js';
 import { isEmptyEntry } from './blank.js';
+import { phraseParts, looseForms, phraseHeadword, type PhraseDetail } from './phrase.js';
 
 export type KoreanSearchItem = {
   id: number;
@@ -64,6 +65,16 @@ export type KoreanSearchItem = {
   roman: string | null;
   brief: string | null;
   pos: string | null;
+  /** 有值 ＝ 这条不是词头本身，是从多词表达表反查到的；点击落到 `via.word`。 */
+  via?: { word: string; kind: 'collocation'; src: string | null } | null;
+};
+
+/** 2026-12-24（P2-ko）：多词表达。数据来自 `phrase` 表（已过滤 `hidden=0`）。 */
+export type KoreanPhrase = {
+  text: string; zh: string | null; src: string | null;
+  srcText: string | null;
+  kind: 'collocation' | 'expression' | 'idiom' | 'proverb' | 'saying';
+  senseId: number | null;
 };
 
 /** 一条读音。`notation` 决定展示层加 `[ ]` 还是 `/ /` 还是裸印。 */
@@ -134,6 +145,8 @@ export type KoreanSense = {
   id: number;
   /** K20：义项属于哪个词条 —— 关系链接带着词条锚跳过来时，按它滚到并高亮。 */
   entryId: number | null;
+  /** 所属词条的汉字表记 —— 同形异源每个词条各一个（`가사` 四条各是 歌詞/家事/假死/袈裟）。 */
+  hanja: string | null;
   etymNo: string | null;
   /** `${版}:${etym_no}` —— 八门共用 `<EtymologyNote>` 的键（见 senses 查询的注释）。 */
   etymKey: string | null;
@@ -144,6 +157,12 @@ export type KoreanSense = {
   ko: string | null;
   /** 中文释义是模型译的还是源头白送的。⚠️ 读者不必看见，验收要能分开。 */
   zhFromModel: boolean;
+  /** 义项标签（`sense_tag`，2026-12-25 照 ja）：五桶分开给，展示层各有画法。 */
+  topics: string[];
+  registers: string[];
+  regions: string[];
+  grammar: string[];
+  usage: string[];
   relations: KoreanRelationGroup[];
 };
 
@@ -167,6 +186,8 @@ export type KoreanInflectionRow = {
 };
 
 export type KoreanEntryView = {
+  /** 词条 id —— 义项的 `entryId` 与它对得上，汉字表记按词条挂。 */
+  id: number;
   /** 这个词条的汉字表记（`환면상송（換面相訟）` 的 `換面相訟`）。 */
   hanja: string | null;
   pos: string | null;
@@ -199,6 +220,11 @@ export type KoreanEntry = {
   baseOf: { base: string; labels: string[]; ok: boolean }[];
   /** 这个谚文音节对应的汉字音训（`주` → 主/住/注…） */
   hanjaReadings: { hanja: string; eumhun: string | null; glossEn: string | null }[];
+  /** 汉字字符条目反挂回来的谚文读音（`猫` → 묘 / 고양이 묘）。只对能在 `hanja_reading`
+   *  里查到的汉字条目非空（实测 6,188/9,162）；查不到就空数组，不强行造。 */
+  characterReadings: { reading: string; eumhun: string | null; glossEn: string | null }[];
+  /** 多词表达（固定表达 / 谚语 / 搭配），已由服务层过滤 `hidden=0`。 */
+  collocations: KoreanPhrase[];
   /** `entryId` 为 null ＝ 挂在词上（K36①：中文版词源，这个词没有中文版 entry）。 */
   etymology: { edition: string; etymNo: string | null; entryId: number | null; text: string; lang: string }[];
   /** 词源正文，键＝`${edition}:${etym_no}` —— 八门共用 `<EtymologyNote>` 的入口。 */
@@ -227,10 +253,25 @@ export class KoreanDictService {
    *  展示层对所有词源块一律闭嘴，那是对的（`<EtymologyNote>` 自带这条判据）。 */
   private readonly etymEditions: string[];
 
+  /** 搜索前缀预计算表在不在、按多大的 TOPN 建的（2026-12-25，照 ja）。 */
+  private readonly hasCache: boolean;
+
+  private readonly cacheTopN: number;
+
   constructor(databasePath: string) {
     this.databasePath = databasePath;
     this.db = new DatabaseSync(databasePath);
     this.db.exec('PRAGMA query_only = ON');
+
+    const prefixMeta = (() => {
+      try {
+        const r = this.db.prepare(
+          "SELECT v FROM search_prefix_meta WHERE k='topn'").get() as { v: string } | undefined;
+        return r ? Number(r.v) : null;
+      } catch { return null; }
+    })();
+    this.hasCache = prefixMeta !== null;
+    this.cacheTopN = prefixMeta ?? 0;
 
     this.q = {
       stats: this.db.prepare(`
@@ -270,11 +311,28 @@ export class KoreanDictService {
         LIMIT ?
       `),
 
+      // 预计算命中：按 search_prefix 排好序的 rank 取 id，再补与 `search` 同款字段。
+      ...(this.hasCache ? {
+        searchCached: this.db.prepare(`
+          SELECT d.id, d.word,
+                 (SELECT e.roman_rr FROM entry e WHERE e.word_id = d.id
+                   AND e.roman_rr IS NOT NULL LIMIT 1) AS roman,
+                 (SELECT g.text FROM sense s JOIN sense_gloss g ON g.sense_id = s.id
+                   WHERE s.word_id = d.id AND s.hidden = 0 AND g.lang = 'zh'
+                   ORDER BY s.rank, s.id LIMIT 1) AS brief,
+                 (SELECT e.pos FROM entry e WHERE e.word_id = d.id
+                   AND e.pos IS NOT NULL AND e.pos <> 'unknown' LIMIT 1) AS pos
+          FROM search_prefix p JOIN dict d ON d.id = p.word_id
+          WHERE p.prefix = ? AND p.rank < ?
+          ORDER BY p.rank
+        `),
+      } : {}),
+
       exact: this.db.prepare('SELECT id, word, is_lemma FROM dict WHERE word_norm = ?'),
 
       // 词条层。🔴 **只取 `roman_rr`**，另三套连查都不查（文件头②）。
       entries: this.db.prepare(`
-        SELECT hanja, pos, etym_no AS etymNo, roman_rr AS roman,
+        SELECT id, hanja, pos, etym_no AS etymNo, roman_rr AS roman,
                conj_class AS conjClass, conj_class_src AS conjClassSrc
         FROM entry WHERE word_id = ? ORDER BY etym_no, seq
       `),
@@ -291,7 +349,7 @@ export class KoreanDictService {
 
       // 出版层义项。🔴 `hidden = 0` —— 那 200,207 条空壳是 K10（文件头⑤）。
       senses: this.db.prepare(`
-        SELECT s.id, s.entry_id AS entryId, s.pos, e.etym_no AS etymNo,
+        SELECT s.id, s.entry_id AS entryId, e.hanja AS hanja, s.pos, e.etym_no AS etymNo,
                -- 🔴🔴 2026-09-26（K26）：这一列以前不存在，于是 38,796 条词源正文
                --    一个字都到不了读者面前。八门共用的 EtymologyNote 用
                --    「版 ＋ 冒号 ＋ etym_no」当键，而 ko 的义项只端了 etymNo，
@@ -316,7 +374,11 @@ export class KoreanDictService {
         ORDER BY e.etym_no, s.rank, s.id
       `),
 
-      // 关系。一次取全，调用方按 sense_id 分到义项级/词级。
+      // 义项标签（2026-12-25，照 ja）。一次取全，调用方按 sense_id 分。
+      tags: this.db.prepare(
+        'SELECT sense_id, kind, value FROM sense_tag WHERE sense_id IN'
+        + ' (SELECT id FROM sense WHERE word_id = ?) ORDER BY kind, value'),
+
       // 关系。一次取全，调用方按 sense_id 分到义项级/词级。
       // 🔴 链接走 `target_norm` 不走 `target`（文件头⑥）。此前这里是
       //    `word_norm = r.target`，实测 **34.6% 点下去是空白页** —— 因为源头
@@ -392,6 +454,14 @@ export class KoreanDictService {
         'SELECT hanja, eumhun, gloss_en AS glossEn FROM hanja_reading'
         + ' WHERE word_id = ? ORDER BY id'),
 
+      // 汉字字符条目反挂：`hanja_reading.hanja = 这个字` → 它的谚文读音（`猫` → 묘）。
+      // ⚠️ 表按「谚文音节 → 汉字」建；这里只是**反向查**，没有新数据。
+      //    67.5%（6,188/9,162）的字能查到至少一条；查不到的返回空，展示层不强行。
+      characterReadings: this.db.prepare(
+        'SELECT d.word AS reading, h.eumhun, h.gloss_en AS glossEn'
+        + ' FROM hanja_reading h JOIN dict d ON d.id = h.word_id'
+        + ' WHERE h.hanja = ? ORDER BY d.word, h.id'),
+
       // 🔴 2026-10-28 K36 收尾：日文版词源的 `text` 是**日语原文**（证据），三语方针下读者一个字都不许看到 ——
       //    印的是 `etymology_gloss` 的中文译文；**没有译文的日文版行整行不印**（不是退回原文）。
       //    `lang` 跟着印出来的那段文字走，不跟版本走（日文版印的是中文）。
@@ -413,6 +483,48 @@ export class KoreanDictService {
         'SELECT file, COALESCE(url_mp3, url_ogg, url_wav, url_other) AS url,'
         + ' kind, region, speaker FROM audio'
         + ' WHERE word = ? ORDER BY (kind<>\'human\'), id'),
+
+      // ── 多词表达（2026-12-24 P2-ko）。只给可见行（hidden=0）。 ──
+      colsQuery: this.db.prepare(`
+        SELECT c.text, c.src, c.kind, c.sense_id AS senseId,
+               (SELECT text FROM phrase_gloss
+                 WHERE phrase_id = c.id AND lang = 'zh') AS zh,
+               (SELECT text FROM phrase_gloss
+                 WHERE phrase_id = c.id AND lang = 'ko') AS srcText
+          FROM phrase c
+         WHERE c.word_id = ? AND c.hidden = 0
+         ORDER BY CASE c.kind WHEN 'collocation' THEN 2 WHEN 'proverb' THEN 1 ELSE 0 END, c.rank
+      `),
+      collocDetailQuery: this.db.prepare(`
+        SELECT c.text AS text, d.word AS owner,
+               (SELECT text FROM phrase_gloss
+                 WHERE phrase_id = c.id AND lang = 'zh') AS zh,
+               (SELECT text FROM phrase_gloss
+                 WHERE phrase_id = c.id AND lang = 'ko') AS srcText
+          FROM phrase c JOIN dict d ON d.id = c.word_id
+         WHERE c.text = ? AND c.hidden = 0
+         ORDER BY d.word
+      `),
+      collocWordQuery: this.db.prepare(
+        'SELECT word FROM dict WHERE word = ? OR word_norm = ? LIMIT 1'),
+      collocSearchByText: this.db.prepare(`
+        SELECT c.text AS phrase, c.src AS colSrc, c.word_id AS wordId, d.word AS owner,
+               (SELECT text FROM phrase_gloss
+                 WHERE phrase_id = c.id AND lang = 'zh') AS zh
+          FROM phrase c JOIN dict d ON d.id = c.word_id
+         WHERE c.text LIKE ? COLLATE NOCASE AND c.hidden = 0
+         ORDER BY c.text COLLATE NOCASE
+         LIMIT ?
+      `),
+      collocSearchByNorm: this.db.prepare(`
+        SELECT c.text AS phrase, c.src AS colSrc, c.word_id AS wordId, d.word AS owner,
+               (SELECT text FROM phrase_gloss
+                 WHERE phrase_id = c.id AND lang = 'zh') AS zh
+          FROM phrase c JOIN dict d ON d.id = c.word_id
+         WHERE c.text_norm LIKE ? COLLATE NOCASE AND c.hidden = 0
+         ORDER BY c.text_norm COLLATE NOCASE
+         LIMIT ?
+      `),
     };
 
     // 🔴 K26：这一行以前不存在。`etymologyEditions` 是组件区分
@@ -435,10 +547,43 @@ export class KoreanDictService {
    * 范围查询 `>= p AND < p+￿` 天然不认通配符，连挡都不用挡。
    */
   search(prefix: string, limit = 30): KoreanSearchItem[] {
-    const p = normKo(prefix.trim());
+    const keyword = prefix.trim();
+    const p = normKo(keyword);
     if (!p) return [];
-    const rows = this.q.search.all(p, `${p}￿`, Math.max(1, Math.min(limit, 100)));
-    return rows as unknown as KoreanSearchItem[];
+    const lim = Math.max(1, Math.min(limit, 100));
+    let items: KoreanSearchItem[];
+    if (this.hasCache && lim <= this.cacheTopN && this.q.searchCached) {
+      try {
+        const hit = this.q.searchCached.all(p, lim) as unknown as KoreanSearchItem[];
+        items = hit.length ? hit
+          : (this.q.search.all(p, `${p}￿`, lim) as unknown as KoreanSearchItem[]);
+      } catch {
+        items = this.q.search.all(p, `${p}￿`, lim) as unknown as KoreanSearchItem[];
+      }
+    } else {
+      items = this.q.search.all(p, `${p}￿`, lim) as unknown as KoreanSearchItem[];
+    }
+    // 词头没填满时，用剩余名额反查多词表达。词头永远优先；`via.word` 是能 getEntry 的词头。
+    if (items.length < lim) {
+      const seen = new Set(items.map((x) => x.word.toLowerCase()));
+      type Hit = { phrase: string; colSrc: string | null; wordId: number;
+        owner: string; zh: string | null };
+      const hits = [
+        ...(this.q.collocSearchByText.all(`${keyword}%`, lim) as Hit[]),
+        ...(this.q.collocSearchByNorm.all(`${p}%`, lim) as Hit[]),
+      ];
+      for (const c of hits) {
+        if (items.length >= lim) break;
+        const k = c.phrase.toLowerCase();
+        if (seen.has(k)) continue;
+        seen.add(k);
+        items.push({
+          id: c.wordId, word: c.phrase, roman: null, pos: null, brief: c.zh,
+          via: { word: c.owner, kind: 'collocation', src: c.colSrc },
+        });
+      }
+    }
+    return items;
   }
 
   getEntry(word: string): KoreanEntry | null {
@@ -451,6 +596,11 @@ export class KoreanDictService {
     const senses = this.q.senses.all(id) as unknown as
       (KoreanSense & { zhSrc: string | null })[];
 
+    // 多词表达先取出来：关系区与它同一页，同一条短语不再在「词汇关系」区重复印一遍
+    // （B/C 连出来的 phrase 文本与 related/derived 关系边有重叠；数据保留，只在展示时跳过）。
+    const phraseRows = this.q.colsQuery.all(id) as unknown as KoreanPhrase[];
+    const phraseSet = new Set(phraseRows.map((p) => p.text));
+
     // 关系分到义项级 / 词级
     const relRows = this.q.relations.all(id) as unknown as
       (KoreanRelation & { senseId: number | null; zhAnchored: string | null;
@@ -458,6 +608,7 @@ export class KoreanDictService {
     const bySense = new Map<number, KoreanRelation[]>();
     const wordLevel: KoreanRelation[] = [];
     for (const r of relRows) {
+      if (phraseSet.has(r.target)) continue;   // 同页短语区已有，别再在关系区重复
       // 🔴 这里是**显式重建**，SQL 多 SELECT 一列不会自动流到调用方 ——
       //    2026-09-27 加 `tags` 时正是漏在这一步：SQL 取了、类型加了、
       //    展示层也写了渲染，而这一行没抄过去 ⇒ 页面上一个徽标都没出来。
@@ -479,9 +630,18 @@ export class KoreanDictService {
       }
     }
 
+    const tagBy = new Map<number, Record<string, string[]>>();
+    for (const t of this.q.tags.all(id) as unknown as
+      { sense_id: number; kind: string; value: string }[]) {
+      const m = tagBy.get(t.sense_id) ?? {};
+      (m[t.kind] ??= []).push(t.value);
+      tagBy.set(t.sense_id, m);
+    }
+
     const senseViews: KoreanSense[] = senses.map((s) => ({
       id: s.id,
       entryId: s.entryId ?? null,
+      hanja: s.hanja ?? null,
       etymNo: s.etymNo ?? null,
       etymKey: s.etymKey ?? null,
       pos: s.pos ?? null,
@@ -491,6 +651,11 @@ export class KoreanDictService {
       // 🔴 判据按**来源前缀**写，不按"有没有中文"：阶段 4a 白送的和阶段 5 模型译的
       //    都是 `lang='zh'`，只有 `src` 分得开（验收要能分，读者不必看见）。
       zhFromModel: (s.zhSrc ?? '').startsWith('model:'),
+      topics: tagBy.get(s.id)?.topic ?? [],
+      registers: tagBy.get(s.id)?.register ?? [],
+      regions: tagBy.get(s.id)?.region ?? [],
+      grammar: tagBy.get(s.id)?.grammar ?? [],
+      usage: tagBy.get(s.id)?.usage ?? [],
       relations: groupRelations(bySense.get(s.id) ?? []),
     }));
 
@@ -556,11 +721,43 @@ export class KoreanDictService {
       baseOf: [...byBase.entries()].map(([base, v]) => ({ base, ...v })),
       hanjaReadings: this.q.hanjaReadings.all(id) as unknown as
         { hanja: string; eumhun: string | null; glossEn: string | null }[],
+      characterReadings: this.q.characterReadings.all(hit.word) as unknown as
+        { reading: string; eumhun: string | null; glossEn: string | null }[],
+      collocations: phraseRows.map((c) => ({
+        text: c.text, zh: c.zh ?? null, src: c.src ?? null,
+        srcText: c.srcText ?? null,
+        kind: c.kind ?? 'collocation',
+        senseId: c.senseId ?? null,
+      })),
       etymology: this.q.etymology.all(id) as unknown as
         { edition: string; etymNo: string | null; entryId: number | null; text: string; lang: string }[],
       audio: this.q.audio.all(hit.word) as unknown as
         { file: string; url: string | null; kind: string;
           region: string | null; speaker: string | null }[],
+    };
+  }
+
+  /** 多词表达详情页（2026-12-24，照其余七门共用 `PhraseDetail`）。 */
+  getPhrase(text: string): PhraseDetail | null {
+    const rows = this.q.collocDetailQuery.all(text) as Array<{
+      text: string; owner: string; zh: string | null; srcText: string | null;
+    }>;
+    if (rows.length === 0) return null;
+    const canonical = rows[0].text;
+    return {
+      lang: 'ko',
+      text: canonical,
+      headword: phraseHeadword(this.db as never, canonical),
+      zh: rows.map((r) => r.zh).find((x) => x) ?? null,
+      srcText: rows.map((r) => r.srcText).find((x) => x) ?? null,
+      owners: [...new Set(rows.map((r) => r.owner))],
+      parts: phraseParts(canonical).map((w) => {
+        for (const cand of looseForms(w)) {
+          const hit = this.q.collocWordQuery.get(cand, normKo(cand)) as { word: string } | undefined;
+          if (hit) return { word: hit.word, clickable: true };
+        }
+        return { word: w, clickable: false };
+      }),
     };
   }
 
