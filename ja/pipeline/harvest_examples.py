@@ -71,6 +71,18 @@ KANA = re.compile(r"[ぁ-ゖァ-ヺ]")
 NOTE = re.compile(r"^(用法|語源|参考|類義語|対義語|関連語|派生語|語義)\s*[:：]")
 # 「日语例句　　中文译文」挤在一格 —— 全角空格或 ≥2 个空白当分隔
 CRAM = re.compile(r"[\u3000]+|\s{2,}")
+_HAN = re.compile(r"[\u4e00-\u9fff]")
+
+
+def split_bilingual_cell(t):
+    """2026-12-30 G263：zh-edition「日语例句 + 全角空格 + 中文译文」挤一格 → (日语, 中文)。
+    只认两段、右段有汉字且无假名（`後藤徹氏の『死闘　監禁…』` 这种标题空格和
+    `3. 重要。　　健康が…` 这种中文在左的「反向格」都不动）。"""
+    parts = [x.strip() for x in CRAM.split((t or "").strip()) if x.strip()]
+    if (len(parts) == 2 and parts[0] and parts[1] and _HAN.search(parts[1])
+            and not KANA.search(parts[1])):
+        return parts[0], parts[1]
+    return None
 
 
 def editions():
@@ -166,18 +178,15 @@ def harvest(con):
                             stat[src + "/🔴 丢：编者注不是例句"] += 1
                             continue
                         # 🔴 只对中文版查，且**只查它没给译文的那批**（见文件头的数）
-                        if src == "zh-edition" and not tr and any(c in simp for c in t):
-                            # 🔴 **丢之前先问里面有没有别的层要的料**（阶段 4b 的教训：
-                            #    3a 把中文版 gloss 抬头当残渣洗掉了，而那里面是读音）。
-                            #    这里有 317 条是**日语例句　　中文译文挤在一格**，
-                            #    kaikki 没拆开。整条丢＝既丢例句又丢一条免费译文。
-                            part = [x for x in CRAM.split(t) if x.strip()]
-                            if (len(part) == 2
-                                    and not any(c in simp for c in part[0])
-                                    and any(c in simp for c in part[1])):
-                                t, tr, tlang = part[0].strip(), part[1].strip(), "zh"
+                        if src == "zh-edition" and not tr:
+                            # 2026-12-30 G263：先认「例句　　译文」结构，不再要求右段必须有
+                            #   简体专用字（`自成一派。` 全是繁简同形字，旧判据漏了 187 条）。
+                            sp = split_bilingual_cell(t) if CRAM.search(t) else None
+                            if sp is not None:
+                                t, tr, tlang = sp[0], sp[1], "zh"
                                 stat[src + "/⭐ 拆出「例句　　译文」"] += 1
-                            else:
+                            elif any(c in simp for c in t):
+                                # 旧兜底：有简体专用字却切不开 ⇒ 丢（不是日语例句）
                                 stat[src + "/🔴 丢：text 装的是中文不是日语例句"] += 1
                                 continue
                         # 🔴 攒译文必须在**去重之前** —— 第一版放在 `continue` 后面，

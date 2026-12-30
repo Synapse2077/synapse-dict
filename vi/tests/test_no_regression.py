@@ -81,7 +81,10 @@ DISPLAY = ROOT / "packages" / "dict-core" / "src" / "vietnamese.ts"
 READ_PATH = [
     ("P1", "义项：写入列 vs 展示层（`s.hidden = 0`）",
      "SELECT COUNT(*) FROM sense",
-     "SELECT COUNT(*) FROM sense WHERE hidden = 0", 2345,
+     "SELECT COUNT(*) FROM sense WHERE hidden = 0", 2451,
+     "🔴 **基线 2,450 → 2,451（2026-12-29，G260）**：隐藏 `Tân Thành` 第 39 条义项「新洲市，山东省」——源头地名现实不存在（山东无新洲市，新洲区在湖北武汉），`hidden_why=source-error-place`；原文/证据层未动。"
+     "🔴 **基线 2,401 → 2,450（2026-12-28，多行 gloss 拆义项修复续）**：再隐藏 49 条「只剩父级标题」的义项（`hidden_why=parent-only-gloss`）。"
+     "🔴 **基线 2,345 → 2,401（2026-12-28，多行 gloss 拆义项修复）**：56 条被拆出的同源多行义项合并后隐藏（`hidden_why=multiline-gloss-joined`）。"
      "🔴 **基线 2,344 → 2,345（2026-11-01）**：`phở` 一条义项整段是源头的「缺定义」占位模板（`{{rfdef}}`，越语＋模型译的中文两条），按 `criteria.is_placeholder_gloss` 隐藏（`hidden_why=gloss-is-placeholder`）。"
      "🔴 **基线 2,343 → 2,344（2026-10-31，B29 模型那批的连带）**：`copernixi` 模型写的「鎶」按裁决转成「鿔」之后与中文版那条逐字相同 ⇒ W25 折 1 条。"
      "🔴 **基线 1,820 → 2,343（2026-10-30，B29 的连带）**：中文出版正文转成简体之后，中文版简体／繁体两个切片的同一义项变成逐字相同 ⇒ W25 多折 523 条（`titan` 钛／鈦）。"
@@ -92,7 +95,9 @@ READ_PATH = [
 
     ("P2", "例句：写入列 vs 展示层（`x.hidden = 0`）",
      "SELECT COUNT(*) FROM example",
-     "SELECT COUNT(*) FROM example WHERE hidden = 0", 2102,
+     "SELECT COUNT(*) FROM example WHERE hidden = 0", 2112,
+     "🔴 **基线 2,102 → 2,112（2026-12-30，G261）**：zh-edition 例句按全角空格切成 越南语/中文 后，"
+     "`text_pub` 变成越南语半边，W24 同格去重多判定并隐藏 10 条重复例句。"
      "🔴 **基线 2,093 → 2,102（2026-12-22，G174）**：缺中文例句审计把 9 条非例句 hidden=1"
      "（`scripts/hide_example_gap_noise.py`；这 9 条没有中文，隐藏后读者口径缺口归零）。"
      "🔴 **基线 2,092 → 2,093（2026-11-01）**：`Cao đình'''` 去掉粗体标记后与词头逐字相同 ⇒ 例句层既有规则判 `same-as-headword` 隐藏（2026-11-01，B21 顺带逮到的 wiki 标记残渣）。"
@@ -229,7 +234,9 @@ READ_SCALE = [
     #    ⚠️ 锁**两个数**：模型译文的总量，以及读者口径的覆盖率分子 ——
     #      只锁总量的话，「译文还在但挂到隐藏例句上了」不会变红。
     ("P14", "6e：花钱买来的例句中文译文（总量）",
-     "SELECT COUNT(*) FROM example_gloss WHERE lang='zh' AND src LIKE 'model%'", 75523,
+     "SELECT COUNT(*) FROM example_gloss WHERE lang='zh' AND src LIKE 'model%'", 75351,
+     "🔴 **基线 75,523 → 75,351（2026-12-30，G261）**：zh-edition 的 172 条双语例句原来被模型按整格"
+     "重译（`máy bay　飞机` → `飞机　飞机`），改为用源头自带中文半边并替换 model 行（src 改版名）。"
      "🔴 **基线 75,524 → 75,523（2026-11-01）**：`Cao đình'''` 去掉粗体标记后与词头逐字相同 ⇒ 例句层既有规则判 `same-as-headword` 隐藏（2026-11-01，B21 顺带逮到的 wiki 标记残渣），X8 要求隐藏的不带译文 ⇒ 删掉它那 1 条付费中文（译的就是那四个字的词头，零信息；写库前有整库备份 `pre-sync-vi-example-layer-20261101`）。"
      "🔴 **基线 75,547 → 75,524（2026-10-05，W25 的连带）**：新隐藏的 46 条里 23 条带付费中文。⚠️ 这一批我是**删完之后才补验**答案文件的（上一批 407 条是删之前验的）—— 流程上退了一步。✅ 补验的结果更强：**库里 75,524 条付费中文的 id 全部（100%%）在答案文件里**，这是一条不变量而不只是一次抽查 ⇒ 已做成闸 **P25**。"
      "🔴🔴 **基线 75,954 → 75,547（2026-10-05，W24）：这是一次有意删除付费数据。**隐藏 429 条重复例句 ⇒ 闸 X8（隐藏的不许带译文）要求删掉它们的译文，其中 **407 条是买的**。⚠️ 敢删的三条理由，**缺一条都不该删**：①417 个重复组的**每一行都有中文**，所以留下来那行一定有一条有效译文；②删掉的是**同一句话的另一种措辞**（197 组措辞完全相同，220 组措辞不同而逐条读过都成立）；③**删之前逐条验过答案文件 `all.jsonl` 里 407/407 都在**（`[[answer-file-is-the-ledger]]`）—— 不是「应该在」，是查过。"
@@ -242,7 +249,9 @@ READ_SCALE = [
 
     ("P15", "6e：例句中文的**读者口径**覆盖（分子）",
      "SELECT COUNT(DISTINCT g.example_id) FROM example_gloss g "
-     "JOIN example e ON e.id=g.example_id WHERE e.hidden=0 AND g.lang='zh'", 76133,
+     "JOIN example e ON e.id=g.example_id WHERE e.hidden=0 AND g.lang='zh'", 76123,
+     "🔴 **基线 76,133 → 76,123（2026-12-30，G261）**：10 条 zh-edition 双语例句切成半边后落入 W24 "
+     "同格重复 → hidden=1（分子 −10；分母同步 −10，覆盖率不变）。"
      "🔴 **基线 76,134 → 76,133（2026-11-01）**：`Cao đình'''` 去掉粗体标记后与词头逐字相同 ⇒ 例句层既有规则判 `same-as-headword` 隐藏（2026-11-01，B21 顺带逮到的 wiki 标记残渣），−1。"
      "🔴 **基线 76,167 → 76,134（2026-10-30，B29 的连带）**：−33，与新隐藏的重复例句数相等，覆盖率仍 99.99%%。"
      "🔴 **基线 76,213 → 76,167（2026-10-05，W25 的连带）**：−46。读者口径覆盖率 **76,167 / 76,178 仍是 99.99%%**。"
@@ -541,7 +550,9 @@ def py_checks(con):
     _vis19 = {i for (i,) in con.execute("SELECT id FROM example WHERE hidden=0")}
     n_cut = sum(1 for _i, w, t, pub, sc in _w16
                 if _i in _vis19 and pub is not None and pub not in S6.example_cleaned_variants(t, sc, syl))
-    out.append(("P19", "W16：出版正文摘掉了本版释义尾巴的行", n_cut, 56,
+    out.append(("P19", "W16：出版正文摘掉了本版释义尾巴的行", n_cut, 218,
+                "🔴 **基线 56 → 218（2026-12-30，G261）**：zh-edition-trad/simp 的 172 条"
+                "「越南语 + 全角空格 + 中文」双语例句也走 W16 切尾（10 条随后被 W24 隐藏，可见 +162）。"
                 "🔴 **基线 52 → 56（2026-11-02，W21）**：nl 版又切出 4 条 —— `_SEP_GLOSS` 原先不认 en dash"
                 "（`con đường – de weg`，2 条单行），以及「荷兰语用法说明 ⏎ 越南语句 – 荷兰语译文」的多行形状（2 条）。"
                 "它们的中文列原来印着 `道路——de weg`／`Chuyện ấy xảy ra từ bao giờ? —— 那件事…`，已重译。"
@@ -601,7 +612,9 @@ def py_checks(con):
                 "**更糟**。那笔账记 W25，不在这里处理"))
     out.append(("P23", "W24：被判成同格重复而隐藏的例句", con.execute(
         "SELECT COUNT(*) FROM example WHERE hidden_why=?",
-        (S6.HIDDEN_DUP_IN_CELL,)).fetchone()[0], 508,
+        (S6.HIDDEN_DUP_IN_CELL,)).fetchone()[0], 518,
+        "🔴 **基线 508 → 518（2026-12-30，G261）**：zh-edition 双语例句切成半边后，"
+        "多出 10 条与同义项其他版例句同格重复（W24 判据没变、数据变了）。"
         "🔴 **基线 475 → 508（2026-10-30，B29 的连带）**：同上 33 条。"
         "🔴 **基线 429 → 475（2026-10-05，W25 的连带）**：折叠义项把两条义项的例句并到一格，制造出 46 条新的同格重复 —— 判据没变，数据变了。"
      "429 ＝ 417 组多余的行数。归一只做三件事：压空白、去首尾标点、**小写**。"
@@ -833,7 +846,11 @@ def py_checks(con):
     _src = re.sub(r"/\*[\s\S]*?\*/", "", _src)          # /* … */
     _src = re.sub(r"^[ \t]*//.*$", "", _src, flags=re.M)  # 整行 //
     _src = re.sub(r"^[ \t]*--.*$", "", _src, flags=re.M)  # SQL 的整行 --
-    _order_has_rank = bool(re.search(r"ORDER\s+BY[^;'\"`]*\brank\b", _src, re.I))
+    # 2026-12-26（vi 美化）：判据收窄到 **sense 的 rank**（`s.rank` / `sense.rank`）——
+    #   新接的 `phrase` 表也有一个 `rank` 列（真实值，`ORDER BY c.kind, c.rank` 是对的），
+    #   而原来的 `\brank\b` 把 `c.rank` 也当成哨兵。这条守的是 `sense.rank` 恒 0 那件事。
+    _order_has_rank = bool(re.search(
+        r"ORDER\s+BY[^;'\"`]*\b(?:s|sense)\.rank\b", _src, re.I))
     # B29（2026-10-30）：中文出版正文。P37 问同步脚本本身（不重写判据）；P38 是读者口径 —— 展示层哪一处
     #    中文还读 `text`，读者看到的就是繁体原文（只给两张 *_gloss 加列时漏了指针区，逐条 grep 才看见）
     import zh_pub as _zp

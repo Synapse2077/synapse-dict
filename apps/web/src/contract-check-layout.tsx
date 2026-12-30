@@ -272,7 +272,8 @@ function relPairs(seg: string): Set<string> {
   const INSIDE = new Set(['rel-groups', 'rel-group', 'rel-row', 'rel-targets',
     'ja-rel-row', 'ja-rel-targets',
     'rel-item', 'rel-more', 'sense-relations', 'sense-rels',
-    'vi-rel', 'vi-rel-sep', 'ru-rels', 'ru-rel', 'ru-sep', 'ru-more']);
+    'vi-rel', 'vi-rel-row', 'vi-rel-targets', 'vi-rel-sep',
+    'ru-rels', 'ru-rel', 'ru-sep', 'ru-more']);
   for (const m of seg.matchAll(/class="([^"]+)"[^>]*>([^<]*)/g)) {
     // 2026-12-15：一个元素可能带多个类（`rel-group ja-rel-row`）——按 token 判，
     // 否则整串不在 INSIDE 里会把 kind 清空，重复关系检测对 ja/de 这些门静默失明。
@@ -307,7 +308,7 @@ console.log(dupBad.length
 // ⚠️ 与义项内那条一样：取样为 0 就是对本门失明。
 const ENTRY_ROLES: Array<[string, RegExp]> = [
   ['词形', /class="[^"]*entry-forms[^"]*"/],
-  ['搭配', /<h3>搭配<\/h3>/],
+  ['搭配', /<h3>(?:搭配|短语与习语)<\/h3>/],
   ['其他例句', /class="[^"]*examples-section[^"]*"/],
   ['词汇关系', /class="[^"]*entry-relations[^"]*"/],
 ];
@@ -315,7 +316,7 @@ const ENTRY_ORDER = ENTRY_ROLES.map(([n]) => n);
 // 2026-12-10：fr / pt 的板块顺序（词形 → 搭配 → 其他例句 → 词汇关系）已对齐 en/es/it，
 //    纳入入口级断言；de 同日对齐（它没有「搭配」区 —— B41 隐藏了 100% 是豆包的搭配层，
 //    标准允许少一块，只判子序列）。后面每门美化完都往这里加。
-const ENTRY_LIST = ['en', 'es', 'it', 'fr', 'pt', 'de', 'ja', 'ko'];
+const ENTRY_LIST = ['en', 'es', 'it', 'fr', 'pt', 'de', 'ja', 'ko', 'vi'];
 const ENTRY_LANGS = new Set(ENTRY_LIST);
 const isSubOf = (seq: string[], order: string[]) => {
   let i = 0;
@@ -401,7 +402,7 @@ const stripTags = (h: string) => h.replace(/<[^>]*>/g, '')
   .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
 const BODY_BLOCKS = [
   /<div class="sense-src[^"]*"[^>]*>([\s\S]*?)<\/div>/g,
-  /<div class="ex-(?:en|es|it|fr|pt|de|ja|ko)[^"]*"[^>]*>([\s\S]*?)<\/div>/g,
+  /<div class="ex-(?:en|es|it|fr|pt|de|ja|ko|vi)[^"]*"[^>]*>([\s\S]*?)<\/div>/g,
   /<div class="ex-zh"[^>]*>([\s\S]*?)<\/div>/g,
   /<span class="(?:vi-vi|vi-en|ru-gloss-ru|ru-gloss-en)">([\s\S]*?)<\/span>/g,
   /<span class="(?:vi-example-text|ru-example-text)">([\s\S]*?)<\/span>/g,
@@ -478,6 +479,61 @@ for (const lang of LANGS) {
 console.log(`\n═══ 无词源占位 ═══\n   ${noEtymOk}/${LANGS.length} 门通过；`
   + (noEtymBad.length ? '' : '空壳页未出现占位'));
 for (const x of noEtymBad) console.log(`     🔴 ${x}`);
+
+// ══ 第五组之二：词源分支符与「这一支会不会渲染」同口径（2026-12-29 用户定「有分支就渲染」）════
+// 起因：ko `乫` 单支分支缺正文时印了「词源 · 2 条 / 暂无该支词源说明」却没画 └；
+//   系统查后统一：九门 `EtymBlock quietSingle=false`，分支符判据只走
+//   `etymBranchHasHead`（有正文或该支来源版抽过就渲染）；vi 多支缺正文分支补标题+占位。
+const SINGLE_MISSING_ETYM_SAMPLES: Partial<Record<Lang, string>> = {
+  it: "acino d'uva", fr: 'book', pt: 'rata', de: 'synonym', ja: '価', ko: '乫', vi: 'Mẹo',
+};
+const MULTI_MISSING_ETYM_SAMPLES: Partial<Record<Lang, string>> = { vi: 'An Tôn' };
+const etymBranchBad: string[] = [];
+let singleMissingOk = 0;
+for (const lang of LANGS) {
+  const w = SINGLE_MISSING_ETYM_SAMPLES[lang];
+  if (!w) continue;
+  const svc = getService(lang) as unknown as { getEntry(x: string): unknown };
+  const e = svc.getEntry(w);
+  if (!e) { etymBranchBad.push(`${lang} 单支缺正文样本「${w}」查不到`); continue; }
+  const h = render(lang, e);
+  const t = stripTags(h);
+  const ok = /class="[^"]*etym-group[^"]*etym-group-labeled[^"]*etym-group-end/.test(h)
+    && t.includes('暂无该支词源说明');
+  if (!ok) etymBranchBad.push(`${lang}「${w}」单支缺正文没有渲染成「└ + 暂无该支词源说明」`);
+  else singleMissingOk += 1;
+}
+{
+  const svc = getService('vi') as unknown as { getEntry(x: string): unknown };
+  const w = MULTI_MISSING_ETYM_SAMPLES.vi as string;
+  const e = svc.getEntry(w);
+  if (!e) etymBranchBad.push(`vi 多支缺正文样本「${w}」查不到`);
+  else {
+    const h = render('vi', e);
+    const t = stripTags(h);
+    if (!t.includes('暂无该支词源说明') || !t.includes('词源 ②')
+        || !/etym-group-mid/.test(h) || !/etym-group-end/.test(h)) {
+      etymBranchBad.push(`vi「${w}」缺正文分支没有编号标题 + 占位 + ├/└`);
+    }
+  }
+}
+// 通用不变量：任何 `etym-group-labeled` 分组块里必须真有一个 `.etym-label` / `.etym-title`，
+//   否则 ::before/::after 无处挂 —— 类名在、符号在页面上不出现。
+for (const [label, html] of fullPages) {
+  const ms = [...html.matchAll(/<div class="(etym-group[^"]*)"/g)];
+  for (let i = 0; i < ms.length; i += 1) {
+    const m = ms[i];
+    if (!m[1].includes('etym-group-labeled')) continue;
+    const end = i + 1 < ms.length ? (ms[i + 1].index ?? html.length) : html.length;
+    const seg = html.slice(m.index ?? 0, end);
+    if (!/class="etym-(?:label|title)(?:\s|")/.test(seg)) {
+      etymBranchBad.push(`${label}：etym-group-labeled 里没有 .etym-label/.etym-title（分支符不会显示）`);
+    }
+  }
+}
+console.log(`\n═══ 词源分支符（有分支就渲染）═══\n   单支缺正文样本 ${singleMissingOk}/${Object.keys(SINGLE_MISSING_ETYM_SAMPLES).length} 门通过；`
+  + `vi 多支缺正文样本 ${etymBranchBad.length ? '见下' : '✅'}`);
+for (const x of etymBranchBad.slice(0, 8)) console.log(`     🔴 ${x}`);
 
 // ══ 第六组：例句左竖线 4 档渐进色（2026-12-17 用户定）══════════════════════
 // 目的：例句多了以后清一色 --border 淡竖线分不清边界。用户澄清：**每条竖线自身
@@ -626,9 +682,9 @@ if (mutate) {
   console.log(`   ${entryMutOk ? '✅' : '🔴'} M6 入口级两块对调 → ${entryMutOk ? '判红' : '没逮到'}`);
   process.exit(dead || bad.length || dupBad.length || blind.length || entryBad.length
     || entryBlind.length || residueBad.length || residueBlind.length || noEtymBad.length
-    || exBad.length || relBad.length || !injOk || !entryMutOk ? 1 : 0);
+    || exBad.length || relBad.length || etymBranchBad.length || !injOk || !entryMutOk ? 1 : 0);
 }
 process.exit(bad.length || dupBad.length || blind.length
   || entryBad.length || entryBlind.length
   || residueBad.length || residueBlind.length || noEtymBad.length
-  || exBad.length || relBad.length ? 1 : 0);
+  || exBad.length || relBad.length || etymBranchBad.length ? 1 : 0);

@@ -36,6 +36,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import dbtool   # noqa: E402
 import paths    # noqa: E402
+from pipeline.gloss_join import join_glosses  # noqa: E402
 
 SRC = "it-edition"
 AFFIX_POS = {"prefix", "suffix", "infix", "interfix", "circumfix", "combining_form"}
@@ -70,7 +71,7 @@ def replay(words):
         #    只用 `w0.lower()` 查会指到错的那行 —— 闸报出 184 条，且**库是对的、尺子错了**。
         wid = words.get(w0) or words.get(w0.lower())
         for i, s in enumerate(e.get("senses") or []):
-            g = norm((s.get("glosses") or [""])[0])
+            g = norm(join_glosses(s.get("glosses")))
             if not g:
                 stat["空 gloss（跳过）"] += 1
                 continue

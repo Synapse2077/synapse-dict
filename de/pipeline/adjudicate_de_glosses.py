@@ -91,6 +91,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import paths                                                   # noqa: E402
 import slot_translate                                          # noqa: E402
+from gloss_join import join_glosses                            # noqa: E402
 from ingest_de_senses import is_real_sense                     # noqa: E402
 from intake_edition_words import EDITIONS, norm_word           # noqa: E402
 
@@ -187,7 +188,7 @@ def pool(con):
             for s in e.get("senses") or []:
                 if not is_real_sense(s):
                     continue
-                g = re.sub(r"\s+", " ", (s.get("glosses") or [""])[0]).strip()
+                g = re.sub(r"\s+", " ", join_glosses(s.get("glosses") or [])).strip()
                 if g and g not in seen[w]:
                     seen[w].add(g)
                     src[w].append(g)

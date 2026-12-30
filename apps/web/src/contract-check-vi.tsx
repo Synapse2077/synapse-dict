@@ -16,14 +16,19 @@
  * 跑：npx tsx --tsconfig apps/web/tsconfig.json apps/web/src/contract-check-vi.tsx
  *     加 `--dump ăn nhà` 把渲染结果打出来读（找缺陷用的，不是闸）
  */
+import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 (globalThis as { __EXPAND_ALL__?: boolean }).__EXPAND_ALL__ = true;   // 折叠默认展开：闸验证完整内容（见 App.tsx expandAll）
 import { getService } from '@synapse-dict/dict-core';
 import { VietnameseEntryView, EXAMPLES, HUMAN_AUDIO_ENABLED } from './App';
-import { POS_LABELS, REL_LABELS, VI_POS_LABELS, VI_RELATION_LABELS,
-         VI_DIALECT_LABELS, VI_ETYM_TYPE_LABELS, VI_SPELLING_RULE,
-         VI_EDITION_LABELS, VI_EXAMPLE_TAG_LABELS } from '@synapse-dict/dict-labels';
+import { POS_LABELS, REL_LABELS, REGISTER_LABELS, TOPIC_LABELS,
+         VI_POS_LABELS, VI_RELATION_LABELS, VI_DIALECT_LABELS,
+         VI_ETYM_TYPE_LABELS, VI_SPELLING_RULE, VI_EDITION_LABELS, VI_EXAMPLE_TAG_LABELS,
+         VI_REGISTER_LABELS, VI_TOPIC_LABELS, VI_REGION_LABELS,
+         VI_GRAMMAR_LABELS, VI_USAGE_LABELS } from '@synapse-dict/dict-labels';
+
+const CSS_SRC = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
 
 const svc = getService('vi') as unknown as {
   getEntry(w: string): any;
@@ -33,7 +38,7 @@ const db = svc.db;
 
 function render(entry: unknown): string {
   return renderToStaticMarkup(createElement(VietnameseEntryView, {
-    entry, speakLocale: 'vi-VN', onWord: () => {}, speak: () => {},
+    entry, speakLocale: 'vi-VN', onWord: () => {}, speak: () => {}, onPhrase: () => {},
   } as never));
 }
 
@@ -51,6 +56,18 @@ function bodyText(html: string): string {
 const HANGUL = /[가-힣ᄀ-ᇿ]/;
 const KANA = /[぀-ヿ]/;
 
+/** 例句正文（`.ex-vi` 里的文字，剥掉标签胶囊）。 */
+function exViTexts(html: string): string[] {
+  return [...html.matchAll(/<div class="ex-vi"[^>]*>([\s\S]*?)<\/div>/g)]
+    .map((m) => m[1].replace(/<[^>]*>/g, ' '));
+}
+
+/** 词源段（`.vi-etym-text`）的来源徽标：只取词源，不含义项/例句的来源徽标。 */
+function viEtymBadges(html: string): string[] {
+  return [...html.matchAll(/<p class="etym-text vi-etym-text"[^>]*>([\s\S]*?)<\/p>/g)]
+    .flatMap((m) => [...m[1].matchAll(/class="sense-src-lang"[^>]*>([^<]*)</g)].map((x) => x[1]));
+}
+
 type Check = { word: string; name: string; hit: (t: string, e: any, html: string) => string | null };
 
 const CHECKS: Check[] = [
@@ -58,9 +75,40 @@ const CHECKS: Check[] = [
   { word: 'nhà', name: '汉字/喃字表记印出来了',
     hit: (t) => (t.includes('家') ? null : '看不到喃字表记 家') },
   { word: 'ăn', name: '六个方言点的音标印出来了（至少四个）',
-    hit: (t) => ((t.match(/音/g) ?? []).length >= 4 ? null : '方言点标注少于四个') },
+    hit: (t, e) => {
+      // 2026-12-28（用户定）：方言标签去掉尾字「音」→ 判据按数据里的方言标签找，不按字面「音」
+      const labels = new Set((e.pronunciations as any[]).map((p) => VI_DIALECT_LABELS[p.dialect]).filter(Boolean));
+      const hit = [...labels].filter((l) => t.includes(l)).length;
+      return hit >= 4 ? null : `方言点标注只有 ${hit} 个（少于四个）`;
+    } },
   { word: 'con', name: '量词区印出来了',
     hit: (t) => (t.includes('量词') ? null : '看不到量词区') },
+  // 2026-12-28（用户定）：汉字表记照 ko 独立成 `.entry-section` 大板块（不再放词头下）。
+  { word: 'nhà', name: '🔴 汉字表记是释义后的独立大板块（照 ko，不在词头下）',
+    hit: (_t, _e, html) => {
+      const sec = html.match(/<section class="entry-section vi-spellings"[^>]*>([\s\S]*?)<\/section>/)?.[0] ?? '';
+      if (!sec.includes('<h3>汉字表记</h3>')) return '汉字表记不是 .entry-section 大板块';
+      if (!sec.includes('家')) return '汉字表记内容没印出来';
+      const iSenses = html.indexOf('<h3>释义');
+      const iSp = html.indexOf('<h3>汉字表记</h3>');
+      const iPhrase = html.indexOf('<h3>短语与习语</h3>');
+      if (iSenses < 0 || iSp < 0 || iPhrase < 0) return '取样页缺少释义/表记/短语之一 ⇒ 空过了';
+      if (!(iSp > iSenses && iSp < iPhrase)) {
+        return `汉字表记位置不在释义之后、短语之前（表记 ${iSp} / 释义 ${iSenses} / 短语 ${iPhrase}）`;
+      }
+      return null;
+    } },
+  // 2026-12-28 用户定：量词放进「词汇关系」区，作为「量词」行（不再单独成板块）。
+  { word: 'nhà', name: '🔴 量词在词汇关系区里（「量词」行），不再单独成板块',
+    hit: (_t, _e, html) => {
+      if (html.includes('vi-classifiers')) return '独立的量词板块还在';
+      const rel = html.match(/<section class="entry-section vi-entry-relations"[^>]*>([\s\S]*?)<\/section>/)?.[0] ?? '';
+      if (!rel) return '缺「词汇关系」区';
+      if (!rel.includes('<span class="rel-kind">量词</span>')) return '量词行不在词汇关系区里';
+      if (!rel.includes('cái')) return '量词行缺 cái';
+      if (!rel.includes('căn')) return '量词行缺 căn';
+      return null;
+    } },
   { word: 'ăn', name: '例句与英文译文印出来了',
     hit: (t) => (t.includes('ăn thịt') && t.includes('eat meat') ? null : '看不到例句或译文') },
 
@@ -224,15 +272,17 @@ const CHECKS: Check[] = [
   //
   // 🔴 这一条断言的是「页面上没有按方言的 TTS 按钮」。样本词 `công nhân` 有 **5 个方言行、
   //    0 条录音** —— 正是最该不出现按钮的那种。
-  { word: 'công nhân', name: '🔴🔴 W29：没有录音的方言行不许有播放按钮',
-    hit: (t, e) => {
+  { word: 'công nhân', name: '🔴🔴 W29：只有主方言胶囊带喇叭（不做按方言 TTS，其余方言静态胶囊）',
+    hit: (t, e, html) => {
       const dialects = new Set((e.pronunciations as any[]).map((p) => p.dialect));
       if (dialects.size < 2) return '`công nhân` 的方言行少于 2 ⇒ 这条检查空过了，换样本词';
       if ((e.audios as any[]).length > 0) return '`công nhân` 现在有录音了 ⇒ 换一个没录音的样本词';
-      // `▶` 是那个按方言 TTS 按钮的字面量。它一回来，这条就红。
-      const n = (t.match(/▶/g) ?? []).length;
-      return n === 0 ? null
-        : `读音区有 ${n} 个 ▶ 按钮，而这个词一条录音都没有 —— 它们读的是同一个通用 TTS`;
+      // `▶` 是旧的按方言 TTS 按钮的字面量；`phonetic-speaker` 只许出现 1 次（主方言胶囊）。
+      if ((t.match(/▶/g) ?? []).length > 0) return '读音区又出现了 ▶ 旧式按方言按钮';
+      const sp = (html.match(/class="phonetic-speaker"/g) ?? []).length;
+      if (sp !== 1) return `页面上有 ${sp} 个喇叭图标，期望 1（只有主方言胶囊可点）`;
+      const statics = (html.match(/class="phonetic-btn is-static/g) ?? []).length;
+      return statics >= 1 ? null : '其余方言没有做成 is-static 静态胶囊';
     } },
   // 🔴 2026-11-24：**十门统一：真人录音不许用浏览器原生播放器。**
   //    vi/ru 是最后两门还在用 `<audio controls>` 的（其余八门早就换成胶囊按钮）。
@@ -294,31 +344,68 @@ const CHECKS: Check[] = [
   // ══ ② 🔴 五条欠账的**读者口径**。每条都是「页面上必须/不许看到 X」 ══
 
   // W6：按码位推定的表记（14,327 行，实测只有 70.8% 对）不许印成权威表记。
-  { word: 'nhà', name: '🔴 W6：按码位推定的表记标了「未经核实」',
-    hit: (t) => (t.includes('按字形推定（未经核实）') ? null
-      : 'codepoint-v1 的表记没有标注 —— 它只有 70.8% 对') },
-  { word: 'nhà', name: '🔴 W6：按码位推定的表记旁边不许印「汉越字」三个字',
-    hit: (t) => (/按字形推定（未经核实）\s*汉越字/.test(t)
-      ? '把按码位猜的表记印成了「汉越字」' : null) },
-
-  // W7：拼出来的音标（96,267 行）必须让读者分得出。
-  { word: 'hóa', name: '🔴 W7：拼出来的音标标了「按音节拼写」',
-    hit: (t) => (t.includes('按音节拼写') ? null : 'compose: 的音标没有标注') },
-
-  // W10：`example.ref` 是出处，不是译文。
-  { word: 'ăn', name: '🔴 W10：`ref` 印成「出处：」',
-    hit: (t, e) => {
-      const withRef = [...e.examples].some((x: any) => x.ref);
-      if (!withRef) return null;           // 这个词没有带 ref 的例句，跳过
-      return t.includes('出处：') ? null : '带 ref 的例句没有印「出处：」标签';
+  // 2026-12-28（用户定）：表记按 2 列（类型 / 内容）表格展示，只列有内容的行。
+  { word: 'nhà', name: '🔴 W6：表记 2 列（类型/内容）—— 喃字行有 家、不确定行有 伽、只有两行',
+    hit: (_t, _e, html) => {
+      const sec = html.match(/<section class="entry-section vi-spellings"[^>]*>([\s\S]*?)<\/section>/)?.[0] ?? '';
+      if (!sec.includes('<table class="vi-spell-table">')) return '表记不是 2 列表格';
+      const trs = [...sec.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)];
+      if (trs.length !== 2) return `nhà 表记行数应为 2（喃字/不确定），实际 ${trs.length}`;
+      if (!/<th scope="row">喃字<\/th><td>[\s\S]*?家[\s\S]*?<\/td>/.test(sec)) return '喃字行缺 家';
+      if (!/<tr class="vi-spelling-guess"><th scope="row">不确定<\/th><td>[\s\S]*?伽[\s\S]*?<\/td><\/tr>/.test(sec)) {
+        return '不确定行缺 伽';
+      }
+      if (sec.includes('按字形推定')) return '仍印「按字形推定（未经核实）」文案';
+      return null;
+    } },
+  { word: 'nhà', name: '🔴 W6：按码位推定的表记没有印成「汉越字」',
+    hit: (_t, _e, html) => {
+      const row = html.match(/<tr class="vi-spelling-guess">([\s\S]*?)<\/tr>/)?.[1] ?? '';
+      if (!row.includes('伽')) return '不确定行取样不对 ⇒ 空过了';
+      if (row.includes('汉越字')) return '把按码位猜的表记印成了「汉越字」';
+      return null;
+    } },
+  { word: 'công nhân', name: '🔴 W6：可信的汉越字归入「汉越字」行',
+    hit: (_t, _e, html) => {
+      const sec = html.match(/<section class="entry-section vi-spellings"[^>]*>([\s\S]*?)<\/section>/)?.[0] ?? '';
+      return /<th scope="row">汉越字<\/th><td>[\s\S]*?工人[\s\S]*?<\/td>/.test(sec)
+        ? null : 'công nhân 的 工人 没有归入汉越字行';
     } },
 
-  // W13：中文释义与同页汉字表记逐字相同（1,183 条）⇒ 折叠，**不隐藏**。
-  { word: 'công nhân', name: '🔴 W13：中文释义＝汉字表记时折叠成「同汉字表记」',
-    hit: (t) => (t.includes('同汉字表记') ? null : '没有折叠 —— 工人会印两遍') },
-  { word: 'công nhân', name: '🔴 W13：折叠**不是隐藏** —— 这一页仍然有中文释义',
-    hit: (t) => (t.includes('蓝领工人') ? null
-      : '把 W13 那一行连带把别的中文释义也藏了 —— 隐藏比重复严格更差') },
+  // 2026-12-28 用户定：词头下不再印徽标（去掉「N 音节」与「非词元」）。
+  { word: 'công nhân', name: '🔴 词头不再印「N 音节」徽标',
+    hit: (_t, _e, html) => (/class="badge">\d+ 音节</.test(html)
+      ? '词头仍印着「N 音节」徽标' : null) },
+  { word: 'A-ghê', name: '🔴 词头不再印「非词元」徽标',
+    hit: (_t, _e, html) => (html.includes('entry-badges') || html.includes('>非词元<')
+      ? '词头仍印着「非词元」徽标' : null) },
+
+  // W7 已撤销（2026-12-28 用户定）：音标区不再印「按音节拼写」标注。
+  { word: 'hóa', name: '🔴 W7 已撤销：音标不印「按音节拼写」',
+    hit: (t) => (t.includes('按音节拼写') ? '页面上还有「按音节拼写」标注' : null) },
+
+  // W10：`example.ref` 是出处，不是译文。2026-12-26 起照标准 §5.3 印 `—— ref`
+  //   （原「出处：」措辞退役；样本词 `bay` 真的带 ref —— 旧版挂在 `ăn` 上，而 `ăn` 没有
+  //   任何带 ref 的例句 ⇒ 那条断言一直是空过的绿）。
+  { word: 'bay', name: '🔴 W10：`ref` 印成「—— 出处」',
+    hit: (t, e) => {
+      const withRef = [...e.examples].filter((x: any) => x.ref);
+      if (withRef.length === 0) return '`bay` 没有带 ref 的例句 ⇒ 这条检查空过了，换样本词';
+      if (t.includes('出处：')) return '还在用旧的「出处：」写法';
+      if (!t.includes('——')) return '带 ref 的例句没有印「——」出处';
+      const sample = String(withRef[0].ref).slice(0, 15);
+      return t.includes(sample) ? null : `出处正文没印出来：${sample}`;
+    } },
+
+  // 2026-12-26（用户定 A）：**撤销 W13 的展示层折叠** —— 中文释义与汉字表记逐字
+  //   相同时也照其余九门直接显示（原「同汉字表记」让读者看不到义项）。
+  { word: 'công nhân', name: '🔴 W13 已撤销：中文释义＝汉字表记时仍直接显示义项',
+    hit: (_t, _e, html) => {
+      if (html.includes('同汉字表记')) return '还在用「同汉字表记」折叠文案';
+      return /class="sense-zh">工人/.test(html) ? null : '「工人」那条中文释义没直接显示';
+    } },
+  { word: 'công nhân', name: '🔴 W13：同页另一条中文释义也在（没有连坐藏掉）',
+    hit: (t) => (t.includes('蓝领工人') ? null : '把另一条中文释义也藏了') },
 
   // W15：16,305 个词形唯一的释义信息是一条指针。
   { word: 'UBND', name: '🔴🔴 W15：没有可出版义项时印指针',
@@ -351,13 +438,63 @@ const CHECKS: Check[] = [
   //    实测修之前读者看到的 17,418 行里 **79.7% 是它** —— 而同一页上方已经有
   //    「汉字表记」区印着同一串字。判据 `criteria.pointer_class()`，派生列 `ptr_class`。
   { word: 'nhất vị', name: '🔴🔴 W15：指针区不许印「只是汉字表记」的行',
-    hit: (text, e) => {
+    hit: (_text, e, html) => {
       if (e.pointers.length > 0) return null;   // 服务层已经过滤掉了 ⇒ 这一页没有指针区
-      return text.includes('这个词形指向') ? '指针区印出来了，而这一页只有汉字表记' : null;
+      return html.includes('vi-pointers') ? '指针区印出来了，而这一页只有汉字表记' : null;
     } },
 
   { word: 'UBND', name: '🔴 W15：指针页诚实说明为什么没有释义',
-    hit: (t) => (t.includes('异写或缩写') ? null : '没有说明，读者只看到一串越南语') },
+    hit: (t, _e, html) => (t.includes('异体')
+      && html.includes('title="同一个词的不同写法"')
+      ? null : '没有说明，读者只看到一串越南语') },
+  // 2026-12-28 用户定向 ja 对齐：紧凑行内「异体 + 目标」、同目标多版去重、不印来源徽标/长说明。
+  { word: 'A-ghê', name: '🔴 指针区向 ja 对齐：紧凑行内、同目标去重、无来源徽标',
+    hit: (_t, _e, html) => {
+      const block = html.match(/<div class="vi-pointers">([\s\S]*?)<\/div>/)?.[1] ?? '';
+      if (!block) return '缺 vi-pointers 紧凑行';
+      if (!block.includes('异体')) return '缺「异体」标题';
+      if (!block.includes('title="同一个词的不同写法"')) return 'hover 文案不是「同一个词的不同写法」';
+      if (!block.includes('Khác-gai')) return '缺目标 Khác-gai';
+      if ((block.match(/vi-pointer-go"[^>]*>Khác-gai</g) ?? []).length !== 1) return '同目标多版没有去重';
+      if (block.includes('中文维基词典') || block.includes('英文维基词典')) return '仍印来源版徽标';
+      if (html.includes('这个词形指向')) return '仍印旧的「这个词形指向」标题';
+      // 2026-12-28 用户定：放在「暂无对应义项」下面（不再挤在词头下）
+      const orph = html.indexOf('暂无对应义项');
+      const ptr = html.indexOf('<div class="vi-pointers">');
+      if (orph >= 0 && ptr >= 0 && ptr < orph) return '指针区仍排在「暂无对应义项」前面';
+      return null;
+    } },
+
+  // 2026-12-26：孤词源块移到义项之前后，`printedEtym` 必须先算好 —— 否则有主词源
+  //    会被孤儿块再印一遍（`ăn` 页面上「词源」出现两次）。2026-12-28 改为并入释义
+  //    的 0 条分支后，仍钉住「只印一遍」且不再有旧孤词源块。
+  { word: 'ăn', name: '🔴 词源正文只印一遍（旧孤词源块不重复印有主的）',
+    hit: (t, e, html) => {
+      const texts = ((e.etymologies ?? []) as any[]).map((y) => String(y.text ?? '').trim()).filter(Boolean);
+      if (texts.length === 0) return '`ăn` 没有词源 ⇒ 空过了';
+      const first = texts[0].split('。')[0].slice(0, 12);
+      const n = t.split(first).length - 1;
+      if (n !== 1) return `「${first}」在页面上出现 ${n} 次`;
+      return html.includes('vi-etym-orphan') ? '有主词源还进了旧孤词源块' : null;
+    } },
+
+  // 2026-12-26：词源支顺序与分支符（照标准 §3.2(4) / §8）—— 未标注词源支排最后，
+  //   多支时每支都画 ├/└；单支有正文不编号但画 └。
+  { word: 'công nhận', name: '🔴 未标注词源支排最后，和词源 ① 同画 ├/└ 分支符',
+    hit: (t, _e, html) => {
+      const a = t.indexOf('词源 ①'); const b = t.indexOf('词源 ？');
+      if (a < 0 || b < 0) return '缺少 词源 ① 或 词源 ？ 支';
+      if (a > b) return '「词源 ？」排在了「词源 ①」前面';
+      if (!/class="etym-group etym-group-labeled etym-group-mid"/.test(html)) return '前一支没画 ├';
+      if (!/class="etym-group etym-group-labeled etym-group-end"/.test(html)) return '最后一支没画 └';
+      return null;
+    } },
+  { word: 'ăn', name: '🔴 单支词源：不编号（「词源」）但画 └ 分支符',
+    hit: (t, _e, html) => {
+      if (/词源 [①-⑨]/.test(t)) return '单支词源不应编号';
+      if (!html.includes('class="etym-group etym-group-labeled etym-group-end"')) return '单支词源缺 └ 分支符';
+      return /class="etym-title">词源</.test(html) ? null : '单支词源标题不是不带序号的「词源」';
+    } },
 
   // ══ ③ 🔴 这几条钉的是**本轮真实逮到的缺陷**，别让它们回来 ══
 
@@ -380,8 +517,7 @@ const CHECKS: Check[] = [
   //      判据说的是「例句正文里混进了别的语言」，不是「页面上出现过韩文字符」。
   { word: 'ăn', name: '🔴 例句正文里没有韩文（1,655 条内嵌译文已切）',
     hit: (_t, _e, html) => {
-      const texts = [...html.matchAll(/<span class="vi-example-text">([^<]*)<\/span>/g)]
-        .map((m) => m[1]);
+      const texts = exViTexts(html);
       const bad = texts.filter((x) => HANGUL.test(x));
       return bad.length ? `例句正文里有韩文：${bad[0].slice(0, 40)}` : null;
     } },
@@ -389,16 +525,22 @@ const CHECKS: Check[] = [
   //    已知谚语那一句前面必须印「谚语」；数据侧（例句层闸 X16／X17）只证明「库里有」。
   // 🔴 判据按**块**：在 `vi-example` 块里找正文**恰好等于**这一句的那块，再看块里的胶囊 ——
   //    整页找「搭配」二字会被别的例句的胶囊顶替（ru C28 第一版就这么配错了块）。
-  { word: 'nhà', name: '🔴 B31：已知搭配那一句前面印着「搭配」',
+  // 2026-12-26（vi 美化，P2-vi）：`collocation` 标签的例句已入 `phrase` 表，
+  //   由「短语与习语」—「搭配」组展示，不再混在例句区（照 DISPLAY_STANDARD §5.4）。
+  { word: 'nhà', name: '🔴 B31：已知搭配在「短语与习语」的「搭配」组里（带中文）',
     hit: (_t, _e, html) => {
-      const m = [...html.matchAll(/<div class="vi-example"[^>]*>([\s\S]*?)<\/div>/g)]
-        .find((b) => /<span class="vi-example-text">nhà khoa học<\/span>/.test(b[1]));
-      if (!m) return '页面上找不到例句 nhà khoa học';
-      return /<span class="ex-chip">搭配<\/span>/.test(m[1]) ? null : '那一句前面没有「搭配」胶囊';
+      const segs = html.split('class="phrase-group-label"');
+      const seg = segs.find((x) => x.startsWith('>搭配<'));
+      if (!seg) return '「搭配」组不见了';
+      const block = seg.split('class="phrase-group-label"')[0];
+      if (!block.includes('nhà khoa học')) return '搭配组里找不到 nhà khoa học';
+      if (!block.includes('科学家')) return '搭配 nhà khoa học 没有中文';
+      return /class="ex-vi"[^>]*>nhà khoa học/.test(html)
+        ? '已进搭配区的例句仍在例句区重复印了一遍' : null;
     } },
   { word: 'cây', name: '🔴 B31：已知谚语那一句前面印着「谚语」',
     hit: (_t, _e, html) => {
-      const m = [...html.matchAll(/<div class="vi-example"[^>]*>([\s\S]*?)<\/div>/g)]
+      const m = [...html.matchAll(/<li class="example-item"[^>]*>([\s\S]*?)<\/li>/g)]
         .find((b) => b[1].includes('Ăn quả nhớ kẻ trồng cây.'));
       if (!m) return '页面上找不到那句谚语';
       return /<span class="ex-chip">谚语<\/span>/.test(m[1]) ? null : '那一句前面没有「谚语」胶囊';
@@ -407,31 +549,60 @@ const CHECKS: Check[] = [
     hit: (t) => (KANA.test(t) ? '页面上出现了假名' : null) },
 
   // 🔴 关系目标之间必须有分隔符（否则十二个词粘成一串）。
+  //   2026-12-26（vi 美化）：目标改成共用两列网格（`rel-item` + CSS `::after` 的 `·`，
+  //   照 DISPLAY_STANDARD §7.3）；静态文本里没有分隔符，判据改成「每个目标各是一个
+  //   rel-item ＋ CSS 分隔规则还在」。
   { word: 'hóa', name: '🔴 关系目标之间有分隔符',
-    hit: (t) => (/hoa\s*、\s*hòa/.test(t) ? null
-      : '关系目标粘成一串（`hoahòahọahỏa`）—— 缺分隔符') },
+    hit: (_t, _e, html) => {
+      if (!html.includes('class="vi-rel-targets"')) return '关系目标没有包在 vi-rel-targets 里';
+      const n = (html.match(/class="rel-item"/g) ?? []).length;
+      if (n < 2) return `关系目标只有 ${n} 个 rel-item —— 目标粘成一串`;
+      return /\.vi-rel-targets \.rel-item::after\s*\{[^}]*content:\s*'·'/.test(CSS_SRC)
+        ? null : '分隔点 CSS 规则（.vi-rel-targets .rel-item::after）不见了';
+    } },
   { word: 'hóa', name: '🔴 同一组关系目标不许重复印',
     hit: (t) => {
       const m = t.match(/hoa/g) ?? [];
       return m.length <= 4 ? null : `「hoa」在页面上出现 ${m.length} 次 —— 渲染期没去重`;
     } },
 
-  // 🔴 同一方言的音标归一行（`ăn` 原先排出 11 个播放按钮、`/ʔan˧˧/ 河内音` 两次）。
+  // 🔴 同一方言的音标归一行（`ăn` 原先排出 11 个播放按钮、`/ʔan˧˧/ 河内` 两次）。
   { word: 'ăn', name: '🔴 同一方言的音标归一行、组内去重',
     hit: (t) => {
-      const m = t.match(/河内音/g) ?? [];
-      return m.length <= 1 ? null : `「河内音」出现 ${m.length} 次 —— 没按方言归组`;
+      const m = t.match(/河内/g) ?? [];
+      return m.length <= 1 ? null : `「河内」出现 ${m.length} 次 —— 没按方言归组`;
     } },
 
-  // 🔴 词源三版并印必须标来源（7,661 个词形会看到两三段）。
-  { word: 'ăn', name: '🔴 词源段标了来源语言版',
-    hit: (t) => (/(中文维基词典|英文维基词典|越南文维基词典)\s*\S/.test(t) ? null
-      : '词源段没标来源 —— 三段同义的话读者会以为是三个词源') },
-  { word: 'ăn', name: '🔴 词源的中文那段排在最前',
-    hit: (t) => {
-      const zh = t.indexOf('中文维基词典'); const en = t.indexOf('英文维基词典');
-      if (zh < 0 || en < 0) return null;
-      return zh < en ? null : '英文版排在中文版前面';
+  // 2026-12-28 用户定「有 en 用 en，没有用其他兜底，始终用一个词源」：
+  //   词源段仍标来源徽标（`.sense-src-lang`），但每个词源号只显示一段，不再多版并印。
+  { word: 'ăn', name: '🔴 词源只显示 EN 一段（有 en 时不并印 ZH/VI）',
+    hit: (_t, _e, html) => {
+      const badges = viEtymBadges(html);
+      if (badges.length !== 1 || badges[0] !== 'EN') {
+        return `词源应只有 EN 一个来源徽标，实际 ${badges.join('/') || '无'}`;
+      }
+      if (!html.includes('title="英文维基词典"')) return '来源徽标缺全称 title';
+      return null;
+    } },
+  { word: 'Wiktionary', name: '🔴 没有 en 时兜底显示 vi-edition',
+    hit: (_t, _e, html) => {
+      const badges = viEtymBadges(html);
+      if (!badges.includes('VI')) return `Wiktionary 无 en 应兜底 VI，实际 ${badges.join('/') || '无'}`;
+      return null;
+    } },
+  { word: 'người bệnh', name: '🔴 没有 en 时 vi 优先于中文版',
+    hit: (_t, _e, html) => {
+      const badges = viEtymBadges(html);
+      if (badges.length !== 1 || badges[0] !== 'VI') {
+        return `người bệnh 应只显示 VI（vi 优先于 zh），实际 ${badges.join('/') || '无'}`;
+      }
+      return null;
+    } },
+  { word: 'Tây', name: '🔴 没有 en 也没有 vi 时兜底中文版',
+    hit: (_t, _e, html) => {
+      const badges = viEtymBadges(html);
+      if (!badges.includes('ZH')) return `Tây 无 en/vi 应兜底 ZH，实际 ${badges.join('/') || '无'}`;
+      return null;
     } },
 
   // 🔴🔴 B18 的 vi 版：有词源就必须印出来，哪怕它挂不上任何义项组。
@@ -440,14 +611,197 @@ const CHECKS: Check[] = [
   { word: 'biên phòng', name: '🔴🔴 B18：词源号对不上时词源仍然印出来',
     hit: (t) => (t.includes('漢越詞') || t.includes('Sino-Vietnamese')
       ? null : '有词源而页面上一个字都没有 —— B18 的形状换个条件复发了') },
+  // 2026-12-28（对齐其他八门）：无义词源不再单独成块放在释义前，
+  //   而是作为「词源 N · 0 条」分支并入释义，下注「暂无对应义项」。
+  { word: 'từ', name: '🔴 无义词源作为 0 条分支并入释义（不排在释义前）',
+    hit: (t, _e, html) => {
+      const senses = html.indexOf('<h3>释义');
+      const ci = html.indexOf('Sino-Vietnamese word from 祠');
+      if (senses < 0) return '缺「释义」标题';
+      if (ci < 0) return '祠 的词源正文没有印出来';
+      if (ci < senses) return '无义词源仍排在释义前面';
+      if (!t.includes('词源 ④ · 0 条') || !t.includes('词源 ⑤ · 0 条')) {
+        return '无义词源没有按 0 条分支编号（④ / ⑤）';
+      }
+      if (!t.includes('暂无对应义项')) return '无义词源分支缺「暂无对应义项」';
+      if (html.includes('vi-etym-orphan')) return '旧的孤词源独立块还在';
+      return null;
+    } },
+  { word: 'A-ghê', name: '🔴 整页无义项但有词源：仍显示词源正文与「暂无对应义项」',
+    hit: (t, _e, html) => {
+      if (!t.includes('Borrowed from French Aggée')) return '整页无义项的词丢了词源正文';
+      if (!t.includes('暂无对应义项')) return '缺「暂无对应义项」';
+      if (html.includes('vi-etym-orphan')) return '旧的孤词源独立块还在';
+      return null;
+    } },
 
   // 🔴 `paronym`（17,637 行）不许混在语义关系里。
-  { word: 'mai', name: '🔴 `paronym` 单开一区，不混在「语义关系」下',
+  { word: 'mai', name: '🔴 `形近词` 单开一区，不混在「词汇关系」下',
     hit: (t) => {
-      if (!t.includes('仅差附加符号')) return null;      // 这个词没有 paronym
-      const sem = t.indexOf('语义关系'); const ortho = t.indexOf('不打符号时会撞上的词');
-      if (ortho < 0) return 'paronym 区的标题不见了';
-      return sem < 0 || ortho > sem ? null : 'paronym 排进了语义关系区';
+      if (!t.includes('形近词')) return null;      // 这个词没有 paronym
+      const sem = t.indexOf('词汇关系'); const ortho = t.indexOf('形近与同形');
+      if (ortho < 0) return '「形近与同形」区的标题不见了';
+      if (sem < 0) return '「词汇关系」区标题不见了';
+      return ortho > sem ? null : 'paronym 排进了语义关系区';
+    } },
+  // 2026-12-28 用户定 B：paronym 与同形词合并成底部「形近与同形」独立区块。
+  { word: 'tư', name: '🔴 形近与同形合并区块：形近词 + 同形词同区、不混进词汇关系',
+    hit: (_t, _e, html) => {
+      const sec = html.match(/<section class="entry-section vi-ortho"[^>]*>([\s\S]*?)<\/section>/)?.[0] ?? '';
+      if (!sec.includes('<h3>形近与同形</h3>')) return '缺「形近与同形」区块';
+      if (!sec.includes('>形近词</span>')) return '区块内缺「形近词」行';
+      if (!sec.includes('>同形词</span>')) return '区块内缺「同形词」行';
+      if (!sec.includes('Tư')) return '同形词缺少 Tư';
+      if (sec.includes('不打符号时会撞上的词') || sec.includes('仅差附加符号')) {
+        return '仍印旧文案「不打符号时会撞上的词 / 仅差附加符号」';
+      }
+      if (html.includes('vi-homographs')) return '旧同形词独立区块还在';
+      if ((html.match(/class="entry-section vi-ortho"/g) ?? []).length !== 1) return '形近与同形区块数量不对';
+      const sem = html.indexOf('<h3>词汇关系</h3>');
+      const ortho = html.indexOf('<h3>形近与同形</h3>');
+      if (sem >= 0 && ortho < sem) return '形近与同形排到词汇关系前面了';
+      return null;
+    } },
+
+  // ══ ④ 2026-12-26（vi 美化）对齐 DISPLAY_STANDARD 的读者口径 ══
+  // 释义标题统计 + 多词源 ├/└ 分支（`chỉ` 有 7 支词源）。
+  { word: 'chỉ', name: '🔴 释义有标题与统计（「释义（共 N 条 · 词源 ① …）」）',
+    hit: (t, e) => {
+      if (!e.senses.length) return '`chỉ` 没有义项 ⇒ 空过了';
+      if (!t.includes('释义')) return '没有「释义」标题';
+      if (!/共 \d+ 条/.test(t)) return '标题里没有「共 N 条」统计';
+      return /词源 [①②③]/.test(t) ? null : '多词源统计没有印出来';
+    } },
+  { word: 'chỉ', name: '🔴 多词源画了分支符（etym-group-labeled / etym-label）',
+    hit: (_t, e, html) => {
+      const n = new Set((e.senses as any[]).map((s: any) => s.etymNo)
+        .filter((x: any) => x != null)).size;
+      if (n < 2) return '`chỉ` 的词源支数 < 2 ⇒ 空过了';
+      if (!/class="etym-group[^"]*etym-group-labeled/.test(html)) return '没有分支框（etym-group-labeled）';
+      const labels = (html.match(/class="etym-label"/g) ?? []).length;
+      return labels >= 2 ? null : `分支标题只有 ${labels} 个`;
+    } },
+  // 未标注词源支（`nhà` 有 2 条无词源号义项 + 16 条有）。
+  { word: 'nhà', name: '🔴 未标注词源单列「词源 ？ · N 条」支',
+    hit: (t, e) => {
+      const unlabeled = (e.senses as any[]).filter((s) => s.etymNo == null).length;
+      if (unlabeled === 0) return '`nhà` 没有无词源号义项 ⇒ 空过了';
+      if (!t.includes('未标注词源')) return '没有「未标注词源」支';
+      return /词源 [？#]/.test(t) || /词源 \?/.test(t) ? null : '汇总里没有「词源 ？」';
+    } },
+  // 义项折叠（`ăn` 一个动词组 44 条 > SENSE_PREVIEW=6）。
+  { word: 'ăn', name: '🔴 义项超过 6 条给出「…展开剩余 N 条义项」',
+    hit: (t, e) => {
+      if (e.senses.length <= 6) return '`ăn` 义项 ≤ 6 ⇒ 空过了';
+      return /…展开剩余 \d+ 条义项/.test(t) ? null : '没有折叠按钮文案';
+    } },
+  // 原文定义走 ClampText（`Tây Nguyên` 有 914 字的越语定义）。
+  { word: 'Tây Nguyên', name: '🔴 本语言原文定义走 3 行截断（ClampText）',
+    hit: (_t, e, html) => {
+      const long = (e.senses as any[]).some((s) => (s.vi ?? '').length > 200);
+      if (!long) return '`Tây Nguyên` 没有超长越语定义 ⇒ 空过了';
+      return /class="sense-src is-clamped"/.test(html) ? null : '原文定义没走 sense-src / is-clamped';
+    } },
+  // 长词源默认截断 + 「全文」按钮（`toàn` 词源 1,701 字）。
+  { word: 'toàn', name: '🔴 长词源压到第一句，留「全文」展开入口',
+    hit: (t, e, html) => {
+      const long = (e.etymologies as any[])
+        .map((y) => String(y.text ?? '')).sort((a, b) => b.length - a.length)[0] ?? '';
+      if (long.length <= 400) return '`toàn` 没有超长词源 ⇒ 空过了';
+      if (!t.includes('全文')) return '没有「全文」按钮';
+      if (!/class="etym-more-btn"/.test(html)) return '「全文」按钮类名不对';
+      return t.includes(long.trim().slice(-40)) ? '词源全文仍被整段印在默认页面上' : null;
+    } },
+  // 仅显示释义开关。
+  { word: 'ăn', name: '🔴 释义标题旁有「仅显示释义」与例句总开关',
+    hit: (_t, _e, html) => (html.includes('仅显示释义') && html.includes('examples-toggle')
+      && html.includes('entry-senses')) ? null : '缺少仅显示释义 / 例句开关 / entry-senses',
+  },
+  // 多词表达区（P2-vi）。
+  { word: 'nhà', name: '🔴 多词表达有「短语与习语」区、分组、可点详情页入口与中文',
+    hit: (_t, e, html) => {
+      const cols = (e as any).collocations ?? [];
+      if (cols.length === 0) return '`nhà` 没有多词表达 ⇒ 空过了';
+      if (!html.includes('短语与习语')) return '没有「短语与习语」标题';
+      if (!html.includes('phrase-group-label')) return '没有分组标签';
+      if (!html.includes('phrase-text phrase-link')) return '没有详情页入口';
+      return html.includes('phrase-zh') ? null : '没有中文';
+    } },
+  // 词汇关系标题 + 顺序（`xanh` 有 synonym/antonym/hypernym/hyponym 等）。
+  { word: 'xanh', name: '🔴 词汇关系：标题统一、组按标准顺序排',
+    hit: (t, e, html) => {
+      const kinds = new Set((e.entryRelations as any[]).map((r) => r.kind));
+      if (!kinds.has('synonym') || !kinds.has('antonym')) return '`xanh` 没有近义/反义 ⇒ 空过了';
+      if (!html.includes('entry-relations')) return '没有「词汇关系」区';
+      if (!t.includes('词汇关系')) return '标题不是「词汇关系」';
+      const a = t.indexOf('近义词'); const b = t.indexOf('反义词');
+      const c = t.indexOf('上位词'); const d = t.indexOf('下位词');
+      if (a < 0 || b < 0 || c < 0 || d < 0) return '关系组名不是带「词」的标准名';
+      return (a < b && b < c && c < d) ? null : '关系组顺序不是 近义→反义→上位→下位';
+    } },
+  // 关系长列表分页（`số` 的词条级派生词 244 条）：用非 expandAll 渲一遍，看 `⋯` / 全部 N。
+  { word: 'số', name: '🔴 关系长列表首屏 8 条 + `⋯` + 词条级「全部 N」',
+    hit: (_t, e) => {
+      const g = globalThis as { __EXPAND_ALL__?: boolean };
+      const prev = g.__EXPAND_ALL__;
+      g.__EXPAND_ALL__ = false;
+      let html2 = '';
+      try { html2 = render(e); } finally { g.__EXPAND_ALL__ = prev; }
+      const items = (html2.match(/class="rel-item"/g) ?? []).length;
+      if (items === 0) return '`số` 没有关系 ⇒ 空过了';
+      if (!html2.includes('rel-more-sym')) return '没有 `⋯` 展开按钮';
+      if (!/全部 \d+/.test(html2)) return '词条级长列表没有「全部 N」';
+      return html2.includes('vi-rel-targets') ? null : '关系行不是 vi-rel-targets 结构';
+    } },
+  // 2026-12-26（用户定）：读音区照**前 6 门**的 `.phonetic-btn` 胶囊样式 —— IPA 与喇叭
+  //   在同一个药丸里（不是 ja/ko 左侧圆形按钮 + 内容行）；主方言胶囊可点（带喇叭），
+  //   其余方言是 `is-static` 胶囊（无喇叭）；词头下不再有单独的 `vi-speak` 方形按钮。
+  { word: 'ăn', name: '🔴 读音区是前 6 门式 `.phonetic-btn` 胶囊（主方言带喇叭、其余静态）',
+    hit: (_t, e, html) => {
+      const dialects = new Set((e.pronunciations as any[]).map((p) => p.dialect)).size;
+      if (dialects < 2) return '`ăn` 方言数 < 2 ⇒ 空过了';
+      if (!/class="phonetic-row"/.test(html)) return '读音区不是 .phonetic-row';
+      if (html.includes('vi-speak')) return '词头下还留着单独的 vi-speak 按钮';
+      if (!/class="phonetic-btn vi-reading-btn"[^>]*>[\s\S]{0,200}?phonetic-label">河内<[\s\S]{0,300}?phonetic-speaker/.test(html)) {
+        return '主方言不是带喇叭的 .phonetic-btn 胶囊（方言标签 + IPA 要在同一个胶囊里）';
+      }
+      const statics = (html.match(/class="phonetic-btn is-static vi-reading-btn"/g) ?? []).length;
+      if (statics < 1) return '其他方言没有做成 is-static 胶囊';
+      if (!html.includes('data-tip="国际音标"')) return 'IPA 没有悬停说明（data-tip）';
+      return null;
+    } },
+  // 读音胶囊折叠（照前 6 门标准：主音 + 2 条 + 「更多 (N)」；`Việt Nam` 有 7 个方言）。
+  { word: 'Việt Nam', name: '🔴 读音胶囊：主方言 + 2 条 + 「更多 (N)」',
+    hit: (_t, e) => {
+      const n = new Set((e.pronunciations as any[]).map((p) => p.dialect)).size;
+      if (n <= 3) return '`Việt Nam` 方言数 ≤3 ⇒ 空过了';
+      const g = globalThis as { __EXPAND_ALL__?: boolean };
+      const prev = g.__EXPAND_ALL__;
+      g.__EXPAND_ALL__ = false;
+      let html2 = '';
+      try { html2 = render(e); } finally { g.__EXPAND_ALL__ = prev; }
+      const caps = (html2.match(/class="phonetic-btn/g) ?? []).length;
+      if (caps !== 3) return `首屏 ${caps} 颗胶囊，期望 3（主方言 + 2 条）`;
+      if (!html2.includes('phonetic-more-btn')) return '没有「更多」按钮';
+      return new RegExp(`更多 \\(${n - 3}\\)`).test(html2)
+        ? null : `「更多」按钮的数字不是 ${n - 3}`;
+    } },
+
+  // VI 语种徽标配色（照 ko 契约闸）：共用 `.sense-src-lang` 不能退化成无底色灰字。
+  { word: 'nhà', name: '🔴 VI 语种徽标有本语种配色（--vi-soft / --vi-accent）',
+    hit: () => {
+      const ok = /\.sense-src\[lang='vi'\]\s+\.sense-src-lang\s*\{[^}]*background:\s*var\(--vi-soft\)[^}]*color:\s*var\(--vi-accent\)/s.test(CSS_SRC);
+      const n = (CSS_SRC.match(/--vi-accent:/g) ?? []).length;
+      if (!ok) return 'styles.css 缺 .sense-src[lang=vi] 的 VI 徽标配色规则';
+      return n >= 2 ? null : `--vi-accent 只定义了 ${n} 次（亮/暗两套都要）`;
+    } },
+  // 义项标签（`hóa` 有 register/dialectal）。
+  { word: 'hóa', name: '🔴 义项标签以中文徽标片印出来（sense-chip）',
+    hit: (_t, e, html) => {
+      const tagged = (e.senses as any[]).some((s) => (s.registers ?? []).includes('dialectal'));
+      if (!tagged) return '`hóa` 没有 dialectal 标签 ⇒ 空过了';
+      if (!/class="sense-chip lex"/.test(html)) return '没有标签徽标片';
+      return html.includes('方言') ? null : '标签没有翻成中文';
     } },
 ];
 
@@ -468,9 +822,9 @@ function sweep(words: string[]) {
     //    报出的 14 处全在**英文释义里**（`related to …`）。
     //    `[[criteria-narrower-than-you-think]]`：它说的是"徽标印了原码"，
     //    不是"页面上出现过这个英文单词"。
-    for (const m of html.matchAll(/<span class="vi-rel-kind">([^<]*)<\/span>/g)) {
-      if (/^[a-z_]+$/.test(m[1])) {
-        console.log(`   🔴 ${w} 的关系徽标印的是英文原码 \`${m[1]}\``);
+    for (const m of html.matchAll(/<span class="rel-kind">([^<]*)<\/span>/g)) {
+      if (!m[1].trim() || /^[a-z_]+$/.test(m[1])) {
+        console.log(`   🔴 ${w} 的关系徽标没有中文名（\`${m[1]}\`）`);
         rawKind += 1;
       }
     }
@@ -502,8 +856,7 @@ function sweep(words: string[]) {
       }
     }
     // ⑤ 三语方针：**例句正文**里不许有韩文/假名（`ref` 里的原文人名是正当的，见上）
-    const exTexts = [...html.matchAll(/<span class="vi-example-text">([^<]*)<\/span>/g)]
-      .map((m) => m[1]).join(' ');
+    const exTexts = exViTexts(html).join(' ');
     if (HANGUL.test(exTexts)) { console.log(`   🔴 ${w} 例句正文里有韩文`); hangul += 1; }
     if (KANA.test(exTexts)) { console.log(`   🔴 ${w} 例句正文里有假名`); kana += 1; }
   }
@@ -535,6 +888,18 @@ function sweep(words: string[]) {
     'SELECT DISTINCT tags FROM example WHERE tags IS NOT NULL').all() as Array<{ tags: string }>)
     .flatMap((r) => r.tags.split('|')))];
   const missExTag = allExTags.filter((x) => VI_EXAMPLE_TAG_LABELS[x] === undefined);
+  // 2026-12-26：义项标签（sense_tag）全库值域 —— 每个 (bucket, value) 都要有中文名。
+  const allTagVals = (db.prepare(
+    'SELECT DISTINCT bucket, value FROM sense_tag').all() as
+    Array<{ bucket: string; value: string }>);
+  const tagLabel = (b: string, v: string): string | undefined => b === 'topic'
+    ? (VI_TOPIC_LABELS[v] ?? TOPIC_LABELS[v])
+    : b === 'register' ? (VI_REGISTER_LABELS[v] ?? REGISTER_LABELS[v])
+    : b === 'region' ? VI_REGION_LABELS[v]
+    : b === 'grammar' ? VI_GRAMMAR_LABELS[v]
+    : VI_USAGE_LABELS[v];
+  const missTag = allTagVals.filter((t) => !tagLabel(t.bucket, t.value))
+    .map((t) => `${t.bucket}/${t.value}`);
 
   const dom: Array<[string, string[], number]> = [
     ['关系类别', missKind, allKinds.length],
@@ -543,6 +908,7 @@ function sweep(words: string[]) {
     ['词源类型', missEtym, allEtym.length],
     ['词源来源版', missEdition, allEditions.length],
     ['例句标签', missExTag, allExTags.length],
+    ['义项标签', missTag, allTagVals.length],
   ];
   console.log('\n── 值域覆盖（**跨全库**，不只抽样词）');
   for (const [name, miss, tot] of dom) {

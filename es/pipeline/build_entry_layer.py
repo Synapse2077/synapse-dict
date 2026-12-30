@@ -68,6 +68,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import dbtool   # noqa: E402
 import paths    # noqa: E402
 import build as B   # noqa: E402   复刻的判据直接 import 被复刻的那份代码（A93）
+from gloss_join import join_glosses   # noqa: E402
 
 SRC = "en-edition"
 REF = re.compile(r"^dict:(\d+)#(\d+):en$")
@@ -124,7 +125,7 @@ def replay(dump_path):
             for s in e.get("senses", []):
                 tags = s.get("tags", [])
                 is_abbr = bool(set(tags) & B.ABBR_TAGS)
-                g = re.sub(r"\s+", " ", (s.get("glosses") or [""])[0]).strip()
+                g = re.sub(r"\s+", " ", join_glosses(s.get("glosses"))).strip()
                 if not g:
                     continue
                 if (not is_affix and not is_abbr and B.is_infl_sense(s)

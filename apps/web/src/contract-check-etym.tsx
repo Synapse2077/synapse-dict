@@ -349,7 +349,8 @@ function headsExpected(senses: Sense[], shape: Shape, texts?: Record<string, str
  */
 const textsOf = (e: Entry) => (e as { etymologyTexts?: Record<string, string> }).etymologyTexts;
 
-function etymBlocksOf(senses: Sense[], shape: Shape, texts?: Record<string, string>): string[] {
+function etymBlocksOf(senses: Sense[], shape: Shape, texts?: Record<string, string>,
+  editions?: string[]): string[] {
   // 2026-12-08（fr 试做）：无义词的词源正文也占一个正常词源块。
   const orphanKeys = shape.orphanAsEtym && texts
     ? Object.keys(texts).filter((k) => etymologyDisplay(texts[k])).sort()
@@ -406,7 +407,10 @@ function etymBlocksOf(senses: Sense[], shape: Shape, texts?: Record<string, stri
     // 那一支也印「词源 ① + 源头未给出」（`book`：en 支无正文、fr 支有正文无义项）。
     // 期望要跟着算，不能再按「有没有正文」把它过滤掉。
     if (forced || (shape.orphanAsEtym && orphanKeep.length > 0)) return finish(out);
-    return finish(out.filter((k) => etymologyDisplay(texts?.[k])));
+    // 2026-12-29（九门统一「有分支就渲染」）：单支缺正文但该支来源版已抽过 ⇒ 也会印
+    //   「暂无该支词源说明」，期望里要算一条；版没抽过仍沉默。
+    return finish(out.filter((k) => etymologyDisplay(texts?.[k])
+      || (!!editions && editions.includes(editionOf(k)))));
   }
   return finish(out);
 }
@@ -605,7 +609,7 @@ const CHECKS: Array<{
       // 2026-12-17：无词源占位（`└ 词源 / 该词条暂无词源`）不是词源分支的「正文/说明」，
       //   单支且库中无正文的新占位在这里放行（它的守门在 contract-check-layout 第五组）。
       if (/class="etym-text etym-text-none"[^>]*>该词条暂无词源</.test(h)) return null;
-      const want = etymBlocksOf(senses, shape, textsOf(e)).filter((k) => ed.includes(editionOf(k))).length;
+      const want = etymBlocksOf(senses, shape, textsOf(e), ed).filter((k) => ed.includes(editionOf(k))).length;
       const notes = (stripOrphan(h).match(/class="etym-text(?: etym-text-none)?"/g) || []).length;
       return want !== notes ? `该有 ${want} 条正文/说明，页面上 ${notes} 条` : null;
     },
@@ -623,7 +627,7 @@ const CHECKS: Array<{
       // 2026-12-17：无词源占位没有可配对的词源正文（layout 闸守它）
       if (/class="etym-text etym-text-none"[^>]*>该词条暂无词源</.test(h)) return null;
       const ed = (e as { etymologyEditions?: string[] }).etymologyEditions ?? [];
-      const all = etymBlocksOf(senses, shape, textsOf(e));
+      const all = etymBlocksOf(senses, shape, textsOf(e), ed);
       // 🔴 ja 单词源的词也印正文 ⇒ **单块也要比**。这正是 ja 上最值钱的一条：
       //    `etymology.edition` 写 `en-edition` 而服务层的 etymKey 一度取裸词源号（`1`），
       //    两边各自自洽、拼起来对不上 ⇒ 页面静默空白，入库闸/回核/tsc 全绿。
@@ -680,7 +684,7 @@ const CHECKS: Array<{
       const texts = (e as { etymologyTexts?: Record<string, string> }).etymologyTexts;
       if (!texts) return null;
       const ed = (e as { etymologyEditions?: string[] }).etymologyEditions ?? [];
-      const all = etymBlocksOf(senses, shape, textsOf(e));
+      const all = etymBlocksOf(senses, shape, textsOf(e), ed);
       if (all.length < (shape.noteMode === 'multi-only' ? 2 : 1)) return null;
       const keys = [...new Set(all.filter((k) => ed.includes(editionOf(k))))];
       const have = keys.filter((k) => etymologyDisplay(texts[k])).length;
@@ -758,7 +762,8 @@ const CHECKS: Array<{
       if (shape.hideOrphan) return null;
       // 页面用的是 ko 那种「按正文去重」的汇总块 ⇒ 配对契约不同（同正文只印一次），本条不管；I1 照样守「印没印」
       if (h.includes('ko-etym-orphan')) return null;
-      const used = new Set(etymBlocksOf(senses, shape, textsOf(e)));
+      const ed2 = (e as { etymologyEditions?: string[] }).etymologyEditions;
+      const used = new Set(etymBlocksOf(senses, shape, textsOf(e), ed2));
       const eds = shape.orphanAsEtym && senses.length > 0
         ? new Set(senses.map((s) => s.etymKey)
           .filter((x): x is string => !!x).map(etymEditionOf))

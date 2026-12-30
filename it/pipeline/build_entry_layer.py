@@ -49,6 +49,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import dbtool   # noqa: E402
 import paths    # noqa: E402
+from gloss_join import join_glosses  # noqa: E402
 
 SRC = "en-edition"
 # build.py 判定"词缀词条"的规则（affix 的 form_of 义项不算变形指针）
@@ -141,7 +142,7 @@ def replay(dump_path, words):
                     continue
                 if is_alt and not is_affix:
                     stat["alt_of 义项（异体/缩写，算义项）"] += 1
-                g = norm_gloss((s.get("glosses") or [""])[0])
+                g = norm_gloss(join_glosses(s.get("glosses")))
                 if not g:
                     stat["空 gloss（跳过）"] += 1
                     continue

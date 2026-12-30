@@ -232,6 +232,12 @@ FILES = {
           ("映射表唯一的家", "packages/dict-labels/src/vi.ts"),
           ("展示层契约闸", "apps/web/src/contract-check-vi.tsx"),
           ("查询计划闸", "vi/probes/query_plans.py"),
+          # 2026-12-26 美化轮（G220 起）：多词表达 / 义项标签 / 搜索前缀
+          ("多词表达导入", "vi/pipeline/ingest_phrase_table.py"),
+          ("多词表达层闸", "vi/tests/test_phrase_layer.py"),
+          ("义项标签生成", "vi/pipeline/build_sense_tags.py"),
+          ("义项标签闸", "vi/tests/test_sense_tags.py"),
+          ("搜索前缀预计算", "vi/pipeline/build_search_prefix.py"),
           # 🔴🔴 2026-10-06 补。这两道闸**一直存在**，但此前既不在
           #    `vi/run_gates.py --all` 的名单里、也不在本表里 ⇒ 没人逼人跑、
           #    删掉也没人说话。补进 `gates.GATES` 之后 **V9 当场判红**

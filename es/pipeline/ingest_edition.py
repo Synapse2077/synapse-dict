@@ -46,6 +46,7 @@ import kaikki_util as K
 import paths
 from pipeline.apply_edition_confirm import AVOID, WANT, canon_edition
 from pipeline.build import POS_MAP, meta_of, unaccent
+from pipeline.gloss_join import join_glosses
 from pipeline.infl_compose import compose
 
 STAGE = paths.WORK / "edition_intake.jsonl"
@@ -294,7 +295,7 @@ def scan():
 
         ef = is_form_entry(e)
         for s in (e.get("senses") or []):
-            g = re.sub(r"\s+", " ", (s.get("glosses") or [""])[0]).strip()
+            g = re.sub(r"\s+", " ", join_glosses(s.get("glosses"))).strip()
             if not g:
                 continue
             if is_form_sense(s, ef):

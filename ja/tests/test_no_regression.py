@@ -48,7 +48,7 @@ import paths                                          # noqa: E402
 from build_entry_layer import GRADE_LABEL             # noqa: E402
 from harvest_relations import KIND, clean_target, JA  # noqa: E402
 from harvest_relations import clean_targets            # noqa: E402
-from harvest_examples import simplified_only          # noqa: E402
+from harvest_examples import simplified_only, split_bilingual_cell   # noqa: E402
 import example_tags as _xt                            # noqa: E402  B31
 from fill_freq import _same                           # noqa: E402
 from backfill_kana import PURE_KANA                   # noqa: E402
@@ -624,6 +624,11 @@ def build(con):
     a(("E", "E4 例句标签值域外或乱序（B31）", sum(1 for v in _tg if _xt.bad_tag_value(v))))
     a(("E", "E5 例句标签少了（B31，少于 example_tags.EXPECT_TAGGED）",
        max(0, _xt.EXPECT_TAGGED - len(_tg))))
+    # G263（2026-12-30）：zh-edition 例句格还夹着「日语　中文」双语整格（页面重复显示）
+    a(("E", "E6 zh-edition 双语格残留（G263：日语例句格还夹着全角空格＋中文半句）", sum(
+        1 for (t,) in con.execute(
+            "SELECT text FROM example WHERE src='zh-edition' AND hidden=0")
+        if split_bilingual_cell(t))))
 
     # ── F 关系 ──
     a(("F", "F1 关系 kind 在值域外", q(

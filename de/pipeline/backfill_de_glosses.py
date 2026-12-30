@@ -77,6 +77,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import dbtool                                                  # noqa: E402
 import paths                                                   # noqa: E402
 from build import POS_MAP                                      # noqa: E402
+from gloss_join import join_glosses                            # noqa: E402
 from ingest_de_senses import is_real_sense                     # noqa: E402
 from intake_edition_words import EDITIONS, norm_word           # noqa: E402
 
@@ -132,7 +133,7 @@ def scan(one, words):
                 if not is_real_sense(s):
                     continue
                 cand.setdefault(w, []).append(
-                    (POS_MAP.get(pos_raw, pos_raw), norm_gloss((s.get("glosses") or [""])[0]),
+                    (POS_MAP.get(pos_raw, pos_raw), norm_gloss(join_glosses(s.get("glosses") or [])),
                      s.get("tags") or [], "kk-de:%s:%s:%d#%d" % (w, pos_raw, seq, i)))
     gl, sr, stat, show = [], [], Counter(), []
     for w, items in cand.items():

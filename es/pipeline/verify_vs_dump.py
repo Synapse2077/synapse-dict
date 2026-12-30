@@ -172,7 +172,7 @@ def scan_examples():
     ⚠️ 文件清单直接引用 `ingest_examples.SOURCES` —— 少扫一个版就会把那一版
        全部误报成「凭空多出」。清单要跟着它走，抽取逻辑才是本闸自己的。
     """
-    from pipeline.ingest_examples import SOURCES
+    from pipeline.ingest_examples import SOURCES, split_zh_bilingual
     import gzip
     out = collections.defaultdict(set)
     per = collections.Counter()
@@ -192,7 +192,7 @@ def scan_examples():
                     for x in s.get("examples") or []:
                         t = (x.get("text") or "").strip()
                         if t:
-                            out[w].add(t)
+                            out[w].add(split_zh_bilingual(src, t))
                             n += 1
         per[src] = n
         print(f"    {src:<12}{n:>9,}   {Path(path).name}")

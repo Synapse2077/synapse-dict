@@ -48,11 +48,11 @@ import { SRC_LABELS } from '@synapse-dict/dict-labels';
 import {
   SpanishEntryView, ItalianEntryView, FrenchEntryView,
   PortugueseEntryView, GermanEntryView, EnglishEntryView,
-  JapaneseEntryView, KoreanEntryView, PhraseView,
+  JapaneseEntryView, KoreanEntryView, VietnameseEntryView, PhraseView,
 } from './App';
 
 const mutate = process.argv.includes('--mutate');
-const LANGS = ['es', 'it', 'fr', 'pt', 'de', 'en', 'ja', 'ko'] as const;
+const LANGS = ['es', 'it', 'fr', 'pt', 'de', 'en', 'ja', 'ko', 'vi'] as const;
 type Lang = typeof LANGS[number];
 
 const VIEWS: Record<Lang, unknown> = {
@@ -60,12 +60,14 @@ const VIEWS: Record<Lang, unknown> = {
   pt: PortugueseEntryView, de: GermanEntryView, en: EnglishEntryView,
   ja: JapaneseEntryView,
   ko: KoreanEntryView,
+  vi: VietnameseEntryView,
 };
 
 /** 2026-12-11：五门词条页都已**直接读 phrase 表**（P1-de 起，P2 推到 pt/fr/it/es）。
  *  这张表保留只是为了将来新开的语言在推广前明确「不适用这组断言」。 */
 const TABLE_VIEW: Record<Lang, boolean> = {
   es: true, it: true, fr: true, pt: true, de: true, en: true, ja: true, ko: true,
+  vi: true,
 };
 
 type Colloc = { text: string; zh: string | null; src: string | null;
@@ -520,6 +522,13 @@ for (const lang of LANGS) {
         (c) => String.fromCharCode(c.charCodeAt(0) + 0x60));
       if (kata !== phrase && svc.search(kata, 20).length === 0) {
         searchFails.push(`${lang}: 归一写法「${kata}」搜不到 —— text_norm 那条路断了`);
+      }
+    } else if (lang === 'vi') {
+      // 🔴 vi 的归一（`norm_vi`）**不剥声调** —— 声调是辨义的（ma 鬼/má 妈/…六个词）。
+      //   用大小写变体测 `text_norm` 那条路（大写带声调字母 lower 后与 norm 相同）。
+      const up = phrase.toUpperCase();
+      if (up !== phrase && svc.search(up, 20).length === 0) {
+        searchFails.push(`${lang}: 大写「${up}」搜不到 —— text_norm 那条路断了`);
       }
     } else {
       const plain = phrase.normalize('NFD').replace(/\p{M}/gu, '');

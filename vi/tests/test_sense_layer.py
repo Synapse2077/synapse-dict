@@ -34,7 +34,8 @@ import paths                                              # noqa: E402
 from build_sense_layer import (HIDDEN_SPELLING, HIDDEN_POINTER,   # noqa: E402
                                HIDDEN_NOT_GLOSS)
 from criteria import (gloss_has_content, is_vi_markup_gloss,       # noqa: E402
-                      norm_vi, dup_sense_groups, DUP_SENSE_WHY)
+                      norm_vi, dup_sense_groups, DUP_SENSE_WHY, MULTILINE_GLOSS_WHY, INCOMPLETE_PARENT_WHY,
+                      SOURCE_ERROR_WHY)
 
 _ABBREV = re.compile(r"^[A-Za-zÀ-ỹ]{1,5}\.$")
 # 🔴 上界按 2026-10-02 实测写死：形式判据命中 30 条，其中 25 条进了枚举表、
@@ -91,7 +92,10 @@ def _cover(c):
 HIDDEN_WHY_DOM = ("gloss-is-punctuation-only",      # W12：整串是标点的释义
                   "gloss-is-source-markup",         # W12：源头的词典标记缩写
                   "gloss-is-placeholder",           # 2026-11-01：源头的「缺定义」占位模板（`phở`，`criteria.is_placeholder_gloss`）
-                  DUP_SENSE_WHY)                    # W25：同一个义项被两版各描述一遍
+                  DUP_SENSE_WHY,                    # W25：同一个义项被两版各描述一遍
+                  MULTILINE_GLOSS_WHY,              # 2026-12-28：多行 gloss 曾被拆成多条义项（修复后隐藏）
+                  INCOMPLETE_PARENT_WHY,            # 2026-12-28：只剩父级标题的义项（如「属于：」），同词有完整子项
+                  SOURCE_ERROR_WHY)                 # 2026-12-29：源头地名现实不存在（Tân Thành「新洲市，山东省」）
 
 
 def _dup_senses(c):

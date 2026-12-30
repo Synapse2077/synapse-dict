@@ -50,6 +50,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "pipeline"))
 import dbtool   # noqa: E402
 import paths    # noqa: E402
 from intake_fr_words import norm_apos   # noqa: E402
+from gloss_join import join_glosses  # noqa: E402
 
 SRC = "fr-edition"
 BATCH = 100000
@@ -103,7 +104,7 @@ def run(sess, ids, stat, dry):
                 if is_pointer(s):
                     stat["指针义项（不是释义）"] += 1
                     continue
-                g = norm((s.get("glosses") or [""])[0])
+                g = norm(join_glosses(s.get("glosses")))
                 if not g:
                     stat["空 gloss"] += 1
                     continue

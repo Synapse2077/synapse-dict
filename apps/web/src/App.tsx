@@ -27,8 +27,9 @@ import {
   KO_REGISTER_LABELS, KO_TOPIC_LABELS, KO_REGION_LABELS, KO_GRAMMAR_LABELS, KO_USAGE_LABELS,
   koHanjaIsMixed,
   koInflParts, koInflSortKey, koEumhunHun,
-  VI_POS_LABELS, VI_RELATION_LABELS, VI_DIALECT_LABELS, VI_ETYM_TYPE_LABELS,
+  VI_POS_LABELS, VI_RELATION_LABELS, viRelationRank, VI_DIALECT_LABELS, VI_ETYM_TYPE_LABELS,
   VI_SPELLING_RULE, VI_EDITION_LABELS, viEditionRank, VI_EXAMPLE_TAG_LABELS,
+  VI_REGISTER_LABELS, VI_TOPIC_LABELS, VI_REGION_LABELS, VI_GRAMMAR_LABELS, VI_USAGE_LABELS,
   RU_POS_LABELS, RU_RELATION_LABELS, RU_ASPECT_SUBKIND_LABELS, RU_FAMILY_POS_LABELS, RU_FAMILY_FORM_LABELS,
   RU_ASPECT_LABELS, RU_GENDER_LABELS, RU_INFL_TAG_LABELS, RU_GRAMMAR_LABELS, RU_USAGE_LABELS, RU_EXAMPLE_TAG_LABELS,
   RU_EDITION_LABELS, RU_DIALECT_LABELS, RU_ETYM_TYPE_LABELS,
@@ -785,7 +786,7 @@ export const EXAMPLES: Record<string, string[]> = {
   //    nhà   表记 6 条（含按码位推定的）＋ 关系 114 ＋ 量词 4
   //    con   词条 4 个 ＋ 义项 33 ＋ 例句 82 ＋ 录音 2（同形异源的典型）
   //    hóa   拼出来的音标 6 条（**W7 现场**）＋ 例句 13
-  //    công nhân  中文释义＝汉字表记（**W13 现场**，`zhSameAsSpelling`）
+  //    công nhân  中文释义＝汉字表记（W13；折叠已 2026-12-26 撤销，仍作样本词）
   //    mai   同形词（`Mai` 姓氏）＋ paronym 18 条（**「不打符号会撞上」现场**）
   //    thối  🔴🔴 **多行例句 6 条带中文译文**（阶段 6e 现场）——
   //          2026-10-03 加的，而加它的原因是一条**本来空过的**契约检查：
@@ -2395,7 +2396,7 @@ export default function App() {
         )}
 
         {entry && !blankEntry && entry.lang === 'vi' && (
-          <VietnameseEntryView key={`${entry.lang}:${entry.word}`} entry={entry as ViEntry} speakLocale={speakLocale} onWord={goToWord} speak={speakWord} />
+          <VietnameseEntryView key={`${entry.lang}:${entry.word}`} entry={entry as ViEntry} speakLocale={speakLocale} onWord={goToWord} speak={speakWord} onPhrase={goToColloc} />
         )}
         {entry && !blankEntry && entry.lang === 'ko' && (
           <KoreanEntryView key={`${entry.lang}:${entry.word}`} entry={entry as KoEntry} speakLocale={speakLocale} onWord={goToWord} speak={speakWord} onPhrase={goToColloc} />
@@ -2720,14 +2721,15 @@ function EtymologyNote({ etymKey, texts, editions, title, quietIfNone, count }: 
  *      （ko 改之前就是那样，用户因此看不懂 `아름답다`）。
  */
 function EtymBlock({ groups, i, order, texts, editions, countByEtym, forceHead = false,
-  quietSingle = true }: {
+  quietSingle = false }: {
   groups: { etym: string | null }[]; i: number; order: Map<string, number>;
   texts?: Record<string, string>; editions?: string[];
   /** 词源键 → 该词源下的义项总数（en 2026-11-30 起给；其余门不传则不显示）。 */
   countByEtym?: Map<string, number>;
   /** 存在「未标注词源」支时，单词源也印编号（否则页面上只有词源 ②、没有 ①）。 */
   forceHead?: boolean;
-  /** 单词源且源头无正文时是否沉默（默认按 B18：沉默；ko 的 `etymology` 口径要印「暂无该支词源说明」）。 */
+  /** 单词源且这一支无正文时是否沉默。2026-12-29 用户定统一为 false：版抽过就印
+   *  「暂无该支词源说明」（九门一致；版没抽过仍由 `EtymologyNote` 的 editions 判据沉默）。 */
   quietSingle?: boolean;
 }) {
   const g = groups[i];
@@ -2789,6 +2791,52 @@ function etymHeadOf(
   if (g.etym === null) return null;
   if (i > 0 && groups[i - 1].etym === g.etym) return null;
   return etymLabel(order.get(g.etym)!);
+}
+
+/** 词源键里的来源版前缀（`en-edition:0` → `en-edition`）。 */
+function etymEditionOf(key: string): string {
+  const i = key.lastIndexOf(':');
+  return i > 0 ? key.slice(0, i) : '';
+}
+
+/**
+ * 这一支词源**会不会渲染出标题/正文/占位**（2026-12-29，用户定「有分支就渲染」）。
+ *
+ * 判据与 `EtymologyNote` 逐条一致：
+ *   · 有可印的词源正文（`etymologyDisplay` 非空）⇒ 渲染；
+ *   · 没有正文但这一支的来源版在 `etymologyEditions`（抽过）里 ⇒ 印「暂无该支词源说明」；
+ *   · 版没抽过 ⇒ 沉默（不把「我们没做」冒充「源头没写」）。
+ * 🔴 分支符（`etym-group-labeled`）只跟着这个答案走 —— 判据只写这一份，
+ *    九门不许再各抄一遍（2026-12-29 之前六份各写一份，单支缺正文时 ko 画了标题却没画 `└`）。
+ */
+function etymBranchRenders(entry: {
+  etymologyTexts?: Record<string, string>; etymologyEditions?: string[];
+}, key: string | null): boolean {
+  if (!key) return false;
+  if (etymologyDisplay(entry.etymologyTexts?.[key])) return true;
+  const ed = etymEditionOf(key);
+  return !!ed && (entry.etymologyEditions ?? []).includes(ed);
+}
+
+/** 分支符判据：未标注支「词源 ？」只在页面有别的已知词源支时才渲染（`hasKnownKeys`）。 */
+function etymBranchHasHead(entry: {
+  etymologyTexts?: Record<string, string>; etymologyEditions?: string[];
+}, key: string | null, hasKnownKeys: boolean): boolean {
+  if (key === null) return hasKnownKeys;
+  return etymBranchRenders(entry, key);
+}
+
+/** 词源分组的 className（含 ├/└ 分支符）：哪一支渲染、哪一支是最后一条，只由这一份判据决定。 */
+function etymGroupClass(
+  entry: { etymologyTexts?: Record<string, string>; etymologyEditions?: string[] },
+  runs: { key: string | null }[], idx: number, hasKnownKeys: boolean, noEtym: boolean,
+): string {
+  const shown = runs
+    .map((r, i) => ((noEtym ? i === 0 : etymBranchHasHead(entry, r.key, hasKnownKeys)) ? i : -1))
+    .filter((i) => i >= 0);
+  if (!shown.includes(idx)) return 'etym-group';
+  const last = Math.max(...shown);
+  return `etym-group etym-group-labeled${idx === last ? ' etym-group-end' : ' etym-group-mid'}`;
 }
 
 /**
@@ -3009,13 +3057,6 @@ export function EnglishEntryView({ entry, speakLocale, onWord, speak, onPhrase }
     if (!last || last.key !== grp.etym) etymRuns.push({ start: gi, key: grp.etym, groups: [] });
     etymRuns[etymRuns.length - 1].groups.push({ grp, gi });
   });
-  // 2026-12-02（用户定）：画分支符的 run —— 有词源，且**真的会渲染出词源块**
-  //   （单源且源头没正文时 `EtymologyNote` 返回 null，那时不能凭空画一个 `└`）。
-  // 2026-12-04（用户定）：无词源分支编成「词源 N」并排在最末 ⇒ 多支时也要画 ├/└。
-  const connectorStarts = new Set(etymRuns
-    .filter((r) => (etymRuns.length > 1 ? true : !!r.key && !!entry.etymologyTexts?.[r.key]))
-    .map((r) => r.start));
-  const lastConnectorStart = connectorStarts.size ? Math.max(...connectorStarts) : -1;
   // 2026-12-01（用户定）：搭配的「↗」跳到它所属的那条义项。义项 `<li>` 上有
   //   `id="sense-<id>"`，只加属性、不加任何视觉元素；滚到中间并短暂高亮。
   // 2026-12-09：跳转逻辑抽到 `useSenseJump`（en/es/it/fr 共用）。
@@ -3349,11 +3390,7 @@ export function EnglishEntryView({ entry, speakLocale, onWord, speak, onPhrase }
               `[[dict-labels-package]]`／`[[refactor-mindset-code-quality]]`：
               **共用件已经有的，别另起炉灶，也别不抄。** */}
           {enEtymRunsAll.map((run, runIdx) => (
-          <div className={`etym-group${(enNoEtym || enEtymRunsAll.length > 1
-            || (!!run.key && !!entry.etymologyTexts?.[run.key]))
-            ? ` etym-group-labeled${(enEtymRunsAll.length > 1
-              ? runIdx === enEtymRunsAll.length - 1 : true) ? ' etym-group-end' : ' etym-group-mid'}`
-            : ''}`} key={run.start}>
+          <div className={etymGroupClass(entry, enEtymRunsAll, runIdx, senseCountByEtym.size > 0, enNoEtym)} key={run.start}>
             {run.groups.length === 0 ? (
               <>
                 {/* 无义词源：正常一支编号（「词源 ② · 0 条」）+ 正文 +「暂无对应义项」。 */}
@@ -3612,11 +3649,7 @@ export function EnglishEntryView({ entry, speakLocale, onWord, speak, onPhrase }
         <section className="entry-section entry-senses en-senses">
           <h3>释义<span className="section-count">（{etymologySummary}）</span></h3>
           {enOrphanEtymKeys.map((k, i) => (
-            <div className={`etym-group${(enOrphanEtymKeys.length > 1
-              || !!entry.etymologyTexts?.[k])
-              ? ` etym-group-labeled${(enOrphanEtymKeys.length > 1
-                ? i === enOrphanEtymKeys.length - 1 : true) ? ' etym-group-end' : ' etym-group-mid'}`
-              : ''}`} key={k}>
+            <div className={etymGroupClass(entry, enOrphanEtymKeys.map((key) => ({ key })), i, false, false)} key={k}>
               <EtymBlock groups={[{ etym: k }]} i={0} order={enEtymOrderAll}
                   texts={entry.etymologyTexts} editions={entry.etymologyEditions}
                   countByEtym={senseCountByEtym}
@@ -3941,14 +3974,7 @@ export function SpanishEntryView({ entry, speakLocale, onWord, speak, onPhrase }
     if (!last || last.key !== grp.etym) esEtymRuns.push({ start: gi, key: grp.etym, groups: [] });
     esEtymRuns[esEtymRuns.length - 1].groups.push({ grp, gi });
   });
-  // 只有真会渲染出词源块的分支才画符号（单词源且源头没正文时 `EtymologyNote`
-  // 返回 null，凭空画一个 `└` 是造假）。
-  // 2026-12-04（用户定）：无词源分支现在编成「词源 ③」并排在最末 ⇒ 多支时
-  //   它也要画 ├/└，与其他词源同构。
-  const esConnectorStarts = new Set(esEtymRuns
-    .filter((r) => (esEtymRuns.length > 1 ? true : !!r.key && !!entry.etymologyTexts?.[r.key]))
-    .map((r) => r.start));
-  const esLastConnectorStart = esConnectorStarts.size ? Math.max(...esConnectorStarts) : -1;
+
   // 2026-12-09（fr/en 同款）：无义词源 runs + 渲染顺序 = 有义项 → 无义项(0 条) → 词源 #。
   const esOrphanRuns: typeof esEtymRuns = esOrphanEtymKeys.map((k, i) => ({
     start: esGroups.length + i, key: k, groups: [],
@@ -4242,11 +4268,7 @@ export function SpanishEntryView({ entry, speakLocale, onWord, speak, onPhrase }
             <ExamplesToggle disabled={minimal} />
           </h3>
           {esEtymRunsAll.map((run, runIdx) => (
-            <div className={`etym-group${(esNoEtym || esEtymRunsAll.length > 1
-              || (!!run.key && !!entry.etymologyTexts?.[run.key]))
-              ? ` etym-group-labeled${(esEtymRunsAll.length > 1
-                ? runIdx === esEtymRunsAll.length - 1 : true) ? ' etym-group-end' : ' etym-group-mid'}`
-              : ''}`} key={run.start}>
+            <div className={etymGroupClass(entry, esEtymRunsAll, runIdx, esSenseCountByEtym.size > 0, esNoEtym)} key={run.start}>
               {run.groups.length === 0 ? (
                 <>
                   {/* 无义词源：正常一支编号（「词源 ② · 0 条」）+ 正文 +「暂无对应义项」。 */}
@@ -4384,11 +4406,7 @@ export function SpanishEntryView({ entry, speakLocale, onWord, speak, onPhrase }
         <section className="entry-section entry-senses es-senses">
           <h3>释义<span className="section-count">（{esEtymologySummary}）</span></h3>
           {esOrphanEtymKeys.map((k, i) => (
-            <div className={`etym-group${(esOrphanEtymKeys.length > 1
-              || !!entry.etymologyTexts?.[k])
-              ? ` etym-group-labeled${(esOrphanEtymKeys.length > 1
-                ? i === esOrphanEtymKeys.length - 1 : true) ? ' etym-group-end' : ' etym-group-mid'}`
-              : ''}`} key={k}>
+            <div className={etymGroupClass(entry, esOrphanEtymKeys.map((key) => ({ key })), i, false, false)} key={k}>
               <EtymBlock groups={[{ etym: k }]} i={0} order={esEtymOrderAll}
                   texts={entry.etymologyTexts} editions={entry.etymologyEditions}
                   countByEtym={esSenseCountByEtym}
@@ -5035,13 +5053,7 @@ export function ItalianEntryView({ entry, speakLocale, onWord, speak, onPhrase }
     if (!last || last.key !== grp.etym) itEtymRuns.push({ start: gi, key: grp.etym, groups: [] });
     itEtymRuns[itEtymRuns.length - 1].groups.push({ grp, gi });
   });
-  // 只有真会渲染出词源块的分支才画符号（单词源且源头没正文时 `EtymologyNote`
-  // 返回 null，凭空画一个 `└` 是造假）。无词源支现在编成「词源 #」并排在最末
-  // ⇒ 多支时它也画 ├/└，与其他词源同构。
-  const itConnectorStarts = new Set(itEtymRuns
-    .filter((r) => (itEtymRuns.length > 1 ? true : !!r.key && !!entry.etymologyTexts?.[r.key]))
-    .map((r) => r.start));
-  const itLastConnectorStart = itConnectorStarts.size ? Math.max(...itConnectorStarts) : -1;
+
   // 2026-12-09（fr/en/es 同款）：无义词源 runs + 渲染顺序 = 有义项 → 无义项(0 条) → 词源 #。
   const itOrphanRuns: typeof itEtymRuns = itOrphanEtymKeys.map((k, i) => ({
     start: itGroups.length + i, key: k, groups: [],
@@ -5205,11 +5217,7 @@ export function ItalianEntryView({ entry, speakLocale, onWord, speak, onPhrase }
             <ExamplesToggle disabled={minimal} />
           </h3>
           {itEtymRunsAll.map((run, runIdx) => (
-            <div className={`etym-group${(itNoEtym || itEtymRunsAll.length > 1
-              || (!!run.key && !!entry.etymologyTexts?.[run.key]))
-              ? ` etym-group-labeled${(itEtymRunsAll.length > 1
-                ? runIdx === itEtymRunsAll.length - 1 : true) ? ' etym-group-end' : ' etym-group-mid'}`
-              : ''}`} key={run.start}>
+            <div className={etymGroupClass(entry, itEtymRunsAll, runIdx, itSenseCountByEtym.size > 0, itNoEtym)} key={run.start}>
               {run.groups.length === 0 ? (
                 <>
                   {/* 无义词源：正常一支编号（「词源 ② · 0 条」）+ 正文 +「暂无对应义项」。 */}
@@ -5378,11 +5386,7 @@ export function ItalianEntryView({ entry, speakLocale, onWord, speak, onPhrase }
         <section className="entry-section entry-senses it-senses">
           <h3>释义<span className="section-count">（{itEtymologySummary}）</span></h3>
           {itOrphanEtymKeys.map((k, i) => (
-            <div className={`etym-group${(itOrphanEtymKeys.length > 1
-              || !!entry.etymologyTexts?.[k])
-              ? ` etym-group-labeled${(itOrphanEtymKeys.length > 1
-                ? i === itOrphanEtymKeys.length - 1 : true) ? ' etym-group-end' : ' etym-group-mid'}`
-              : ''}`} key={k}>
+            <div className={etymGroupClass(entry, itOrphanEtymKeys.map((key) => ({ key })), i, false, false)} key={k}>
               <EtymBlock groups={[{ etym: k }]} i={0} order={itEtymOrderAll}
                   texts={entry.etymologyTexts} editions={entry.etymologyEditions}
                   countByEtym={itSenseCountByEtym}
@@ -5878,14 +5882,14 @@ export function FrenchEntryView({ entry, speakLocale, onWord, speak, onPhrase }:
   //   最后一个无义词源块用 └。`frOrphanStarts` 的伪 start 接在 group 索引之后。
   const frOrphanStarts = frOrphanEtymKeys.map((_, i) => frGroups.length + i);
   const frAllRunCount = frEtymRuns.length + frOrphanEtymKeys.length;
-  const frConnectorStarts = new Set(frEtymRuns
-    .filter((r) => (frAllRunCount > 1 ? true : !!r.key && !!entry.etymologyTexts?.[r.key]))
+  // 2026-12-29：分支符判据统一走 `etymBranchHasHead`（有分支就渲染，含孤儿支）。
+  const frAllRuns = [
+    ...frEtymRuns,
+    ...frOrphanEtymKeys.map((key, i) => ({ start: frGroups.length + i, key, groups: [] })),
+  ];
+  const frConnectorStarts = new Set(frAllRuns
+    .filter((r) => etymBranchHasHead(entry, r.key, frSenseCountByEtym.size > 0))
     .map((r) => r.start));
-  // 2026-12-16（用户报 fr `pond` 没有 └）：单支孤儿词源（零义项页 + 1 支正文）也要画 └ ——
-  //   旧条件只在 allRunCount>1 时加 orphanStarts，恰好漏掉「只有一支孤儿词源」这一种。
-  frOrphanEtymKeys.forEach((k, i) => {
-    if (frAllRunCount > 1 || !!entry.etymologyTexts?.[k]) frConnectorStarts.add(frGroups.length + i);
-  });
   const frLastConnectorStart = frConnectorStarts.size ? Math.max(...frConnectorStarts) : -1;
   // 无义词的词源：作为正常的一支参与编号（「词源 ② · 0 条」），下面写「暂无对应义项」。
   const frOrphanBlocks = frOrphanEtymKeys.map((k, i) => {
@@ -6074,11 +6078,7 @@ export function FrenchEntryView({ entry, speakLocale, onWord, speak, onPhrase }:
             <ExamplesToggle />
           </h3>
           {frEtymRunsAll.map((run, runIdx) => (
-            <div className={`etym-group${(frNoEtym || frEtymRunsAll.length > 1
-              || (!!run.key && !!entry.etymologyTexts?.[run.key]))
-              ? ` etym-group-labeled${(frEtymRunsAll.length > 1
-                ? runIdx === frEtymRunsAll.length - 1 : true) ? ' etym-group-end' : ' etym-group-mid'}`
-              : ''}`} key={run.start}>
+            <div className={etymGroupClass(entry, frEtymRunsAll, runIdx, frSenseCountByEtym.size > 0, frNoEtym)} key={run.start}>
               {run.groups.length === 0 ? (
                 <>
                   {/* 无义词源：作为正常一支编号（「词源 ② · 0 条」），下面写「暂无对应义项」。 */}
@@ -6594,13 +6594,14 @@ export function PortugueseEntryView({ entry, onWord, speak, onPhrase }: {
   });
   const ptOrphanStarts = ptOrphanEtymKeys.map((_, i) => ptGroups.length + i);
   const ptAllRunCount = ptEtymRuns.length + ptOrphanEtymKeys.length;
-  const ptConnectorStarts = new Set(ptEtymRuns
-    .filter((r) => (ptAllRunCount > 1 ? true : !!r.key && !!entry.etymologyTexts?.[r.key]))
+  // 2026-12-29：分支符判据统一走 `etymBranchHasHead`（有分支就渲染，含孤儿支）。
+  const ptAllRuns = [
+    ...ptEtymRuns,
+    ...ptOrphanEtymKeys.map((key, i) => ({ start: ptGroups.length + i, key, groups: [] })),
+  ];
+  const ptConnectorStarts = new Set(ptAllRuns
+    .filter((r) => etymBranchHasHead(entry, r.key, ptSenseCountByEtym.size > 0))
     .map((r) => r.start));
-  // 2026-12-16（同 fr `pond`）：单支孤儿词源（零义项页 + 1 支正文）也要画 └。
-  ptOrphanEtymKeys.forEach((k, i) => {
-    if (ptAllRunCount > 1 || !!entry.etymologyTexts?.[k]) ptConnectorStarts.add(ptGroups.length + i);
-  });
   const ptLastConnectorStart = ptConnectorStarts.size ? Math.max(...ptConnectorStarts) : -1;
   const ptOrphanBlocks = ptOrphanEtymKeys.map((k, i) => {
     const start = ptGroups.length + i;
@@ -6704,11 +6705,7 @@ export function PortugueseEntryView({ entry, onWord, speak, onPhrase }: {
             <ExamplesToggle />
           </h3>
           {ptEtymRunsAll.map((run, runIdx) => (
-            <div className={`etym-group${(ptNoEtym || ptEtymRunsAll.length > 1
-              || (!!run.key && !!entry.etymologyTexts?.[run.key]))
-              ? ` etym-group-labeled${(ptEtymRunsAll.length > 1
-                ? runIdx === ptEtymRunsAll.length - 1 : true) ? ' etym-group-end' : ' etym-group-mid'}`
-              : ''}`} key={run.start}>
+            <div className={etymGroupClass(entry, ptEtymRunsAll, runIdx, ptSenseCountByEtym.size > 0, ptNoEtym)} key={run.start}>
               {run.groups.length === 0 ? (
                 <>
                   {/* 无义词源：作为正常一支编号（「词源 ② · 0 条」），下面写「暂无对应义项」。 */}
@@ -7153,6 +7150,8 @@ const PHRASE_GROUPS: Array<[string, string[]]> = [
   ['搭配', ['collocation']],
   ['习语', ['idiom']],
   ['格言', ['saying']],
+  // 2026-12-26（vi P2）：越南语 `ca dao`（民间歌谣）与谚语并列的体裁，不硬塞进 proverb。
+  ['歌谣', ['folk-verse']],
 ];
 
 function DePhraseSection({ items, onPhrase, onJumpSense }: {
@@ -7279,13 +7278,10 @@ export function GermanEntryView({ entry, speakLocale, onWord, speak, onPhrase }:
     ...deEtymRuns.filter((r) => r.key === null),
   ];
   const deAllRunCount = deEtymRuns.length + deOrphanEtymKeys.length;
-  const deConnectorStarts = new Set(deEtymRuns
-    .filter((r) => (deAllRunCount > 1 ? true : !!r.key && !!entry.etymologyTexts?.[r.key]))
+  // 2026-12-29：分支符判据统一走 `etymBranchHasHead`。
+  const deConnectorStarts = new Set(deEtymRunsAll
+    .filter((r) => etymBranchHasHead(entry, r.key, deSenseCountByEtym.size > 0))
     .map((r) => r.start));
-  // 2026-12-16（同 fr `pond`）：单支孤儿词源（零义项页 + 1 支正文）也要画 └。
-  deOrphanEtymKeys.forEach((k, i) => {
-    if (deAllRunCount > 1 || !!entry.etymologyTexts?.[k]) deConnectorStarts.add(deGroups.length + i);
-  });
   const deLastConnectorStart = deConnectorStarts.size ? Math.max(...deConnectorStarts) : -1;
 
   // 音标行：**同一 IPA 只印一遍**（规则见 `deDistinctReadings`，契约闸共用同一份）。
@@ -7391,11 +7387,7 @@ export function GermanEntryView({ entry, speakLocale, onWord, speak, onPhrase }:
             <ExamplesToggle />
           </h3>
           {deEtymRunsAll.map((run, runIdx) => (
-            <div className={`etym-group${(deNoEtym || deEtymRunsAll.length > 1
-              || (!!run.key && !!entry.etymologyTexts?.[run.key]))
-              ? ` etym-group-labeled${(deEtymRunsAll.length > 1
-                ? runIdx === deEtymRunsAll.length - 1 : true) ? ' etym-group-end' : ' etym-group-mid'}`
-              : ''}`} key={run.start}>
+            <div className={etymGroupClass(entry, deEtymRunsAll, runIdx, deSenseCountByEtym.size > 0, deNoEtym)} key={run.start}>
               {run.groups.length === 0 ? (
                 <>
                   {/* 无义词源（0 条）：作为正常一支编号，下面写「暂无对应义项」。
@@ -8386,11 +8378,7 @@ export function JapaneseEntryView({ entry, speakLocale, onWord, speak, onPhrase 
             )}
           </h3>
           {jaEtymRunsAll.map((run, runIdx) => (
-            <div className={`etym-group${(jaNoEtym || jaEtymRunsAll.length > 1
-              || (!!run.key && !!entry.etymologyTexts?.[run.key]))
-              ? ` etym-group-labeled${(jaEtymRunsAll.length > 1
-                ? runIdx === jaEtymRunsAll.length - 1 : true) ? ' etym-group-end' : ' etym-group-mid'}`
-              : ''}`} key={run.start}>
+            <div className={etymGroupClass(entry, jaEtymRunsAll, runIdx, jaSenseCountByEtym.size > 0, jaNoEtym)} key={run.start}>
               {run.groups.length === 0 ? (
                 <>
                   <EtymBlock groups={[{ etym: run.key }]} i={0} order={jaEtymOrderAll}
@@ -8574,7 +8562,7 @@ export function JapaneseEntryView({ entry, speakLocale, onWord, speak, onPhrase 
       {/* 🔴 指针块措辞跟着判据走。同音词（see_also）2026-12-18 起归页尾「词汇关系」区，
           词头下只留「异体」（与其余语言的「异体：」同一个词，不写「异体写法」）。 */}
       <JaPointerList title="异体" items={entry.altOf} onWord={onWord}
-        hint="源头把这个词形标为另一个词的不同写法" />
+        hint="同一个词的不同写法" />
 
       {/* 🔴 2026-09-17：加 `<h3>释义</h3>` 这道分区标题。
           日语这门原来是七门里**唯一**没有它的 —— 词性分组直接顶着读音行铺下来，
@@ -9054,11 +9042,6 @@ export function KoreanEntryView({ entry, speakLocale, onWord, speak, onPhrase }:
   });
   const koEtymOrderAll = new Map(koEtymOrder);
   const koAllRunCount = koEtymRuns.length;
-  const koConnectorStarts = new Set(koEtymRuns
-    .filter((r) => (koAllRunCount > 1 ? true : !!r.key && !!entry.etymologyTexts?.[r.key]))
-    .map((r) => r.start));
-  if (koNoEtym) for (const r of koEtymRuns) koConnectorStarts.add(r.start);
-  const koLastConnectorStart = koConnectorStarts.size ? Math.max(...koConnectorStarts) : -1;
 
   // 2026-12-16（ko 统一美化，照 DISPLAY_STANDARD §3.1）：仅显示释义开关只作用于释义板块。
   const [minimal, setMinimal] = useState(() => {
@@ -9181,9 +9164,7 @@ export function KoreanEntryView({ entry, speakLocale, onWord, speak, onPhrase }:
         <ExamplesToggle disabled={minimal} />
       </h3>
       {koEtymRuns.map((run, runIdx) => (
-        <div className={`etym-group${koConnectorStarts.has(run.start)
-          ? ` etym-group-labeled${run.start === koLastConnectorStart ? ' etym-group-end' : ' etym-group-mid'}`
-          : ''}`} key={run.start}>
+        <div className={etymGroupClass(entry, koEtymRuns, runIdx, koSenseCountByEtym.size > 0, koNoEtym)} key={run.start}>
           {/* 2026-12-16（ko 统一美化，照 DISPLAY_STANDARD §3/§8）：改走共用 `EtymBlock` ——
               单词源印不带序号的「词源」标题，多词源印 `词源 ①` + `├/└` 分支符。 */}
           {koNoEtym
@@ -9250,6 +9231,13 @@ export function KoreanEntryView({ entry, speakLocale, onWord, speak, onPhrase }:
   // 所有汉字都用分支里的蓝色衬线样式。关系里已有的同一汉字不重复。
   const relationHanjaTargets = new Set(annotationRels.flatMap((g) => g.items.map((t) => t.target)));
   const noSenseHanjaShown = noSenseHanjaEntries.filter((e) => !relationHanjaTargets.has(e.hanja!));
+  // 2026-12-28（用户定）：有可见义项的汉字表记除了挂在词性标题旁，也在独立
+  //   「汉字表记」区再列一遍（按首次出现顺序、去重；已出现在 hanja_spelling
+  //   关系里的不重复列）。
+  const visibleHanjaShown = [...new Set(groups
+    .map((g) => g.hanja)
+    .filter((x): x is string => !!x))]
+    .filter((h) => !relationHanjaTargets.has(h));
   // 2026-12-24（P2-ko，照 ja）：`proverb` 关系已进 `phrase` 表由多词表达区展示，
   // 不再在「词汇关系」区重复（数据保留；§7.1 谚语不是「词」）。
   const wordRels = dedupe(entry.relations.filter(
@@ -9471,13 +9459,18 @@ export function KoreanEntryView({ entry, speakLocale, onWord, speak, onPhrase }:
           2026-12-25（用户定）：无可见义项的词条 hanja 与 `hanja_spelling`/`alt_hanja`
           关系合并到这一区，统一标题「汉字表记」、统一蓝色衬线样式。
           ⚠️ 这一区**不做链接**：目标是 `換面相訟` 这种多字汉字串，我们没有这种词头。 */}
-      {(noSenseHanjaShown.length > 0 || annotationRels.length > 0) && (
+      {(visibleHanjaShown.length > 0 || noSenseHanjaShown.length > 0 || annotationRels.length > 0) && (
         <section className="entry-section ko-hanja-spellings">
           <h3>汉字表记</h3>
           {/* 2026-12-25（用户定 A）：说明句统一显示（单条/多条都有）。 */}
           <p className="section-note">同一个谚文拼写对应的汉字词，可能有多条。</p>
-          {noSenseHanjaShown.length > 0 && (
+          {(visibleHanjaShown.length > 0 || noSenseHanjaShown.length > 0) && (
             <ul className="ko-hanja-entry-list">
+              {visibleHanjaShown.map((h) => (
+                <li key={`branch-${h}`} className="ko-hanja-entry">
+                  <KoHanjaBranch hanja={h} />
+                </li>
+              ))}
               {noSenseHanjaShown.map((e) => (
                 <li key={e.id} className="ko-hanja-entry">
                   <KoHanjaBranch hanja={e.hanja!} />
@@ -9611,6 +9604,8 @@ type ViPointer = { lang: string; text: string; src: string;
   // 源头 `form_of`/`alt_of` 的目标词形 ＋ 它在 `dict` 里的 id（不在就是 null）
   target: string | null; targetId: number | null };
 type ViSpelling = { text: string; script: 'han' | 'nom'; ruleVer: string; trusted: boolean };
+/** 汉字表记每行内容默认显示的条数（2026-12-28：每行独立「更多/收起」）。 */
+const VI_SPELL_PREVIEW = 8;
 type ViPron = { ipa: string; dialect: string; src: string; composed: boolean };
 type ViRelation = {
   senseId: number | null; kind: string; target: string;
@@ -9623,7 +9618,8 @@ type ViSense = {
   //    留着一个服务层已经不端出来的字段，正是「镜像与真实形状没有对账」的那个洞。
   id: number; etymNo: number | null; pos: string | null;
   zh: string | null; zhSrc: string | null; en: string | null; vi: string | null;
-  zhSameAsSpelling: boolean;
+  // 2026-12-26：义项标签（`sense_tag`，五桶，照 ja/ko）
+  topics: string[]; registers: string[]; regions: string[]; grammar: string[]; usage: string[];
 };
 type ViExample = {
   senseId: number | null; text: string; ref: string | null;
@@ -9645,6 +9641,9 @@ type ViEntry = {
   audios: Array<{ url: string; dialect: string; commonsKey: string }>;
   pointers: ViPointer[];
   homographs: Array<{ id: number; word: string }>;
+  // 2026-12-26（P2-vi）：多词表达（`phrase` 表）
+  collocations: Array<{ text: string; zh: string | null; src: string | null;
+    srcText?: string | null; kind: string; senseId: number | null }>;
 };
 
 /** 词性徽标。🔴 覆盖层返回 `''` ＝**有意不印**，与 undefined 要分开。 */
@@ -9657,6 +9656,104 @@ function viPosLabel(pos: string | null): string | null {
 
 function viRelLabel(kind: string): string | null {
   return VI_RELATION_LABELS[kind] ?? REL_LABELS[kind] ?? null;
+}
+
+/** 2026-12-26（vi 美化）：义项标签片（`sense_tag`，照 ja/ko `.sense-chip`，五桶五种颜色）。 */
+function ViSenseChips({ s }: { s: ViSense }) {
+  const chips: Array<{ cls: string; text: string }> = [];
+  for (const t of s.topics ?? []) {
+    const zh = VI_TOPIC_LABELS[t] ?? TOPIC_LABELS[t];
+    if (zh) chips.push({ cls: 'top', text: zh });
+  }
+  for (const g of s.grammar ?? []) {
+    const zh = VI_GRAMMAR_LABELS[g];
+    if (zh) chips.push({ cls: 'gram', text: zh });
+  }
+  for (const r of s.regions ?? []) {
+    const zh = VI_REGION_LABELS[r];
+    if (zh) chips.push({ cls: 'reg', text: zh });
+  }
+  for (const r of s.registers ?? []) {
+    const zh = VI_REGISTER_LABELS[r] ?? REGISTER_LABELS[r];
+    if (zh) chips.push({ cls: 'lex', text: zh });
+  }
+  for (const u of s.usage ?? []) {
+    const zh = VI_USAGE_LABELS[u];
+    if (zh) chips.push({ cls: 'use', text: zh });
+  }
+  const shown = dedupeChips(chips);
+  if (shown.length === 0) return null;
+  return (
+    <span className="sense-chips">
+      {shown.map((c, i) => <span className={`sense-chip ${c.cls}`} key={i}>{c.text}</span>)}
+    </span>
+  );
+}
+
+/**
+ * 一段词源正文（2026-12-26 vi 美化）：2026-12-28 起每个词源号只显示一个来源版
+ * （有 en 用 en，没有则按中文版 → 越南文版兜底；见 `viEditionRank`），仍标来源徽标，
+ * 默认只印 `etymologyDisplay` 压过的第一句，长的可展开「全文」。
+ */
+function ViEtymParagraph({ src, text }: { src: string; text: string }) {
+  const [openFull, setOpenFull] = useState(false);
+  const brief = etymologyDisplay(text);
+  const full = etymologyFull(text);
+  const hasMore = full.length > brief.length && (brief.endsWith('…') || full.length > 300);
+  const lang = /^zh-/.test(src) ? 'zh' : /^en-/.test(src) ? 'en' : 'vi';
+  return (
+    <p className="etym-text vi-etym-text" lang={lang}>
+      {/* 2026-12-26（用户定「跟其他门语言对齐」）：来源版改用共用 `.etym-text` 的
+          `.sense-src-lang` 徽标（EN/ZH/VI，与 EtymologyNote 逐字同构）；全称放进 title
+          悬浮说明（保留 VI_EDITION_LABELS 的全称与 W2 语义）。 */}
+      <span className="sense-src-lang" title={VI_EDITION_LABELS[src] ?? src}>{lang.toUpperCase()}</span>
+      {openFull ? (
+        <>{full}{' '}
+          <button className="etym-more-btn" type="button" onClick={() => setOpenFull(false)}>收起</button>
+        </>
+      ) : (
+        <>{brief}{hasMore && (
+          <>{' '}<button className="etym-more-btn" type="button" onClick={() => setOpenFull(true)}>全文</button></>
+        )}</>
+      )}
+    </p>
+  );
+}
+
+type ViRelGroup = { kind: string; items: ViRelation[] };
+
+/** 关系行（2026-12-26 vi 美化，照 ko/ja 两列 grid、首屏 8 + `⋯` +16、词条级「全部 N」）。 */
+function ViRelationRow({ group, onWord, allowAll = false }: {
+  group: ViRelGroup; onWord: (w: string) => void; allowAll?: boolean;
+}) {
+  const { limit, rest, more, less, all } = usePaged(group.items.length, REL_PREVIEW, REL_STEP);
+  const shown = group.items.slice(0, limit);
+  return (
+    <div className="rel-row vi-rel-row">
+      <span className="rel-kind">{viRelLabel(group.kind) ?? ''}</span>
+      <span className="vi-rel-targets">
+        {shown.map((r, i) => (
+          <span key={`${r.target}-${i}`} className="rel-item">
+            {r.targetId
+              ? <a className="rel-link" href={`#${hashFor(r.target)}`} title={r.zh ?? undefined}
+                  onClick={(e) => { e.preventDefault(); onWord(r.target); }}>{r.target}</a>
+              : <span className="rel-plain" title={r.zh ?? undefined}>{r.target}</span>}
+          </span>
+        ))}
+        {rest > 0 && (
+          <button className="rel-more rel-more-sym" type="button" onClick={more}
+                  title={`展开（还有 ${rest} 个）`}>⋯</button>
+        )}
+        {allowAll && rest > REL_STEP * 2 && (
+          <button className="rel-more rel-all" type="button" onClick={all}
+                  title={`一次显示剩余 ${rest} 个`}>全部 {rest}</button>
+        )}
+        {!expandAll() && limit > REL_PREVIEW && (
+          <button className="rel-more rel-more-sym" type="button" onClick={less} title="收起">⌃</button>
+        )}
+      </span>
+    </div>
+  );
 }
 
 /**
@@ -9672,8 +9769,8 @@ function viRelLabel(kind: string): string | null {
  * ⚠️ **不许只留一条**：转写不同不等于读音不同，但也不等于我们有资格裁决哪个对
  *   —— 留着两种写法是诚实的（`[[dont-recast-deliverables-as-junk]]`：
  *   别把源头的差异替它抹平）。
- * ⚠️ `composed` 按**组内有没有拼的**算：一个方言下只要有一条是拼的就要标注，
- *   否则读者会以为整组都是源头写的。
+ * ⚠️ 2026-12-28（用户定）：不再印「按音节拼写」标注（W7 展示要求撤销）；
+ *   `composed` 只剩服务层字段，页面只按方言归组、组内去重。
  */
 /**
  * 一个方言一行。2026-10-06 改。
@@ -9725,75 +9822,155 @@ function ViAudioChips({ audios, fallback, inline }: {
   );
 }
 
-function ViPronGroup({ dialect, items, audios, fallback }: {
-  dialect: string; items: ViPron[]; audios: ViEntry['audios']; fallback: () => void;
-}) {
-  const label = VI_DIALECT_LABELS[dialect];
-  const seen = new Set<string>();
-  const ipas = items.filter((p) => (seen.has(p.ipa) ? false : (seen.add(p.ipa), true)));
-  const anyComposed = ipas.some((p) => p.composed);
-  return (
-    <span className="vi-pron">
-      {/* 音标裸存（八语种统一约定）⇒ 定界符在展示层加 */}
-      {ipas.map((p, i) => (
-        <span key={p.ipa}>
-          {i > 0 ? <span className="vi-sep">、</span> : null}
-          <span className="vi-ipa">/{p.ipa}/</span>
-        </span>
-      ))}
-      {label ? <span className="vi-pron-dialect">{label}</span> : null}
-      {/* 🔴 W7：96,267 行是阶段 3b 按音节拼的。不标出来就是拿我们算的冒充源头写的。 */}
-      {anyComposed ? <span className="vi-pron-composed" title="由音节规则拼出，非源头标注">按音节拼写</span> : null}
-      {/* ✅ 这个方言**真有真人录音**时才给播放器 —— 按钮因此名副其实 */}
-      <ViAudioChips audios={audios} fallback={fallback} inline />
-    </span>
-  );
-}
-
-export function VietnameseEntryView({ entry, speakLocale, onWord, speak }: {
+export function VietnameseEntryView({ entry, speakLocale, onWord, speak, onPhrase }: {
   entry: ViEntry; speakLocale: string; onWord: (w: string) => void;
   speak: (word: string, locale: string) => void;
+  onPhrase?: (text: string) => void;
 }) {
   // 2026-11-30（用户定）：**本机没有该语言的语音时，发音按钮不再装作能读**。
   //    `voiceLangs === null`（首帧/SSR）按「有」处理，避免服务端渲染与 hydration 打架。
   const voiceLangs = useVoiceLocales();
   const canSpeak = !voiceLangs || voiceLangs.has(speakLocale.toLowerCase());
-  // 按「词性 ＋ 词源号」断组 —— 与前八门同一条规矩。
-  const groups: Array<{ key: string; pos: string | null; etymNo: number | null; senses: ViSense[] }> = [];
-  for (const s of entry.senses) {
-    const key = `${s.pos ?? ''}|${s.etymNo ?? ''}`;
+  const [openSpellCols, setOpenSpellCols] = useState<Record<string, boolean>>({});
+
+  // 2026-12-26（vi 统一美化，照 DISPLAY_STANDARD §3.2）：先按词源首次出现聚拢，
+  // 再按「词性 ＋ 词源键」断组 —— 同一支词源不许被切成两块。vi 的词源键是词源号
+  // （同一词源号下的中/英/越多版是**同一支词源的不同语言版本**，不是三支）。
+  const keyedSenses = entry.senses.map((s) => ({
+    ...s, etymKey: s.etymNo == null ? null : String(s.etymNo),
+  }));
+  const orderedSenses = sensesByEtymFirstSeen(keyedSenses);
+  type ViGroup = { key: string; pos: string | null; etymKey: string | null; senses: typeof orderedSenses };
+  const groups: ViGroup[] = [];
+  for (const s of orderedSenses) {
+    const key = `${s.pos ?? ''}|${s.etymKey ?? ''}`;
     const last = groups[groups.length - 1];
     if (last && last.key === key) last.senses.push(s);
-    else groups.push({ key, pos: s.pos, etymNo: s.etymNo, senses: [s] });
+    else groups.push({ key, pos: s.pos, etymKey: s.etymKey, senses: [s] });
   }
-  const startsEtym = groups.map((g, i) => i === 0 || groups[i - 1].etymNo !== g.etymNo);
-  const viNoEtym = groups.length > 0 && !entry.etymologies.some((y) => !!(y.text ?? '').trim());
-  // 🔴🔴 **B18 的形状在这里会复发，而它是量出来的**：词源只在「某个义项组的
-  //    `etymNo` 对得上」时才印，而实测 **407 个词形（有词源的 1.6%）对不上** ——
-  //      56 个：所有可出版义项都挂不上词条（9,116 条义项的 `entry_id` 是 NULL）
-  //           ⇒ `etymNo` 全是 null，`etymText.has(null)` 永远假
-  //     351 个：义项挂上了词条，但**词源号与词源行的 etym_no 对不上**
-  //    ⇒ 它们的词源**一个字都印不出来**，而库里有（`biên phòng` 页面上就是这样）。
-  //    B18 原话：「`<EtymologyNote>` 被套在 `etymHeadOf(…) &&` 里面，
-  //    而它在单词源时返回 null」—— **同一个形状，换了个条件**。
-  //    ⇒ 记下印了哪些，剩下的在义项之后**单独成区**。
-  //    ⚠️ 这不是「体面兜底」：它印的是**库里真实存在、源头给的**内容；
-  //      体面兜底是拿别的东西填上缺口（`|| g.kind` 那种）。
-  const printedEtym = new Set<number>();
-  // 🔴 词源**按来源语言版分段并标注**，中文排最前。不标的话 `ăn` 的三段
-  //    （英/越/中各一段，讲的是同一件事）读起来像三个不同的词源 ——
-  //    实测 7,661 个词形（有词源的 29.5%）会看到两三段。一段都不丢。
-  const etymText = new Map<number, Array<{ text: string; src: string }>>();
-  for (const e of entry.etymologies) {
-    const a = etymText.get(e.etymNo);
-    if (a) a.push({ text: e.text, src: e.src });
-    else etymText.set(e.etymNo, [{ text: e.text, src: e.src }]);
-  }
-  for (const a of etymText.values()) a.sort((x, y) => viEditionRank(x.src) - viEditionRank(y.src));
 
+  // 词源：按词源号归组，2026-12-28 用户定「有 en 用 en，没有用其他兜底，始终用一个词源」：
+  //   每个词源号只选一段（en-edition 优先；兜底按 viEditionRank：中文版 → 越南文版），不再多版并印。
+  const etymText = new Map<string, Array<{ text: string; src: string }>>();
+  for (const e of entry.etymologies) {
+    const k = String(e.etymNo);
+    const cand = { text: e.text, src: e.src };
+    const cur = etymText.get(k);
+    if (!cur || viEditionRank(e.src) < viEditionRank(cur[0].src)) {
+      etymText.set(k, [cand]);
+    }
+  }
+
+  const viEtymGroupsProp = groups.map((g) => ({ etym: g.etymKey }));
+  const viEtymOrder = etymOrder(viEtymGroupsProp);
+  const viSenseCountByEtym = new Map<string, number>();
+  for (const g of groups) {
+    if (g.etymKey) {
+      viSenseCountByEtym.set(g.etymKey,
+        (viSenseCountByEtym.get(g.etymKey) ?? 0) + g.senses.length);
+    }
+  }
+  // 2026-12-28（对齐 en/es/it/fr/pt/de/ja/ko/ru）：有正文但挂不上任何义项的
+  //   词源号（vi 的 `etym_no` 就是整词级编号；没有 edition 前缀）不再单独放在
+  //   释义外，而是作为「词源 N · 0 条 + 暂无对应义项」的正常分支参与编号。
+  const viOrphanEtymKeys = [...etymText.keys()]
+    .filter((k) => !viSenseCountByEtym.has(k)
+      && (etymText.get(k) ?? []).some((t) => !!(t.text ?? '').trim()))
+    .sort((a, b) => (Number(a) || 0) - (Number(b) || 0) || a.localeCompare(b));
+  for (const k of viOrphanEtymKeys) viSenseCountByEtym.set(k, 0);
+  const viEtymOrderAll = new Map(viEtymOrder);
+  for (const k of viOrphanEtymKeys) viEtymOrderAll.set(k, viEtymOrderAll.size + 1);
+  const viUnlabeled = keyedSenses.filter((s) => !s.etymKey).length;
+  const viHasUnlabeled = viUnlabeled > 0 && viUnlabeled < keyedSenses.length;
+  // 整页一条词源正文都没有（`chấm` 等）⇒ 走「该词条暂无词源」占位，不再按词源号分头
+  // （源头给的 etym_no 只是编号，没有正文时印「词源 ①」只会让读者去找不存在的段落）。
+  const viNoEtym = keyedSenses.length > 0
+    && !entry.etymologies.some((y) => !!(y.text ?? '').trim());
+  const viEtymologySummary = (() => {
+    const n = keyedSenses.length;
+    if (viNoEtym) return `共 ${n} 条`;
+    const parts = [...viSenseCountByEtym.entries()]
+      .sort((a, b) => (viEtymOrderAll.get(a[0]) ?? 99) - (viEtymOrderAll.get(b[0]) ?? 99));
+    const hash = <span className="etym-hash">？</span>;
+    const tail = (viUnlabeled > 0 && viSenseCountByEtym.size > 0)
+      ? <> · 词源 {hash} {viUnlabeled}</> : null;
+    if (parts.length <= 1 && !tail) return `共 ${n} 条`;
+    if (parts.length <= 3) {
+      return (
+        <>
+          共 {n} 条 ·{' '}
+          {parts.map(([k, c], i) => (
+            <Fragment key={k}>
+              {i > 0 ? ' · ' : ''}
+              {etymLabel(viEtymOrderAll.get(k) ?? 0)} {c}
+            </Fragment>
+          ))}
+          {tail}
+        </>
+      );
+    }
+    return <>共 {n} 条 · {parts.length} 支词源{tail}</>;
+  })();
+
+  // 词源分组（runs）：同一支词源的相邻词性组合成一块，块头（及 ├/└ 分支符）只印一次。
+  const viEtymRuns: {
+    start: number; key: string | null;
+    groups: Array<{ grp: ViGroup; gi: number }>;
+  }[] = [];
+  groups.forEach((grp, gi) => {
+    const last = viEtymRuns[viEtymRuns.length - 1];
+    if (!last || last.key !== grp.etymKey) {
+      viEtymRuns.push({ start: gi, key: grp.etymKey, groups: [] });
+    }
+    viEtymRuns[viEtymRuns.length - 1].groups.push({ grp, gi });
+  });
+  // 2026-12-28（对齐其他八门）：无义词源作为「词源 N · 0 条」的正常分支，
+  //   排序 = 有义项分支 → 无义项分支（0 条）→ 未标注词源（？）。
+  const viOrphanRuns: typeof viEtymRuns = viOrphanEtymKeys.map((k, i) => ({
+    start: groups.length + i, key: k, groups: [],
+  }));
+  const viKnownRunCount = viEtymRuns.filter((r) => r.key !== null).length + viOrphanRuns.length;
+  const viForceHead = viHasUnlabeled && viKnownRunCount === 1;
+  // 2026-12-26（照 es/it/fr/en 标准 §3.2(4) / §8）：
+  //   ① 渲染顺序 = 有义项的词源支 → 无义词源（0 条）→ **未标注词源支排最后**；
+  //   ② 分支符：多支时每一支（含未标注）都画 ├/└；单支有正文画 └；
+  //   ③ 编号（词源 ①）与分支符分开判 —— 单支有正文不编号，但仍画 `└`。
+  const viRunsShown = [
+    ...viEtymRuns.filter((r) => r.key !== null),
+    ...viOrphanRuns,
+    ...viEtymRuns.filter((r) => r.key === null),
+  ];
+  const viNumbered = viKnownRunCount > 1 || viForceHead;
+  // 2026-12-29（统一分支符）：单支有分支键就渲染（缺正文也印「暂无该支词源说明」），有键就画 └。
+  const viHasConnector = (run: { key: string | null }) =>
+    viRunsShown.length > 1 ? true : run.key !== null;
+
+  // 2026-12-26（vi 统一美化）：仅显示释义开关只作用于释义板块（照 ko/其余七门）。
+  const [minimal, setMinimal] = useState(() => {
+    try { return localStorage.getItem('dict-vi-minimal') === '1'; } catch { return false; }
+  });
+  const applyMinimal = minimal && entry.senses.length > 0;
+  useEffect(() => {
+    document.body.classList.toggle('vi-minimal', applyMinimal);
+    document.body.classList.toggle('lang-minimal', applyMinimal);
+    try { localStorage.setItem('dict-vi-minimal', minimal ? '1' : '0'); } catch { /* 隐私模式 */ }
+    return () => {
+      document.body.classList.remove('vi-minimal');
+      document.body.classList.remove('lang-minimal');
+    };
+  }, [applyMinimal, minimal]);
+  const [openGroups, setOpenGroups] = useState<Record<number, boolean>>({});
+  const jumpToSense = useSenseJump(groups, setOpenGroups);
+  // 2026-12-26（用户定 A，照 ja/ko）：读音行默认前 6 个方言，>6 折叠「更多 (N)」。
+  const [openMorePron, setOpenMorePron] = useState(false);
+
+  // 例句分到义项/词条级；标 `collocation` 的已入 `phrase` 表由「短语与习语」区渲染，
+  // 不再在例句区重复一遍（照 DISPLAY_STANDARD §5.4 / ko P2）。
   const bySense = new Map<number, ViExample[]>();
   const entryLevelEx: ViExample[] = [];
+  const isCollocVi = (x: ViExample) => (x.tags ?? '').split('|').includes('collocation');
   for (const x of entry.examples) {
+    if (isCollocVi(x)) continue;
     if (x.senseId === null) entryLevelEx.push(x);
     else {
       const a = bySense.get(x.senseId);
@@ -9806,6 +9983,23 @@ export function VietnameseEntryView({ entry, speakLocale, onWord, speak }: {
     if (a) a.push(r); else relBySense.set(r.senseId!, [r]);
   }
 
+  // 🔴 **分组 ＋ 渲染期去重**（(kind, target) 为键，全页共享一个集合 —— 义项级与词条级
+  //    同一条目标只印一次）。不动数据：「哪条义项有这个关系」是源头给的事实。
+  const shownRel = new Set<string>();
+  const grouped = (rels: ViRelation[]): ViRelGroup[] => {
+    const m = new Map<string, ViRelation[]>();
+    for (const r of rels) {
+      const key = `${r.kind}\u0000${r.target}`;
+      if (shownRel.has(key)) continue;
+      shownRel.add(key);
+      const a = m.get(r.kind);
+      if (a) a.push(r); else m.set(r.kind, [r]);
+    }
+    return [...m.entries()]
+      .sort((a, b) => viRelationRank(a[0]) - viRelationRank(b[0]))
+      .map(([kind, items]) => ({ kind, items }));
+  };
+
   // 🔴🔴 W15：**没有可出版义项时，指针就是这一页的全部内容。**
   //    16,305 个词形走这条路（`UBND` / `Tobago` / `ôtô`）。
   //    ⚠️ 优先印中文那条（zh 版给的），其次英文 —— 三语方针下中文对读者最有用。
@@ -9813,91 +10007,183 @@ export function VietnameseEntryView({ entry, speakLocale, onWord, speak }: {
   const pointerSorted = [...entry.pointers].sort(
     (a, b) => (a.lang === 'zh' ? -1 : 0) - (b.lang === 'zh' ? -1 : 0),
   );
-
-  // 🔴🔴 **分组 ＋ 渲染期去重**。2026-10-03 第一版两样都缺，渲染出来当场看见：
-  //    `hóa` 的「相关」印成 `hoahòahọahỏahoahòahọahỏahoahòahọahỏa`
-  //    —— 同一批目标**重复三遍**（同一个词形有三个词条，每个都带同一组关系），
-  //    而且目标之间**没有分隔符**，十二个词粘成一个串，读者根本读不出是几个词。
-  //    ⚠️ 两个缺陷叠在一起，只修一个仍然不可读：去重之后还是 `hoahòahọahỏa`。
-  //    ⇒ 去重键是 **(kind, target)** 不是只看 target：`run → antonym: rise` 与
-  //      `run → hypernym: rise` 是两句不同的话（`relations.ts` 的同一条判据）。
-  //    ⚠️ 只在**渲染**时去重，不动数据：「哪条义项有这个关系」是源头给的事实。
-  const grouped = (rels: ViRelation[]) => {
-    const m = new Map<string, ViRelation[]>();
-    const shown = new Set<string>();
-    for (const r of rels) {
-      const key = `${r.kind}\u0000${r.target}`;
-      if (shown.has(key)) continue;
-      shown.add(key);
-      const a = m.get(r.kind);
-      if (a) a.push(r); else m.set(r.kind, [r]);
+  // 2026-12-28 用户定：指针区向 ja 对齐（紧凑行内，不印来源版/长说明）。
+  //   同目标的多版行去重；有 structure target 时只显示目标，无 target 时才显示 text。
+  const viPointerItems = (() => {
+    const seen = new Set<string>();
+    const out: Array<{ key: string; target: string | null; targetId: number | null; text: string }> = [];
+    for (const p of pointerSorted) {
+      const key = p.target ? `t:${p.target}` : `x:${p.text}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ key, target: p.target, targetId: p.targetId, text: p.text });
     }
-    return [...m.entries()];
+    return out;
+  })();
+
+  // 2026-12-26（用户定）：读音区照**前 6 门**（en/es/it/fr/de/pt）的样式 ——
+  //   `.phonetic-row` 里一颗颗 `.phonetic-btn` 胶囊：方言标签 + IPA 在胶囊里，
+  //   主方言胶囊带喇叭（可点），其余方言是 `is-static` 胶囊（无喇叭，不假装能读）。
+  //   ⚠️ W29（2026-10-06）：**不做按方言的 TTS** —— 只有第一颗可点，播的是 vi-VN
+  //      通用语音；其他方言一律静态胶囊（不是 ja/ko 那种左侧圆形按钮 + 内容行）。
+  const pronRow = (() => {
+    if (entry.pronunciations.length === 0) return null;
+    const byDialect = new Map<string, ViPron[]>();
+    for (const p of entry.pronunciations) {
+      const a = byDialect.get(p.dialect);
+      if (a) a.push(p); else byDialect.set(p.dialect, [p]);
+    }
+    const audioByDialect = new Map<string, ViEntry['audios']>();
+    for (const a of entry.audios) {
+      if (!byDialect.has(a.dialect)) continue;
+      const arr = audioByDialect.get(a.dialect);
+      if (arr) arr.push(a); else audioByDialect.set(a.dialect, [a]);
+    }
+    const dialectGroups = [...byDialect.entries()];
+    const moreOpen = openMorePron || expandAll();
+    const capsule = (d: string, items: ViPron[], clickable: boolean) => {
+      const label = VI_DIALECT_LABELS[d];
+      const seen = new Set<string>();
+      const ipas = items.filter((p) => (seen.has(p.ipa) ? false : (seen.add(p.ipa), true)));
+      const inner = (
+        <>
+          {label ? <span className="phonetic-label">{label}</span> : null}
+          <span className="phonetic-value">
+            {ipas.map((p, j) => (
+              <Fragment key={p.ipa}>
+                {j > 0 ? <span className="phonetic-sep">·</span> : null}
+                <span className="vi-tip" data-tip="国际音标">/{p.ipa}/</span>
+              </Fragment>
+            ))}
+          </span>
+        </>
+      );
+      const audios = audioByDialect.get(d) ?? [];
+      return (
+        <Fragment key={d}>
+          {clickable ? (
+            <button className="phonetic-btn vi-reading-btn" type="button"
+                    onClick={() => speak(entry.word, speakLocale)}
+                    disabled={!canSpeak}
+                    title={canSpeak ? '播放语音' : '暂无音源'}>
+              {inner}<SpeakerIcon />
+            </button>
+          ) : (
+            <span className="phonetic-btn is-static vi-reading-btn" title="暂无音源">{inner}</span>
+          )}
+          {/* ✅ 这个方言**真有真人录音**时才给播放器 —— 按钮因此名副其实 */}
+          <ViAudioChips audios={audios} fallback={() => speak(entry.word, speakLocale)} inline />
+        </Fragment>
+      );
+    };
+    return (
+      <div className="phonetic-row">
+        {dialectGroups[0] ? capsule(dialectGroups[0][0], dialectGroups[0][1], true) : null}
+        {dialectGroups.slice(1, 3).map(([d, items]) => capsule(d, items, false))}
+        {moreOpen && dialectGroups.slice(3).map(([d, items]) => capsule(d, items, false))}
+        {dialectGroups.length > 3 && !expandAll() && (
+          <button className="phonetic-more-btn" type="button"
+                  onClick={() => setOpenMorePron((v) => !v)}>
+            {openMorePron ? '收起' : `更多 (${dialectGroups.length - 3})`}
+          </button>
+        )}
+      </div>
+    );
+  })();
+
+  const renderExamples = (xs: ViExample[], limit = 2) => (
+    <ul className="example-list">
+      <CollapsibleExamples inList items={xs} limit={limit} render={(x, i) => (
+        <li className="example-item" key={i} style={EXAMPLE_LINE_STYLE}>
+          <div className="ex-vi" lang="vi"><WikiText text={x.text} /><ViExTags tags={x.tags} /></div>
+          {x.zh ? <div className="ex-zh"><WikiText text={x.zh} /></div> : null}
+          {x.en ? <div className="vi-example-en">{x.en}</div> : null}
+          {/* 🔴🔴 W10：`ref` 是**出处**（照 DISPLAY_STANDARD §5.3 用 `——`，不写「出处：」）。
+              vi 版 709 条 translation 里一条真译文都没有（214 条整串是 `.`），
+              排在译文位置就是印「译文：.」。 */}
+          {x.ref ? <div className="ex-ref"><span className="ex-ref-from">——</span> {x.ref}</div> : null}
+        </li>
+      )} />
+    </ul>
+  );
+
+  const renderSense = (s: typeof orderedSenses[number]) => {
+    const rels = grouped(relBySense.get(s.id) ?? []);
+    return (
+      <li key={s.id} className="sense-item" id={`sense-${s.id}`}>
+        {/* 2026-12-26（用户定 A）：撤销 W13 的展示层折叠 —— 中文释义与汉字表记相同
+            也照其余九门直接显示（原「同汉字表记」文案让读者看不到义项）。数据层
+            `zhSameAsSpelling` 一并退役；重复印「汉字表记 工人 / 释义 工人」可以接受。 */}
+        {s.zh ? <div className="sense-zh">{s.zh}<ViSenseChips s={s} /></div> : null}
+        {s.vi && (
+          <ClampText className="sense-src" lang="vi" toggleClass="clamp-toggle-src">
+            <span className="sense-src-lang">VI</span><WikiText text={s.vi} />
+          </ClampText>
+        )}
+        {s.en && (
+          <ClampText className="sense-src" lang="en" toggleClass="clamp-toggle-src">
+            <span className="sense-src-lang">EN</span><WikiText text={s.en} />
+          </ClampText>
+        )}
+        {/* 关系在例句之前 —— 十门共同的块序（`contract-check-layout.tsx`）。 */}
+        {rels.length > 0 && (
+          <div className="sense-rels">
+            {rels.map((r) => <ViRelationRow key={r.kind} group={r} onWord={onWord} />)}
+          </div>
+        )}
+        {bySense.has(s.id) && renderExamples(bySense.get(s.id)!)}
+      </li>
+    );
   };
 
+  const renderGroup = (g: ViGroup, gi: number) => {
+    const posZh = viPosLabel(g.pos);
+    const et = g.etymKey !== null
+      ? entry.entries.find((e) => e.etymNo !== null && String(e.etymNo) === g.etymKey)?.etymType
+      : null;
+    const etLab = et ? VI_ETYM_TYPE_LABELS[et] : null;
+    return (
+      <div key={gi} className="pos-group">
+        {(posZh || etLab) && (
+          <div className="pos-group-label">
+            {posZh}
+            {etLab && <span className="badge vi-etym-type">{etLab}</span>}
+          </div>
+        )}
+        <ol className="sense-list">
+          {(openGroups[gi] || expandAll() ? g.senses : g.senses.slice(0, SENSE_PREVIEW)).map(renderSense)}
+          {g.senses.length > SENSE_PREVIEW && (
+            <li className="sense-more-row">
+              {!expandAll() && !openGroups[gi] && (
+                <span className="sense-more-num">{SENSE_PREVIEW + 1}.</span>
+              )}
+              <button className="rel-more sense-more-btn" type="button"
+                      onClick={() => setOpenGroups((v) => ({ ...v, [gi]: !v[gi] }))}>
+                {!expandAll() && openGroups[gi] ? '收起' : `…展开剩余 ${g.senses.length - SENSE_PREVIEW} 条义项`}
+              </button>
+            </li>
+          )}
+        </ol>
+      </div>
+    );
+  };
+
+  const entrySemantic = grouped(entry.entryRelations.filter((r) => r.kind !== 'paronym'));
+  const entryParonym = grouped(entry.entryRelations.filter((r) => r.kind === 'paronym'));
+  const viMultiCls = (viKnownRunCount > 1 || viForceHead) ? ' multi-etym' : '';
+
   return (
-    <article className="vi-entry">
-      <header className="vi-head">
-        <h2 className="vi-word">{entry.word}</h2>
-        <button type="button" className="vi-speak"
-                title={canSpeak ? '播放语音' : '暂无音源'} disabled={!canSpeak}
-                onClick={() => speak(entry.word, speakLocale)}>🔊</button>
-        {entry.syllables > 1 ? <span className="vi-syllables">{entry.syllables} 音节</span> : null}
-        {!entry.isLemma ? <span className="vi-notlemma">非词元</span> : null}
+    <article className="entry-detail vi-entry">
+      <header className="entry-header">
+        <h2 className="entry-word" lang="vi">{entry.word}</h2>
       </header>
+      {/* 2026-12-28 用户定：去掉「N 音节」徽标（88.6% 词形都有，信息量低且非分类标签）；
+          词头徽标只保留有导航意义的「非词元」。`dict.syllables` 数据仍保留。 */}
+      {/* 2026-12-28 用户定：词头下不印徽标（「非词元」是内部 is_lemma 术语、页面已有指针说明；
+          此前的「N 音节」也一并去掉）。 */}
 
-      {/* ── 汉字/喃字表记。🔴 W6：按码位推定的那批必须说清「未经核实」 ── */}
-      {entry.spellings.length > 0 && (
-        <section className="vi-spellings">
-          <h3 className="vi-sec-title">汉字表记</h3>
-          {entry.spellings.map((sp, i) => {
-            const rule = VI_SPELLING_RULE[sp.ruleVer];
-            return (
-              <span key={`${sp.script}-${sp.text}-${sp.ruleVer}`}
-                className={`vi-spelling ${sp.trusted ? 'vi-spelling-ok' : 'vi-spelling-guess'}`}>
-                {i > 0 ? <span className="vi-sep">／</span> : null}
-                <span className="vi-spelling-text">{sp.text}</span>
-                {/* 🔴 W6：`codepoint-v1` 实测只有 70.8% 对 ⇒ 不许与权威来源印成一样。
-                    ⚠️ 这里**不印「汉越字」/「喃字」这个结论**，只印凭据 —— 因为
-                    那个结论正是码位判据算错的那一个。 */}
-                <span className="vi-spelling-why">{rule ? rule.label : sp.ruleVer}</span>
-                {sp.trusted ? <span className="vi-spelling-kind">
-                  {sp.script === 'han' ? '汉越字' : '喃字'}
-                </span> : null}
-              </span>
-            );
-          })}
-        </section>
-      )}
-
-      {/* ── 读音 ── */}
-      {entry.pronunciations.length > 0 && (
-        <section className="vi-prons">
-          {(() => {
-            // 按方言归组，**保持服务层给的顺序**（它已把源头写的排在拼的前面）
-            const byDialect = new Map<string, ViPron[]>();
-            for (const p of entry.pronunciations) {
-              const a = byDialect.get(p.dialect);
-              if (a) a.push(p); else byDialect.set(p.dialect, [p]);
-            }
-            // ✅ 真人录音按方言分到对应那一行（4,177 组对得上）。
-            //    🔴 方言对不上的（`unknown` 686 条，以及音标里没有那个方言的）
-            //    **不许丢** —— 它们归到下面那个「没标方言」的区，
-            //    `[[dont-recast-deliverables-as-junk]]`：录音是珍贵资产。
-            const audioByDialect = new Map<string, ViEntry['audios']>();
-            for (const a of entry.audios) {
-              if (!byDialect.has(a.dialect)) continue;     // 没有对应的音标行 ⇒ 留给下面
-              const arr = audioByDialect.get(a.dialect);
-              if (arr) arr.push(a); else audioByDialect.set(a.dialect, [a]);
-            }
-            return [...byDialect.entries()].map(([d, items]) => (
-              <ViPronGroup key={d} dialect={d} items={items}
-                audios={audioByDialect.get(d) ?? []}
-                fallback={() => speak(entry.word, speakLocale)} />
-            ));
-          })()}
-        </section>
-      )}
+      {/* ── 读音（2026-12-26 用户定：照前 6 门语言的 `.phonetic-btn` 胶囊样式；见 `pronRow` 注释）── */}
+      {pronRow}
       {/* 🔴 挂不到任何音标行上的录音（方言是 `unknown`，或那个方言没有音标）。
           **一条都不许丢**：实测 686 条 `unknown` ＋ 少量方言对不上的。
           🔴 2026-11-26：整块跟着真人录音总开关走 —— `ViAudioChips` 关着时返回 null，
@@ -9911,202 +10197,206 @@ export function VietnameseEntryView({ entry, speakLocale, onWord, speak }: {
         </section>
       )}
 
-      {/* ── 量词（loại từ）── */}
-      {entry.classifiers.length > 0 && (
-        <section className="vi-classifiers">
-          <h3 className="vi-sec-title">量词</h3>
-          {entry.classifiers.map((c, i) => (
-            <span key={c.classifier} className="vi-classifier">
-              {i > 0 ? <span className="vi-sep">、</span> : null}
-              {c.classifierId
-                ? <button type="button" className="vi-link" onClick={() => onWord(c.classifier)}>{c.classifier}</button>
-                : <span className="vi-nolink">{c.classifier}</span>}
-              {c.note ? <span className="vi-classifier-note">{c.note}</span> : null}
-            </span>
-          ))}
+      {/* ── 释义 ──
+          2026-12-28（对齐其他八门）：0 条词源分支现在也在释义区里，不再单独成孤词源块；
+          整页无义项但有词源正文时，仍用同一 section 呈现「词源 N · 0 条 + 暂无对应义项」。 */}
+      {(groups.length > 0 || viOrphanRuns.length > 0) && (
+        <section className={`entry-section entry-senses${viMultiCls}`}>
+          <h3>释义<span className="section-count">（{viEtymologySummary}）</span>
+            {groups.length > 0 && (
+              <>
+                <button className="examples-toggle" type="button" aria-pressed={minimal}
+                        onClick={() => setMinimal((v) => !v)}>
+                  {minimal ? '全部信息' : '仅显示释义'}
+                </button>
+                <ExamplesToggle disabled={minimal} />
+              </>
+            )}
+          </h3>
+          {viNoEtym ? (
+            <div className="etym-group etym-group-labeled etym-group-end">
+              <NoEtymologyBranch />
+              {groups.map((g, gi) => renderGroup(g, gi))}
+            </div>
+          ) : (
+            viRunsShown.map((run, runIdx) => {
+              const paras = run.key !== null ? etymText.get(run.key) : undefined;
+              const conn = viHasConnector(run);
+              const isLast = runIdx === viRunsShown.length - 1;
+              const n = run.groups.reduce((acc, { grp }) => acc + grp.senses.length, 0);
+              const cls = 'etym-group' + (conn
+                ? ` etym-group-labeled${isLast ? ' etym-group-end' : ' etym-group-mid'}`
+                : '');
+              let headNode: ReactNode = null;
+              if (run.key === null) {
+                if (viSenseCountByEtym.size > 0) {
+                  headNode = (
+                    <>
+                      <div className="etym-label etym-unlabeled">
+                        词源 <span className="etym-hash">？</span>
+                        <span className="etym-count"> · {n} 条</span>
+                      </div>
+                      <div className="etym-text etym-text-none etym-unlabeled">未标注词源</div>
+                    </>
+                  );
+                }
+              } else {
+                headNode = (
+                  <>
+                    <div className={viNumbered ? 'etym-label' : 'etym-title'}>
+                      {viNumbered ? etymLabel(viEtymOrderAll.get(run.key) ?? 0) : '词源'}
+                      <span className="etym-count"> · {n} 条</span>
+                    </div>
+                    {paras ? paras.map((t, i) => (
+                      <ViEtymParagraph key={`${run.key}-${t.src}-${i}`} src={t.src} text={t.text} />
+                    )) : (
+                      <div className="etym-text etym-text-none">暂无该支词源说明</div>
+                    )}
+                    {run.groups.length === 0 && (
+                      <div className="etym-orphan-note">暂无对应义项</div>
+                    )}
+                  </>
+                );
+              }
+              return (
+                <div className={cls} key={run.start}>
+                  {headNode}
+                  {run.groups.map(({ grp, gi }) => (
+                    <Fragment key={gi}>{renderGroup(grp, gi)}</Fragment>
+                  ))}
+                </div>
+              );
+            })
+          )}
         </section>
       )}
 
-      {/* ── 🔴🔴 W15：指针。没有可出版义项时，这是这一页的全部内容 ── */}
+      {/* ── 🔴🔴 W15：指针。2026-12-28 用户定向 ja 对齐为紧凑行内「异体 目标」，
+          并按用户定移到释义之后（有 0 条词源时排在「暂无对应义项」下面，不再挤在词头下）。
+          ⚠️ 目标在 `dict` 里才可点；同目标多版去重；长说明放 title。 */}
       {showPointers && (
-        <section className="vi-pointers">
-          <h3 className="vi-sec-title">这个词形指向</h3>
-          {pointerSorted.map((p) => (
-            <p key={`${p.src}-${p.text}`} className="vi-pointer">
-              <span className="vi-pointer-text">{p.text}</span>
-              {/* 🔴🔴 **目标在 `dict` 里才可点** —— 这是关系层 `targetId` 为 NULL 时的
-                  既有约定，不是新政策：点下去是空白页比不能点更坏（W9 那 2,238 行死链）。
-                  ⚠️ 实测只有指针的 16,305 个词形里 **1,376 个（8.4%）** 跳得动；
-                  剩下 91% 的目标是 `Sino-Vietnamese reading of 海` 这类**汉字**，
-                  而汉字按用户 2026-09-28 的决定不进 `dict` ⇒ 它们本来就跳不动。
-                  ⭐ 但 **222 个真空白页里 160 个（72%）跳得动** —— 那是回报最高的一块。 */}
+        <div className="vi-pointers">
+          <span className="vi-pointer-title" title="同一个词的不同写法">异体</span>
+          {viPointerItems.map((p) => (
+            <span key={p.key} className="vi-pointer">
               {p.targetId !== null && p.target
                 ? <button type="button" className="vi-link vi-pointer-go"
-                    onClick={() => onWord(p.target as string)}>→ {p.target}</button>
-                : null}
-              <span className="vi-pointer-src">{p.lang === 'zh' ? VI_EDITION_LABELS['zh-edition-simp'] : p.lang === 'en' ? VI_EDITION_LABELS['en-edition'] : p.lang}</span>
-            </p>
-          ))}
-          {/* ⚠️ 诚实地说出这一页为什么没有释义，**不要用体面的兜底盖住** */}
-          <p className="vi-pointers-note">
-            源头把这个词形记成了另一个词的异写或缩写，没有单独给释义。
-          </p>
-        </section>
-      )}
-      {/* ── 义项 ── */}
-      {groups.length > 0 && (
-        <div className="examples-toggle-row"><ExamplesToggle /></div>
-      )}
-      {groups.length > 0 && (
-        <div className={viNoEtym ? 'vi-groups etym-group etym-group-labeled etym-group-end' : 'vi-groups'}>
-          {viNoEtym && <NoEtymologyBranch />}
-          {groups.map((g, gi) => (
-        <section key={g.key + gi} className="vi-group">
-          {/* 词源正文在词性**之上** —— 源头层级是 词源 > 词性 > 义项（ko 的 9b 教训） */}
-          {startsEtym[gi] && g.etymNo !== null && etymText.has(g.etymNo)
-            && (printedEtym.add(g.etymNo), true) && (
-            <div className="vi-etym">
-              <h3 className="vi-sec-title">{etymText.size > 1 ? `词源 ${g.etymNo + 1}` : '词源'}</h3>
-              {etymText.get(g.etymNo)!.map((t) => (
-                <p key={`${t.src}-${t.text.slice(0, 20)}`} className="vi-etym-text">
-                  {/* 🔴 来源标注：不标就分不出这是三段不同的词源还是同一件事的三种语言 */}
-                  <span className="vi-etym-src">{VI_EDITION_LABELS[t.src] ?? t.src}</span>
-                  {t.text}
-                </p>
-              ))}
-            </div>
-          )}
-          {(() => {
-            const et = entry.entries.find((e) => e.etymNo === g.etymNo)?.etymType;
-            const lab = et ? VI_ETYM_TYPE_LABELS[et] : null;
-            return lab ? <span className="vi-etym-type">{lab}</span> : null;
-          })()}
-          {viPosLabel(g.pos) ? <span className="vi-pos">{viPosLabel(g.pos)}</span> : null}
-          <ol className="vi-senses">
-            {g.senses.map((s) => (
-              <li key={s.id} className="vi-sense">
-                {/* 🔴 W13：中文释义与同页汉字表记逐字相同 ⇒ **折叠不隐藏**。
-                    隐藏＝这 1,183 个词一条中文释义都没有，严格更差。 */}
-                {s.zh && !s.zhSameAsSpelling ? <span className="vi-zh">{s.zh}</span> : null}
-                {s.zh && s.zhSameAsSpelling
-                  ? <span className="vi-zh vi-zh-same" title="与上方汉字表记相同">同汉字表记</span>
-                  : null}
-                {s.vi ? <span className="vi-vi"><WikiText text={s.vi} /></span> : null}
-                {s.en ? <span className="vi-en"><WikiText text={s.en} /></span> : null}
-                {/* 关系在例句之前 —— 十门共同的块序（`contract-check-layout.tsx`）。 */}
-                {grouped(relBySense.get(s.id) ?? []).map(([kind, items]) => (
-                  <div key={kind} className="vi-rel">
-                    <span className="vi-rel-kind">{viRelLabel(kind) ?? kind}</span>
-                    {items.map((r, i) => (
-                      <span key={`${r.kind}-${r.target}`}>
-                        {i > 0 ? <span className="vi-rel-sep">、</span> : null}
-                        {r.targetId
-                          ? <button type="button" className="vi-link"
-                            onClick={() => onWord(r.target)}>{r.target}</button>
-                          : <span className="vi-nolink">{r.target}</span>}
-                      </span>
-                    ))}
-                  </div>
-                ))}
-                <CollapsibleExamples items={bySense.get(s.id) ?? []} limit={2}
-                  render={(x, i) => (
-                    <div key={x.text} className="vi-example" style={EXAMPLE_LINE_STYLE}>
-                      <span className="vi-example-text"><WikiText text={x.text} /></span><ViExTags tags={x.tags} />
-                      {x.zh ? <span className="vi-example-zh"><WikiText text={x.zh} /></span> : null}
-                      {x.en ? <span className="vi-example-en">{x.en}</span> : null}
-                      {/* 🔴🔴 W10：`ref` 是**出处**。vi 版 709 条 translation 里一条真译文都没有
-                          （214 条整串是 `.`）。排在译文位置就是印「译文：.」。 */}
-                      {x.ref ? <span className="vi-example-ref">出处：{x.ref}</span> : null}
-                    </div>
-                  )} />
-              </li>
-            ))}
-          </ol>
-        </section>
+                    onClick={() => onWord(p.target as string)}>{p.target}</button>
+                : <span className="vi-pointer-text">{p.target ?? p.text}</span>}
+            </span>
           ))}
         </div>
       )}
 
-      {/* ── 🔴🔴 B18：有词源而上面一段都没印出来的，单独成区（实测 407 个词形） ── */}
-      {(() => {
-        const left = [...etymText.entries()].filter(([no]) => !printedEtym.has(no));
-        if (left.length === 0) return null;
+      {/* ── 汉字/喃字表记（2026-12-28 用户定：照 ko 独立成 `.entry-section` 模块，
+              不再放词头下；🔴 W6：按码位推定的那批必须说清「未经核实」）── */}
+      {entry.spellings.length > 0 && (() => {
+        // 2026-12-28 用户定：2 列表格（类型 / 内容），只列出有内容的行（汉越字 / 喃字 / 不确定）；
+        //   每行内容的「更多 / 收起」各自独立生效。
+        // 🔴 W6：`codepoint-v1` 实测只有 70.8% 对 ⇒ 归「不确定」、不印成汉越字/喃字；
+        //   可信的按 script 归汉越字/喃字。同组内按字形去重。
+        const rows = ([
+          { key: 'han', label: '汉越字', items: entry.spellings.filter((sp) => sp.trusted && sp.script === 'han') },
+          { key: 'nom', label: '喃字', items: entry.spellings.filter((sp) => sp.trusted && sp.script === 'nom') },
+          { key: 'unknown', label: '不确定', items: entry.spellings.filter((sp) => !sp.trusted) },
+        ] as const).map((g) => ({
+          ...g,
+          items: g.items.filter((sp, i, arr) => arr.findIndex((x) => x.text === sp.text) === i),
+        })).filter((g) => g.items.length > 0).map((g) => {
+          const open = !!openSpellCols[g.key] || expandAll();
+          return { ...g, open, shown: open ? g.items : g.items.slice(0, VI_SPELL_PREVIEW) };
+        });
         return (
-          <section className="vi-etym vi-etym-orphan">
-            <h3 className="vi-sec-title">词源</h3>
-            {left.flatMap(([no, items]) => items.map((t) => (
-              <p key={`${no}-${t.src}-${t.text.slice(0, 20)}`} className="vi-etym-text">
-                <span className="vi-etym-src">{VI_EDITION_LABELS[t.src] ?? t.src}</span>
-                {t.text}
-              </p>
-            )))}
+          <section className="entry-section vi-spellings">
+            <h3>汉字表记</h3>
+            <table className="vi-spell-table">
+              <tbody>
+                {rows.map((g) => (
+                  <tr key={g.key} className={g.key === 'unknown' ? 'vi-spelling-guess' : undefined}>
+                    <th scope="row">{g.label}</th>
+                    <td>
+                      {g.shown.map((sp, i) => {
+                        const rule = VI_SPELLING_RULE[sp.ruleVer];
+                        return (
+                          <Fragment key={`${sp.script}-${sp.text}-${sp.ruleVer}`}>
+                            {i > 0 ? <span className="vi-sep">、</span> : null}
+                            <span className="vi-spelling-text" title={rule ? rule.label : sp.ruleVer}>{sp.text}</span>
+                          </Fragment>
+                        );
+                      })}
+                      {g.items.length > VI_SPELL_PREVIEW && !expandAll() && (
+                        <button className="phonetic-more-btn vi-spell-more" type="button"
+                                onClick={() => setOpenSpellCols((v) => ({ ...v, [g.key]: !v[g.key] }))}>
+                          {g.open ? '收起' : `更多 (${g.items.length - VI_SPELL_PREVIEW})`}
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </section>
         );
       })()}
+
+      {/* ── 多词表达（2026-12-26 P2-vi，照 DISPLAY_STANDARD §1/§6）：释义 → 短语 → 其他例句 → 词汇关系 ── */}
+      <PhraseSection items={entry.collocations ?? []} lang="vi"
+        onPhrase={onPhrase} onJumpSense={jumpToSense} />
 
       {/* ── 词条级例句 ── */}
       {entryLevelEx.length > 0 && (
-        <section className="vi-examples-entry">
-          <h3 className="vi-sec-title">{entry.senses.length > 0 ? '其他例句' : '例句'}</h3>
-          <CollapsibleExamples items={entryLevelEx} limit={2}
-            render={(x, i) => (
-              <div key={x.text} className="vi-example" style={EXAMPLE_LINE_STYLE}>
-                <span className="vi-example-text"><WikiText text={x.text} /></span><ViExTags tags={x.tags} />
-                {x.zh ? <span className="vi-example-zh"><WikiText text={x.zh} /></span> : null}
-                {x.en ? <span className="vi-example-en">{x.en}</span> : null}
-                {x.ref ? <span className="vi-example-ref">出处：{x.ref}</span> : null}
-              </div>
-            )} />
+        <section className="entry-section examples-section vi-examples-entry">
+          <h3>{entry.senses.length > 0 ? '其他例句' : '例句'}</h3>
+          {renderExamples(entryLevelEx, 2)}
         </section>
       )}
 
-      {/* ── 词条级关系。🔴 `paronym` 单开一区，**不许混在语义关系里** ── */}
-      {entry.entryRelations.length > 0 && (() => {
-        const ortho = entry.entryRelations.filter((r) => r.kind === 'paronym');
-        const semantic = entry.entryRelations.filter((r) => r.kind !== 'paronym');
-        const block = (title: string, rels: ViRelation[], cls: string) => (rels.length > 0 ? (
-          <section className={cls}>
-            <h3 className="vi-sec-title">{title}</h3>
-            {grouped(rels).map(([kind, items]) => (
-              <div key={kind} className="vi-rel">
-                <span className="vi-rel-kind">{viRelLabel(kind) ?? kind}</span>
-                {/* 🔴 `join` 在 JSX 里不管用（元素不是字符串）⇒ 显式插分隔符。
-                    不靠 CSS 的 `::after`：那在 `render-dump` / 契约闸的
-                    `renderToStaticMarkup` 里不存在，而那正是验收读的东西。 */}
-                {items.map((r, i) => (
-                  <span key={`${r.kind}-${r.target}`}>
-                    {i > 0 ? <span className="vi-rel-sep">、</span> : null}
-                    {r.targetId
-                      ? <button type="button" className="vi-link"
-                        onClick={() => onWord(r.target)}>{r.target}</button>
-                      : <span className="vi-nolink">{r.target}</span>}
-                  </span>
-                ))}
+      {/* ── 词条级关系。🔴 `paronym` 不许混在语义关系里；量词 2026-12-28 用户定放进词汇关系 ── */}
+      {(entrySemantic.length > 0 || entry.classifiers.length > 0) && (
+        <section className="entry-section vi-entry-relations">
+          <h3>词汇关系</h3>
+          <div className="rel-groups">
+            {entrySemantic.map((r) => <ViRelationRow key={r.kind} group={r} onWord={onWord} allowAll />)}
+            {entry.classifiers.length > 0 && (
+              <div className="rel-row vi-rel-row">
+                <span className="rel-kind">量词</span>
+                <span className="vi-rel-targets">
+                  {entry.classifiers.map((c) => (
+                    <span key={c.classifier} className="rel-item">
+                      {c.classifierId
+                        ? <button type="button" className="vi-link" onClick={() => onWord(c.classifier)}>{c.classifier}</button>
+                        : <span className="vi-nolink">{c.classifier}</span>}
+                      {c.note ? <span className="vi-classifier-note">{c.note}</span> : null}
+                    </span>
+                  ))}
+                </span>
               </div>
-            ))}
-          </section>
-        ) : null);
-        return (
-          <>
-            {block('语义关系', semantic, 'vi-rels-semantic')}
-            {/* 🔴🔴 17,637 行。实测它是「去掉全部附加符号后拼写相同」（99.9%），
-                不是语义关系也不是"近音"（`đ` /ɗ/ 与 `d` /z/ 差得远）。
-                印在语义关系下，读者会以为 `mai` 与 `mại` 意思相关。 */}
-            {block('不打符号时会撞上的词', ortho, 'vi-rels-ortho')}
-          </>
-        );
-      })()}
+            )}
+          </div>
+        </section>
+      )}
 
-      {/* ── 同形词：归一之后撞在一起的别的词（1,263 组）── */}
-      {entry.homographs.length > 0 && (
-        <section className="vi-homographs">
-          <h3 className="vi-sec-title">同形词</h3>
-          {entry.homographs.map((h, i) => (
-            <span key={h.id}>
-              {i > 0 ? <span className="vi-sep">、</span> : null}
-              <button type="button" className="vi-link" onClick={() => onWord(h.word)}>{h.word}</button>
-            </span>
-          ))}
+      {/* ── 2026-12-28 用户定 B：形近与同形合并成一个独立区块（不并进词汇关系）──
+          - 形近词（paronym 17,637 行，去附加符号后同形，99.9%，不是语义关系）
+          - 同形词（word_norm 撞车的别的词，1,263 组，消歧导航）*/}
+      {(entryParonym.length > 0 || entry.homographs.length > 0) && (
+        <section className="entry-section vi-ortho">
+          <h3>形近与同形</h3>
+          <div className="rel-groups">
+            {entryParonym.map((r) => <ViRelationRow key={r.kind} group={r} onWord={onWord} allowAll />)}
+            {entry.homographs.length > 0 && (
+              <div className="rel-row vi-rel-row">
+                <span className="rel-kind">同形词</span>
+                <span className="vi-rel-targets">
+                  {entry.homographs.map((h) => (
+                    <span key={h.id} className="rel-item">
+                      <button type="button" className="vi-link" onClick={() => onWord(h.word)}>{h.word}</button>
+                    </span>
+                  ))}
+                </span>
+              </div>
+            )}
+          </div>
         </section>
       )}
     </article>

@@ -90,7 +90,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 import dbtool          # noqa: E402
-import paths           # noqa: E402
+import paths
+from pipeline.gloss_join import join_glosses  # noqa: E402           # noqa: E402
 
 # `extract_cache` 的产物；没有就现扫 dump 重建（96 MB gz，约 4 分钟）
 CACHE = paths.WORK / "edition_senses_es.jsonl"
@@ -133,13 +134,13 @@ def build_cache() -> None:
             if (e.get("pos_title") or "").startswith(FORM_TITLE):
                 continue
             for s in e.get("senses", []):
-                for g in (s.get("glosses") or []):
-                    g = (g or "").strip()
-                    if g:
-                        out[e.get("word")].append({
-                            "g": g, "pos": e.get("pos"), "pt": e.get("pos_title"),
-                            "tags": s.get("tags") or [], "raw": s.get("raw_tags") or [],
-                        })
+                # 2026-12-28：同一 sense 的多行 glosses 合成一条（不再拆成多条义项）
+                g = join_glosses(s.get("glosses"))
+                if g:
+                    out[e.get("word")].append({
+                        "g": g, "pos": e.get("pos"), "pt": e.get("pos_title"),
+                        "tags": s.get("tags") or [], "raw": s.get("raw_tags") or [],
+                    })
     CACHE.parent.mkdir(parents=True, exist_ok=True)
     with CACHE.open("w", encoding="utf-8") as f:
         for w, v in out.items():

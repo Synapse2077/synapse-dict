@@ -51,6 +51,7 @@ import argparse
 import gzip
 import json
 import random
+import re
 import sqlite3
 import sys
 from collections import Counter
@@ -82,6 +83,23 @@ assert set(TR_LANG) >= set(EDITIONS), (
     "🔴 这些源没配译文语言：%s —— 见 TR_LANG 上面那段"
     % sorted(set(EDITIONS) - set(TR_LANG)))
 PUBLISH = {"zh", "en"}          # 出版层只收这两门（方针 A3）
+
+# 2026-12-30 G263（与 vi G261 同形）：中文版例句常把「葡语例句 + 全角空格 + 中文译文」
+#   挤在 `text` 一格（如 `Amanhã, hei de ver o filme.　明天我要看电影。`）。读者只需
+#   葡语半边；中文半边另有 `example_gloss`。只认「右半有汉字且无假名/谚文」。
+_ZH_BILINGUAL_SEP = re.compile(r"\u3000+")
+_HAN_RE = re.compile(r"[\u4e00-\u9fff]")
+
+
+def split_zh_bilingual(ed, txt):
+    """zh 版双语格 → 葡语半边；其他版原样返回。判据唯一的家。"""
+    if ed != "zh":
+        return txt
+    parts = [x.strip() for x in _ZH_BILINGUAL_SEP.split((txt or "").strip(), maxsplit=1)]
+    if (len(parts) == 2 and parts[0] and parts[1] and _HAN_RE.search(parts[1])
+            and not re.search(r"[\u3040-\u30ff\uac00-\ud7af]", parts[1])):
+        return parts[0]
+    return txt
 f = lambda n: format(n, ",")
 
 
@@ -151,6 +169,7 @@ def scan(ids, sidx, tidx, editions):
                         if not t:
                             stat["无 text（跳过）"] += 1
                             continue
+                        t = split_zh_bilingual(ed, t)
                         stat["例句·" + ed] += 1
                         key = (w, t)
                         tr = (ex.get("english") or ex.get("translation") or "").strip()

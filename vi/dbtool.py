@@ -154,6 +154,9 @@ TRACK_TABLES = [
                 'han_spelling',      # 汉越字（通用区，中文读者认得）
                 'nom_spelling',      # 喃字（扩展区为主）
                 'noun_classifier',   # 名词↔量词，34.6% 的名词配 2 个以上
+                # ── 2026-12-26 美化轮补的三层（P2-vi / 搜索前缀 / 义项标签）──
+                'phrase', 'phrase_gloss',
+                'search_prefix', 'search_prefix_meta',
                 # 🔴 **`inflection` 有意不在这张表里**（阶段 -1 实测后定的，VI_PLAN V2）。
                 #    越南语是分析语，`forms` 里一条屈折都没有。列进来它会成为一个死条目
                 #    ——正是 B7 那个形状（四门的 `TRACK_TABLES` 里躺着库里没有的表）。

@@ -79,6 +79,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import dbtool   # noqa: E402
 import paths    # noqa: E402
+from gloss_join import join_glosses   # noqa: E402
 
 SRC = "en-edition"
 
@@ -189,7 +190,7 @@ def replay(dump_path, words):
 
             for i, s in enumerate(e.get("senses") or []):
                 fo, ao = s.get("form_of"), s.get("alt_of")
-                g = norm_gloss((s.get("glosses") or [""])[0])
+                g = norm_gloss(join_glosses(s.get("glosses") or []))
                 ordinal += 1
                 item = (g, (key0, ipas), occ, i, s.get("tags") or [],
                         s.get("raw_tags") or [], ordinal)

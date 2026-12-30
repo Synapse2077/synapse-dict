@@ -34,6 +34,7 @@ import argparse
 import collections
 import gzip
 import json
+import re
 import sys
 import time
 from pathlib import Path
@@ -59,6 +60,23 @@ SOURCES = [
 SRC_LANG = {"es-edition": "es", "en-edition": "en", "fr-edition": "fr",
             "de-edition": "de", "it-edition": "it", "pt-edition": "pt",
             "zh-edition": "zh"}
+
+# 2026-12-30 G263（与 vi G261 同形）：中文版例句常把「西语例句 + 全角空格 + 中文译文」
+#   挤在 `text` 一格（如 `Él es mi hermano.　他是我哥哥。`）。读者只需西语半边；
+#   中文半边另有 `example_gloss`。此处只收西语半边，句子含假名/谚文的不算（防误切）。
+_ZH_BILINGUAL_SEP = re.compile(r"\u3000+")
+_HAN_RE = re.compile(r"[\u4e00-\u9fff]")
+
+
+def split_zh_bilingual(src, txt):
+    """zh-edition 的双语格 → 西语半边；其他来源原样返回。判据唯一的家。"""
+    if src != "zh-edition":
+        return txt
+    parts = [x.strip() for x in _ZH_BILINGUAL_SEP.split((txt or "").strip(), maxsplit=1)]
+    if (len(parts) == 2 and parts[0] and parts[1] and _HAN_RE.search(parts[1])
+            and not re.search(r"[\u3040-\u30ff\uac00-\ud7af]", parts[1])):
+        return parts[0]
+    return txt
 
 DDL = """
 CREATE TABLE IF NOT EXISTS example (
@@ -122,6 +140,7 @@ def harvest():
                         txt = (x.get("text") or "").strip()
                         if not txt:
                             continue
+                        txt = split_zh_bilingual(src, txt)
                         key = (w, txt)
                         tg = XT.example_tags(x)
                         if key in out:

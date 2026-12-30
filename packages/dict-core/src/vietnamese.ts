@@ -49,12 +49,25 @@ import { DatabaseSync } from 'node:sqlite';
 import { dropDuplicatedAtSenseLevel } from './relations.js';
 import { sourcesForWord, type SourceLink } from './sources.js';
 import { isEmptyEntry } from './blank.js';
+import { phraseParts, looseForms, phraseHeadword, type PhraseDetail } from './phrase.js';
 
 export type VietnameseSearchItem = {
   id: number;
   word: string;
   brief: string | null;
   pos: string | null;
+  /** 2026-12-26（P2-vi）：有值 ＝ 这条是从多词表达表反查到的；点击落到 `via.word`。 */
+  via?: { word: string; kind: 'collocation'; src: string | null } | null;
+};
+
+/** 2026-12-26（P2-vi）：多词表达。数据来自 `phrase` 表（已过滤 `hidden=0`）。 */
+export type VietnamesePhrase = {
+  text: string;
+  zh: string | null;
+  src: string | null;
+  srcText: string | null;
+  kind: string;
+  senseId: number | null;
 };
 
 export type VietnamesePronunciation = {
@@ -106,8 +119,12 @@ export type VietnameseSense = {
   zhSrc: string | null;
   en: string | null;
   vi: string | null;
-  /** 🔴 W13：中文释义与本词的汉字表记逐字相同 ⇒ 展示层折叠，**不是隐藏**。 */
-  zhSameAsSpelling: boolean;
+  /** 2026-12-26：义项标签（`sense_tag`，五桶，照 ja/ko）。 */
+  topics: string[];
+  registers: string[];
+  regions: string[];
+  grammar: string[];
+  usage: string[];
 };
 
 export type VietnameseExample = {
@@ -180,6 +197,8 @@ export type VietnameseEntry = {
   pointers: VietnamesePointer[];
   /** 同一个 `word_norm` 的别的词形（`bắc cực` vs `Bắc Cực`）。1,263 组。 */
   homographs: Array<{ id: number; word: string }>;
+  /** 2026-12-26（P2-vi）：多词表达（`phrase` 表，已过滤 `hidden=0`）。 */
+  collocations: VietnamesePhrase[];
 };
 
 /** 🔴 NFC：越南语输入法常产出 NFD，长得一样、字节不同、`=` 匹配不上。
@@ -197,10 +216,25 @@ export class VietnameseDictService {
 
   private readonly q: Record<string, ReturnType<DatabaseSync['prepare']>>;
 
+  /** 搜索前缀预计算表在不在、按多大的 TOPN 建的（2026-12-26，照 ko/ja）。 */
+  private readonly hasCache: boolean;
+
+  private readonly cacheTopN: number;
+
   constructor(databasePath: string) {
     this.databasePath = databasePath;
     this.db = new DatabaseSync(databasePath);
     this.db.exec('PRAGMA query_only = ON');
+
+    const prefixMeta = (() => {
+      try {
+        const r = this.db.prepare(
+          "SELECT v FROM search_prefix_meta WHERE k='topn'").get() as { v: string } | undefined;
+        return r ? Number(r.v) : null;
+      } catch { return null; }
+    })();
+    this.hasCache = prefixMeta !== null;
+    this.cacheTopN = prefixMeta ?? 0;
 
     this.q = {
       stats: this.db.prepare(`
@@ -232,6 +266,55 @@ export class VietnameseDictService {
         WHERE d.word_norm >= ? AND d.word_norm < ?
         ORDER BY d.is_lemma DESC, d.syllables, LENGTH(d.word), d.word
         LIMIT ?
+      `),
+
+      // 预计算命中：按 search_prefix 排好序的 rank 取 id，再补与 search 同款字段。
+      ...(this.hasCache ? {
+        searchCached: this.db.prepare(`
+          SELECT d.id, d.word,
+                 (SELECT g.text_pub FROM sense s JOIN sense_gloss g ON g.sense_id = s.id
+                   WHERE s.word_id = d.id AND s.hidden = 0 AND g.lang = 'zh'
+                   ORDER BY s.id LIMIT 1) AS brief,
+                 (SELECT e.pos FROM entry e WHERE e.word_id = d.id
+                   AND e.pos IS NOT NULL AND e.pos <> 'unknown' LIMIT 1) AS pos
+          FROM search_prefix p JOIN dict d ON d.id = p.word_id
+          WHERE p.prefix = ? AND p.rank < ?
+          ORDER BY p.rank
+        `),
+      } : {}),
+
+      // 义项标签（2026-12-26，照 ja/ko）。一次取全，调用方按 sense_id 分。
+      tags: this.db.prepare(
+        'SELECT sense_id AS senseId, bucket, value FROM sense_tag WHERE sense_id IN'
+        + ' (SELECT id FROM sense WHERE word_id = ?) ORDER BY bucket, value'),
+
+      // 多词表达（2026-12-26 P2-vi）。只给可见行（hidden=0）。
+      colsQuery: this.db.prepare(`
+        SELECT c.text, c.src, c.kind, c.sense_id AS senseId,
+               (SELECT text FROM phrase_gloss
+                 WHERE phrase_id = c.id AND lang = 'zh') AS zh
+          FROM phrase c
+         WHERE c.word_id = ? AND c.hidden = 0
+         ORDER BY c.kind, c.rank
+      `),
+      collocDetailQuery: this.db.prepare(`
+        SELECT c.text AS text, d.word AS owner,
+               (SELECT text FROM phrase_gloss
+                 WHERE phrase_id = c.id AND lang = 'zh') AS zh
+          FROM phrase c JOIN dict d ON d.id = c.word_id
+         WHERE c.text = ? AND c.hidden = 0
+         ORDER BY d.word
+      `),
+      collocWordQuery: this.db.prepare(
+        'SELECT word FROM dict WHERE word = ? OR word_norm = ? LIMIT 1'),
+      collocSearchByNorm: this.db.prepare(`
+        SELECT c.text AS phrase, c.src AS colSrc, c.word_id AS wordId, d.word AS owner,
+               (SELECT text FROM phrase_gloss
+                 WHERE phrase_id = c.id AND lang = 'zh') AS zh
+          FROM phrase c JOIN dict d ON d.id = c.word_id
+         WHERE c.text_norm >= ? AND c.text_norm < ? AND c.hidden = 0
+         ORDER BY c.text_norm
+         LIMIT ?
       `),
 
       // 🔴🔴 **两条，不是一条。** 实测 `word_norm` 有 **1,263 组 / 2,554 行**冲突
@@ -380,10 +463,40 @@ export class VietnameseDictService {
   getStats() { return this.q.stats.get() as Record<string, number>; }
 
   search(prefix: string, limit = 30): VietnameseSearchItem[] {
-    const p = normVi(prefix.trim());
+    const keyword = prefix.trim();
+    const p = normVi(keyword);
     if (!p) return [];
-    return this.q.search.all(p, `${p}￿`, Math.max(1, Math.min(limit, 100))) as
-      unknown as VietnameseSearchItem[];
+    const lim = Math.max(1, Math.min(limit, 100));
+    let items: VietnameseSearchItem[];
+    if (this.hasCache && lim <= this.cacheTopN && this.q.searchCached) {
+      try {
+        const hit = this.q.searchCached.all(p, lim) as unknown as VietnameseSearchItem[];
+        items = hit.length ? hit
+          : (this.q.search.all(p, `${p}￿`, lim) as unknown as VietnameseSearchItem[]);
+      } catch {
+        items = this.q.search.all(p, `${p}￿`, lim) as unknown as VietnameseSearchItem[];
+      }
+    } else {
+      items = this.q.search.all(p, `${p}￿`, lim) as unknown as VietnameseSearchItem[];
+    }
+    // 词头没填满时，用剩余名额反查多词表达。词头永远优先；via.word 是能 getEntry 的词头。
+    if (items.length < lim) {
+      const seen = new Set(items.map((x) => x.word.toLowerCase()));
+      type Hit = { phrase: string; colSrc: string | null; wordId: number;
+        owner: string; zh: string | null };
+      const hits = this.q.collocSearchByNorm.all(p, `${p}￿`, lim) as unknown as Hit[];
+      for (const c of hits) {
+        if (items.length >= lim) break;
+        const k = c.phrase.toLowerCase();
+        if (seen.has(k)) continue;
+        seen.add(k);
+        items.push({
+          id: c.wordId, word: c.phrase, brief: c.zh, pos: null,
+          via: { word: c.owner, kind: 'collocation', src: c.colSrc },
+        });
+      }
+    }
+    return items;
   }
 
   getEntry(word: string): VietnameseEntry | null {
@@ -406,18 +519,46 @@ export class VietnameseDictService {
       ...r,
       trusted: r.ruleVer !== 'codepoint-v1',
     }));
-    const spellTexts = spellings.map((s) => s.text);
-
     const senseRows = this.q.senses.all(id) as unknown as
-      Array<Omit<VietnameseSense, 'zhSameAsSpelling'>>;
-    // 🔴 W13：中文释义与汉字表记逐字相同的 1,183 条 —— 标出来让展示层折叠。
-    //    ⚠️ **不是隐藏**：隐藏＝这些词一条中文释义都没有，严格更差。
+      Array<Omit<VietnameseSense, 'topics' | 'registers' | 'regions'
+        | 'grammar' | 'usage'>>;
+    // 2026-12-26：义项标签按 sense_id 分桶（与 ko/ja 同一个形状）。
+    const tagRows = this.q.tags.all(id) as unknown as
+      Array<{ senseId: number; bucket: string; value: string }>;
+    const tagBy = new Map<number, { topic: string[]; register: string[]; region: string[];
+      grammar: string[]; usage: string[] }>();
+    for (const t of tagRows) {
+      let h = tagBy.get(t.senseId);
+      if (!h) {
+        h = { topic: [], register: [], region: [], grammar: [], usage: [] };
+        tagBy.set(t.senseId, h);
+      }
+      if (t.bucket === 'topic') h.topic.push(t.value);
+      else if (t.bucket === 'register') h.register.push(t.value);
+      else if (t.bucket === 'region') h.region.push(t.value);
+      else if (t.bucket === 'grammar') h.grammar.push(t.value);
+      else if (t.bucket === 'usage') h.usage.push(t.value);
+    }
+    // 2026-12-26（用户定 A）：撤销 W13 的 `zhSameAsSpelling` 折叠字段 —— 中文释义
+    //    与汉字表记相同时照其余九门直接显示（不再折成「同汉字表记」）。
     const senses: VietnameseSense[] = senseRows.map((s) => ({
       ...s,
-      zhSameAsSpelling: !!s.zh && spellTexts.some((t) => t.trim() === s.zh!.trim()),
+      topics: tagBy.get(s.id)?.topic ?? [],
+      registers: tagBy.get(s.id)?.register ?? [],
+      regions: tagBy.get(s.id)?.region ?? [],
+      grammar: tagBy.get(s.id)?.grammar ?? [],
+      usage: tagBy.get(s.id)?.usage ?? [],
     }));
 
-    const relRows = this.q.relations.all(id) as unknown as VietnameseRelation[];
+    // 2026-12-26（P2-vi）：多词表达先取出来；关系区与它同一页，同一条短语不再在
+    // 「词汇关系」区重复印一遍（C 连出来的短语与 related/derived 关系边有重叠；数据保留）。
+    const phraseRows = this.q.colsQuery.all(id) as unknown as
+      Array<{ text: string; src: string | null; kind: string; senseId: number | null;
+        zh: string | null }>;
+    const phraseSet = new Set(phraseRows.map((p) => p.text));
+
+    const relRows = (this.q.relations.all(id) as unknown as VietnameseRelation[])
+      .filter((r) => !phraseSet.has(r.target));
     const atSense = relRows.filter((r) => r.senseId !== null);
     const atEntry = relRows.filter((r) => r.senseId === null);
 
@@ -462,6 +603,35 @@ export class VietnameseDictService {
       //    否则另外那 1,291 行就只能靠运气被看到。
       homographs: this.q.homographs.all(normVi(hit.word), id) as unknown as
         Array<{ id: number; word: string }>,
+      collocations: phraseRows.map((c) => ({
+        text: c.text, zh: c.zh ?? null, src: c.src ?? null, srcText: null,
+        kind: c.kind ?? 'collocation', senseId: c.senseId ?? null,
+      })),
+    };
+  }
+
+  /** 多词表达详情页（2026-12-26，照其余八门共用 `PhraseDetail`）。 */
+  getPhrase(text: string): PhraseDetail | null {
+    const rows = this.q.collocDetailQuery.all(text) as Array<{
+      text: string; owner: string; zh: string | null;
+    }>;
+    if (rows.length === 0) return null;
+    const canonical = rows[0].text;
+    return {
+      lang: 'vi',
+      text: canonical,
+      headword: phraseHeadword(this.db as never, canonical),
+      zh: rows.map((r) => r.zh).find((x) => x) ?? null,
+      srcText: null,
+      owners: [...new Set(rows.map((r) => r.owner))],
+      parts: phraseParts(canonical).map((w) => {
+        for (const cand of looseForms(w)) {
+          const hit = this.q.collocWordQuery.get(cand, normVi(cand)) as
+            { word: string } | undefined;
+          if (hit) return { word: hit.word, clickable: true };
+        }
+        return { word: w, clickable: false };
+      }),
     };
   }
 }

@@ -292,7 +292,9 @@ CHECKS = [
      "`厭倦，厭煩，發膩` 与付费的简体释义印在同一页"),
     # ⭐ 2026-10-31 逐行裁决完：词源书名 646 行（`fixes/fix_etym_book_titles.py`）＋53 行（`fixes/b29_model_zh.json`）
     #    改了；剩下 238 行是**有意保留**（汉字词表／韩文汉字注／汉文原文／讲字本身／人名李熙昇／五音「徵」…）。
-    ("R27", "模型写的中文里「可转的繁体」仍是逐行裁决后有意保留的 238 行（B29）", "@zh_trad_model", 238,
+    # 🔴 2026-12-29：238 → **239**（B54/G256 多行 gloss 合并后重译 475 条中文）。多出的 1 行是
+    #    `乫` sense 89 的「新乫坡鎭」—— 地名汉字写法来自源头，与 `鍾山`／`惻隱之心` 同类，识为**有意保留**。
+    ("R27", "模型写的中文里「可转的繁体」仍是逐行裁决后有意保留的 239 行（B29）", "@zh_trad_model", 239,
      "数字变了就去读：少了可能是有人转了（要核是不是转坏了汉字原形），多了是新写入的繁体"),
     ("R28", "B29 逐行裁决清单（`fixes/b29_model_zh.json`）全部生效、原文没漂", "@b29_decisions", 0,
      "非 0 ⇒ 有人重跑了旧脚本把裁决改掉的行盖回去，或原文变了而裁决还挂在旧句子上"),
@@ -366,11 +368,18 @@ CHECKS = [
      "SELECT COUNT(*) FROM pragma_table_info('dict') WHERE name='hanja'", 0,
      "1,944 个词形对应 ≥2 个不同汉字（`양` → 壤/兩/良/陽/孃/洋/量/羊），"
      "放 `dict` 上等于对这 1,944 个词说谎"),
+    # B54（2026-12-29）：同一源 sense 的多行 glosses 必须合并成一条完整释义；
+    #   `korean.ts` 按 sense 取 `ORDER BY seq LIMIT 1`，多一条 seq 就会把后续行丢掉
+    #   （`乫` 曾只剩「Only used in native place names.」）。
+    ("R39", "同一义项只有一条 en definition（多行 gloss 已合并，B54）",
+     "SELECT COUNT(*) FROM (SELECT sense_id FROM sense_gloss WHERE lang='en' "
+     "AND kind='definition' GROUP BY sense_id HAVING COUNT(*)>1)", 0,
+     "非 0 ⇒ build_sense_layer 又按行拆 seq，或旧数据回滚 ⇒ 页面只显示首行"),
 ]
 
 
 # 🔴 回归闸应该有多少条。**这个数是声明，不是数出来的** —— 见 `_audit_checks`。
-R_ROSTER = 38
+R_ROSTER = 39
 
 
 def _audit_checks():

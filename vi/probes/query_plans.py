@@ -58,9 +58,10 @@ F = lambda n: format(n, ",")                                       # noqa: E731
 #    少一条就说明正则漂了（或者有人把查询改成了别的写法），而**抠不到的查询
 #    这道闸完全看不见** —— 那正是 ko 的账的闸栽过的「结构性失明」形状。
 EXPECT_QUERIES = {
-    "stats", "search", "exactWord", "exactNorm", "homographs", "entries",
-    "pronunciations", "spellings", "senses", "relations", "classifiers",
-    "examples", "etymologies", "audios", "pointers",
+    "stats", "search", "searchCached", "exactWord", "exactNorm", "homographs",
+    "entries", "pronunciations", "spellings", "senses", "tags", "relations",
+    "classifiers", "examples", "etymologies", "audios", "pointers",
+    "colsQuery", "collocDetailQuery", "collocWordQuery", "collocSearchByNorm",
 }
 
 # 行数低于这个的表，SCAN 不算问题（整表就在一两页里）
@@ -119,6 +120,12 @@ PARAMS = {
     "search": [("ng", "ng￿", 30), ("c", "c￿", 30), ("a", "a￿", 30)],
     "exactWord": [(w,) for w in HEAVY_WORDS],
     "exactNorm": [(w,) for w in HEAVY_WORDS],
+    # 2026-12-26：搜索前缀预计算命中（TOP 30）
+    "searchCached": [("t", 30), ("c", 30), ("th", 30), ("ng", 30)],
+    # 2026-12-26 P2-vi：多词表达
+    "collocDetailQuery": [("niềm tin",), ("Bụt nhà không thiêng",)],
+    "collocWordQuery": [("nhà", "nhà"), ("ăn", "ăn"), ("không", "không")],
+    "collocSearchByNorm": [("ng", "ng\uffff", 30), ("niềm", "niềm\uffff", 30)],
 }
 
 

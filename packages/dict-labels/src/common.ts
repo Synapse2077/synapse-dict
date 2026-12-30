@@ -550,6 +550,12 @@ export const SRC_LABELS: Record<string, { short: string; long: string; trusted: 
     long: '来自维基词典例句上标注的「表达」标签',
     trusted: true,
   },
+  // 2026-12-26（vi P2）：越南语 `ca dao`（民间歌谣）例句标签入 phrase 表。
+  'example:folk-verse': {
+    short: '词典例句',
+    long: '来自维基词典例句上标注的「歌谣」标签',
+    trusted: true,
+  },
 };
 
 /** 出处 → 展示用信息。**未知出处不编造名字**，原样回显那个值并当作"不可信"。 */

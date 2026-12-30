@@ -23,6 +23,7 @@ import unicodedata
 from pathlib import Path
 
 from infl_compose import compose, COMPOSE_TAGS
+from gloss_join import join_glosses
 
 import paths
 
@@ -259,7 +260,8 @@ def main():
                         rec["bases"].append(base)
                 else:
                     # A②/A④ 真义（含 prose 抽不出 base 的"only used in X"，当真义留着）
-                    g = re.sub(r"\s+", " ", (s.get("glosses") or [""])[0]).strip()
+                    # 2026-12-28：多行 glosses 全部拼起来（不再只取 [0] 丢后续行）
+                    g = re.sub(r"\s+", " ", join_glosses(s.get("glosses"))).strip()
                     if not g or g in rec["real_seen"]:
                         continue
                     rec["real_seen"].add(g)

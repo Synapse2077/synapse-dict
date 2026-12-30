@@ -319,6 +319,54 @@ DDL = [
       src        TEXT NOT NULL,
       UNIQUE(example_id, lang)
     )"""),
+    # ── 多词表达（2026-12-26，P2-vi，照 ko/ja/de 模板）────────────────
+    # 与八门同形：`phrase` 一行一条短语，`phrase_gloss` 是它的三语释义。
+    # 与旧 `collocation` 的差别是多了 `text_norm` / `kind` / `hidden` ——
+    # `kind` 决定 PhraseSection 的分组（固定表达 / 谚语 / 搭配）。
+    ("phrase", """
+    CREATE TABLE IF NOT EXISTS phrase (
+      id       INTEGER PRIMARY KEY,
+      word_id  INTEGER NOT NULL REFERENCES dict(id),
+      sense_id INTEGER REFERENCES sense(id),
+      text     TEXT NOT NULL,
+      rank     INTEGER NOT NULL,
+      src      TEXT,
+      text_norm TEXT,
+      kind     TEXT NOT NULL DEFAULT 'collocation',
+      hidden   INTEGER NOT NULL DEFAULT 0,
+      UNIQUE(word_id, rank)
+    )"""),
+    ("idx_phrase_word", "CREATE INDEX IF NOT EXISTS idx_phrase_word ON phrase(word_id)"),
+    ("idx_phrase_sense", "CREATE INDEX IF NOT EXISTS idx_phrase_sense ON phrase(sense_id)"),
+    ("phrase_gloss", """
+    CREATE TABLE IF NOT EXISTS phrase_gloss (
+      phrase_id INTEGER NOT NULL REFERENCES phrase(id),
+      lang      TEXT NOT NULL,
+      text      TEXT NOT NULL,
+      src       TEXT,
+      PRIMARY KEY(phrase_id, lang)
+    )"""),
+    ("idx_phrase_gloss_lang", "CREATE INDEX IF NOT EXISTS idx_phrase_gloss_lang ON phrase_gloss(lang)"),
+    # 🔴 2026-12-26：**不许 NOCASE** —— `query_plans.nocase_audit()` 全库扫描，
+    #    vi 的归一在 `text_norm`（norm_vi = NFC+lower），NOCASE 只折 ASCII，
+    #    在越南语上 `'ĐẦU' = 'đầu' COLLATE NOCASE` 是 0。
+    ("idx_phrase_text", "CREATE INDEX IF NOT EXISTS idx_phrase_text ON phrase(text)"),
+    ("idx_phrase_norm", "CREATE INDEX IF NOT EXISTS idx_phrase_norm ON phrase(text_norm)"),
+
+    # ── 搜索前缀预计算（2026-12-26，照前 8 门；build_search_prefix.py 建）──
+    ("search_prefix", """
+    CREATE TABLE IF NOT EXISTS search_prefix (
+      prefix  TEXT    NOT NULL,
+      rank    INTEGER NOT NULL,
+      word_id INTEGER NOT NULL,
+      PRIMARY KEY (prefix, rank)
+    ) WITHOUT ROWID"""),
+    ("search_prefix_meta", """
+    CREATE TABLE IF NOT EXISTS search_prefix_meta (
+      k TEXT PRIMARY KEY,
+      v TEXT NOT NULL
+    )"""),
+
     ("audio", """
     CREATE TABLE IF NOT EXISTS audio (
       id       INTEGER PRIMARY KEY,
@@ -357,8 +405,10 @@ NOT_BUILT = {
     "pronunciation_entry": "实测「同一词形的不同词条给了不同读音」只有 **7 个词形**"
                            "（es 14 不建／ko 429 不建／it 282,060 建）。"
                            "推翻：复制出来的读音行超过 pronunciation 总行的 5%",
-    "collocation": "搭配层五门 99.3% 是模型凭记忆写的、无外部出处。"
-                   "vi 不从这条路起步。推翻：找到有外部出处的搭配源",
+    # 🔴 2026-12-26 P2-vi：`collocation`（旧名）**不建**这条决定仍然成立 ——
+    #    五门那批 99.3% 是模型凭记忆写的、无外部出处。vi 的 `phrase` 表是
+    #    另一条路：全部来自**有出处的行**（example:collocation 等标签 333 条、
+    #    dict:phrase-entry 词条 1,023 条），不是豆包搭配层。
 }
 
 

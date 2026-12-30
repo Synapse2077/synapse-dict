@@ -44,7 +44,7 @@ import sqlite3
 
 import dbtool
 import paths
-from criteria import is_pointer_sense, is_not_a_gloss, gloss_is_just_spelling
+from criteria import is_pointer_sense, is_not_a_gloss, gloss_is_just_spelling, join_glosses
 
 SRC = [("en-edition", "en", paths.KK),
        ("vi-edition", "vi", paths.EDITION),
@@ -117,26 +117,25 @@ def main():
                 else:
                     stat["挂靠③ 挂不上 ⇒ NULL"] += 1
             for si, s in enumerate(e.get("senses", []) or []):
-                for gi, g in enumerate(s.get("glosses") or []):
-                    t = g.strip()
-                    if not t:
-                        continue
-                    why = None
-                    if is_pointer_sense(s):
-                        why = HIDDEN_POINTER
-                    elif is_not_a_gloss(t):
-                        why = HIDDEN_NOT_GLOSS
-                    elif lang == "zh" and gloss_is_just_spelling(t, spell.get(w, set())):
-                        why = HIDDEN_SPELLING
-                    stat[(lang, why or "出版")] += 1
-                    # 🔴🔴 **主键必须唯一标定源记录**。第一版写的是
-                    #    `sense:<版>:<词>:<义序>:<gloss序>` —— 漏了词性与词源号，
-                    #    于是同一个词在同一版里的**不同词条**（名词/动词各一套义项）
-                    #    键撞在一起，干跑时报「去重 10,106」——
-                    #    那不是重复，是**被我悄悄丢掉的一万条真义项**。
-                    #    `[[primary-key-is-not-enough]]`：主键保证认领得上，不保证配对对。
-                    ev.append((wid[w], ent_id, lang, t, src,
-                               "sense:%s:%s:%s:%s:%d:%d" % (ed, w, pos, etym, si, gi), why))
+                # 2026-12-28：同一源 sense 的 `glosses` 是**多行释义**（如
+                # `["Một phường Việt Nam thuộc:", "Thành phố Quy Nhơn…"]`），
+                # 不是多条独立义项；全部拼成一条出版义项，不再按行拆成多条 sense。
+                gs = [(g or "").strip() for g in (s.get("glosses") or []) if (g or "").strip()]
+                if not gs:
+                    continue
+                t = join_glosses(gs)
+                why = None
+                if is_pointer_sense(s):
+                    why = HIDDEN_POINTER
+                elif is_not_a_gloss(t):
+                    why = HIDDEN_NOT_GLOSS
+                elif lang == "zh" and gloss_is_just_spelling(t, spell.get(w, set())):
+                    why = HIDDEN_SPELLING
+                stat[(lang, why or "出版")] += 1
+                # 一条源 sense 一条证据/出版行；`src_ref` 保留原来的
+                # `sense:<版>:<词>:<词性>:<词源号>:<义序>:<gi=0>` 形状（收割器按它解析）。
+                ev.append((wid[w], ent_id, lang, t, src,
+                           "sense:%s:%s:%s:%s:%d:0" % (ed, w, pos, etym, si), why))
 
     # src_ref 去重（同一条证据在同一版里出现两次就是重复）
     seen, rows = set(), []

@@ -81,6 +81,19 @@ export const VI_POS_LABELS: Record<string, string> = {
  * 🔴🔴 **`paronym` 是这里最该读的一行**（17,637 行，第四大的 kind）。
  */
 export const VI_RELATION_LABELS: Record<string, string> = {
+  // ── 2026-12-26（vi 美化）：标准七类，组名一律带「词」（照 DISPLAY_STANDARD §7.1；
+  //    全局 `REL_LABELS` 是「近义/反义/相关/派生」不带词，vi 对齐其余八门）──
+  synonym: '近义词',
+  antonym: '反义词',
+  hypernym: '上位词',
+  hyponym: '下位词',
+  holonym: '整体词',
+  meronym: '部分词',
+  coordinate: '同类词',
+  // 其余 vi 实际出现的 11 种（全值域 18 种，由契约闸跨全库查漏）
+  related: '相关词',
+  derived: '派生词',
+  expression: '习语',
   // 17,637 行。🔴🔴 **我先想写「近音词」，那是错的。** 实测判据：
   //    去掉**全部**附加符号（声调符 ＋ 字母符 ＋ đ→d）之后同形的占 **99.9%**
   //    （17,621/17,637，16 个例外只差空格与连字符：`ban công` vs `ban-công`）。
@@ -90,7 +103,8 @@ export const VI_RELATION_LABELS: Record<string, string> = {
   // 🔴 展示层**不许把它排在语义关系里**（近义/反义/相关）：那会让读者以为
   //    `mai` 与 `mại` 意思相关。B17 在数据层治的正是这个混淆
   //    （兜底 related 被语义更具体的 kind 吞掉时，paronym **有意不参与**）。
-  paronym: '仅差附加符号',
+  // 2026-12-28 用户定：页面类别名用「形近词」（原「仅差附加符号」）。
+  paronym: '形近词',
 
   // 29 行。越南语的 từ láy（`vuông → vuông vức`／`vòng → vòng vo`）是构词核心手段。
   reduplicative: '叠音词',
@@ -117,19 +131,19 @@ export const VI_RELATION_LABELS: Record<string, string> = {
  */
 export const VI_DIALECT_LABELS: Record<string, string> = {
   // ── 六个主方言点（音标层的值域，各 2.7 万–8.6 万行）──
-  'ha-noi': '河内音',
-  hue: '顺化音',
-  'sai-gon': '西贡音',
-  vinh: '荣市音',
-  'ha-tinh': '河静音',
-  'thanh-chuong': '清章音',
+  'ha-noi': '河内',
+  hue: '顺化',
+  'sai-gon': '西贡',
+  vinh: '荣市',
+  'ha-tinh': '河静',
+  'thanh-chuong': '清章',
   // ── 录音层带进来的长尾（≤9 行），逐个都是地名 ──
-  'quang-nam': '广南音',
-  'hoi-an': '会安音',
-  'hoai-nhon': '怀仁音',
-  'phong-nha': '风牙音',
-  'dong-hoi': '洞海音',
-  gin: '京族音',       // 中国广西的京族（越南族）使用的越南语
+  'quang-nam': '广南',
+  'hoi-an': '会安',
+  'hoai-nhon': '怀仁',
+  'phong-nha': '风牙',
+  'dong-hoi': '洞海',
+  gin: '京族',       // 中国广西的京族（越南族）使用的越南语
   // ⚠️ 2,066 行。源头没标，**印空不印「未知」** ——
   //   `[[dont-say-source-lacks-what-we-skipped]]`：别把"我们不知道"写成一个值。
   unknown: '',
@@ -168,20 +182,10 @@ export const VI_SPELLING_RULE: Record<string, { label: string; trusted: boolean 
   'reading-meaning-v1': { label: '据汉越音与字义核对', trusted: true },
   // 🔴 9,343（han）＋ 4,535（nom）行 ＝ **按 Unicode 码位区间猜的**，实测 70.8% 对（W1 升走 449 行后）。
   //    W6：它**不许印成「汉越字」**。
-  'codepoint-v1': { label: '按字形推定（未经核实）', trusted: false },
+  // 2026-12-28 用户定：页面不再印「按字形推定（未经核实）」文案，归「不确定」行；
+  //   这里保留内部标签用于 title/值域检查。
+  'codepoint-v1': { label: '不确定', trusted: false },
 };
-
-/**
- * 音标来源。🔴 **欠账 W7 的落点**：96,267 行音标是阶段 3b 按音节**拼**出来的。
- * `src` 以 `compose:` 开头的那批**必须让读者分得出**，否则就是拿我们算的冒充源头写的。
- * （闸 R13 保证它只填空不覆盖；这里保证它在页面上有标注。）
- */
-export function viPronSourceLabel(src: string): { label: string; composed: boolean } {
-  if (src.startsWith('compose:')) {
-    return { label: '按音节拼写', composed: true };
-  }
-  return { label: '源头标注', composed: false };
-}
 
 /**
  * 中文释义来源。🔴 **欠账 W13 的落点**：1,183 条模型译文与该词的汉字表记逐字相同
@@ -219,10 +223,11 @@ export const VI_EDITION_LABELS: Record<string, string> = {
   'vi-edition': '越南文维基词典',
 };
 
-/** 词源段的排序权重：中文读者优先看中文，其次英文，越南语垫后。 */
+/** 词源段的选取排序：2026-12-28 用户定「有 en 用 en，没有用其他兜底，始终用一个词源」，
+ *  兜底顺序为 `vi-edition` 优先于中文版 → en → vi → zh。 */
 export function viEditionRank(src: string): number {
-  if (src.startsWith('zh-')) return 0;
-  if (src === 'en-edition') return 1;
+  if (src === 'en-edition') return 0;
+  if (src === 'vi-edition') return 1;
   return 2;
 }
 
@@ -233,4 +238,54 @@ export const VI_EXAMPLE_TAG_LABELS: Record<string, string> = {
   collocation: '搭配', proverb: '谚语', saying: '俗语', idiom: '习语', 'folk-verse': '歌谣',
   colloquial: '口语', slang: '俚语', literary: '书面', proscribed: '不规范',
   humorous: '诙谐', derogatory: '贬义', figurative: '转义',
+};
+
+/**
+ * 关系组的显示顺序（2026-12-26，vi 美化，照 DISPLAY_STANDARD §7.2 / ko / ja）。
+ * 标准七类固定在前；vi 特有的派生/相关/熟语族接着排；`paronym` 排最后
+ * （展示层把它单独成「不打符号时会撞上的词」区，不混进语义关系）。
+ */
+export const VI_RELATION_ORDER: Record<string, number> = {
+  synonym: 0, antonym: 1,
+  hypernym: 2, hyponym: 3,
+  holonym: 4, meronym: 5, coordinate: 6,
+  derived: 7, related: 8,
+  reduplicative: 9, compound: 10, abbreviation: 11,
+  expression: 12, proverb: 13, phraseology: 14, phrase: 15, descendant: 16,
+  paronym: 17,
+};
+
+export function viRelationRank(kind: string): number {
+  return VI_RELATION_ORDER[kind] ?? 99;
+}
+
+/**
+ * 义项标签（`sense_tag`，2026-12-26）：源是 `sense_src.text` 开头括注
+ * （vi-edition 1,880 行 / zh 217 / en 99），由 `vi/pipeline/build_sense_tags.py` 归桶。
+ * 值域 86 种（register 27 / topic 38 / region 8 / grammar 8 / usage 6），
+ * 契约闸跨全库查漏：任何值没有中文名就红。能复用全局表的部分复用，
+ * 这里只放 vi 特有或全局表缺的。
+ */
+export const VI_REGISTER_LABELS: Record<string, string> = {
+  // 全局 REGISTER_LABELS 已覆盖 vi 的全部 27 种 register 值（2026-12-26 核过）；
+  // 留一个空覆盖层，将来 vi 特有值进来时直接加这里，不污染全局表。
+};
+
+export const VI_REGION_LABELS: Record<string, string> = {
+  Central: '中部', Muong: '芒语区', 'Nghe-An': '乂安', 'North-Central': '北中部',
+  Northern: '北部', 'Quang-Nam': '广南', Southern: '南部', 'Southern-Central': '南中部',
+};
+
+export const VI_GRAMMAR_LABELS: Record<string, string> = {
+  counter: '量词', interjection: '感叹词', intransitive: '不及物', letter: '字母',
+  particle: '语气词', person: '人称', reduplicative: '叠音', transitive: '及物',
+};
+
+export const VI_USAGE_LABELS: Record<string, string> = {
+  'by-extension': '引申义', figuratively: '转义', idiomatic: '惯用',
+  literally: '字面义', restricted: '搭配受限', 'usually-capitalized': '通常大写',
+};
+
+export const VI_TOPIC_LABELS: Record<string, string> = {
+  animals: '动物', plants: '植物',
 };

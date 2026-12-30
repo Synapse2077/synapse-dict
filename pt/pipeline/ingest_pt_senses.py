@@ -53,6 +53,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "pipeline"))
 import dbtool   # noqa: E402
 import paths    # noqa: E402
 from build_entry_layer import POS_MAP   # noqa: E402
+from gloss_join import join_glosses     # noqa: E402
 from intake_edition_words import EDITIONS, norm_apos   # noqa: E402
 
 f = lambda n: format(n, ",")
@@ -89,7 +90,7 @@ def scan(need, editions=("pt", "zh")):
                     if sn.get("form_of") or sn.get("alt_of"):
                         stat["指针义项（归变形层，不收）"] += 1
                         continue
-                    g = (sn.get("glosses") or [""])[0].strip()
+                    g = join_glosses(sn.get("glosses") or []).strip()
                     if not g:
                         continue
                     per[w].append((ed, pos_raw, occ, i, g,

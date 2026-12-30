@@ -815,6 +815,11 @@ EDITION_GLOSS_SEP = {
     #   —— 这条是我第一版的误伤，**按版登记顺手把它排除掉了**，
     #   而形状判据（「冒号后面没有越南语音节」）会照样咬住它。
     "en-edition": (re.compile(r"\s+―\s+"), "en"),
+    # 2026-12-30（G261）：zh-edition 两片的例句是「越南语 + 全角空格 + 中文」双语对
+    #   （trad 168 / simp 4，全库 172 条，全部可见）。以前没登记 ⇒ 模型把整格
+    #   `máy bay　飞机` 又译了一遍成 `飞机　飞机`，页面出现三个「飞机」。
+    "zh-edition-trad": (re.compile(r"\u3000+"), "zh"),
+    "zh-edition-simp": (re.compile(r"\u3000+"), "zh"),
 }
 
 # 释义语种在三语方针（中＋英＋越）之内 ⇒ 尾巴**搬进 `example_gloss`**；
@@ -907,10 +912,21 @@ def split_edition_gloss(text, word, src, syllables):
     sep, lang = reg
     if not sep.search(t):
         return t, None, None
+    head, tail = sep.split(t, 1)
+    # 2026-12-30（G261）：zh-edition 的「越南语 + 全角空格 + 中文/数字」双语对
+    #   （172 条）——判据按结构：头有国语字、尾没有国语字。
+    #   不要求词头出现在头里（`ánh sáng` 例句头是 `chỗ sáng và chỗ tối`、
+    #   `-iêc` 不含带连字符词头、`tư` 的尾巴是数字 `34`，共 6 条）。
+    #   ⚠️ 不能走下面的 `vi_syllable_rate(tail)`：尾巴是纯数字时它取不到 token
+    #      会返回 1.0（当「全是越南语」拒掉）。
+    if (src.startswith("zh-edition") and _has_quoc_ngu(head)
+            and not _has_quoc_ngu(tail)):
+        if not brackets_balanced(head):
+            return t, None, None
+        return head.strip(), tail.strip(), lang
     # 结构要求：头是越南语、**且词头出现在头里** ⇒ 这才是「词条:释义」而不是整句带冒号
     if not _mixed_vi_head(t, word, syllables):
         return t, None, None
-    head, tail = sep.split(t, 1)
     if vi_syllable_rate(tail, syllables) >= 1.0:
         return t, None, None            # ⓐ 尾巴整段是越南语 ⇒ 引文，不是释义
     if not brackets_balanced(head):

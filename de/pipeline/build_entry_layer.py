@@ -100,6 +100,7 @@ import paths    # noqa: E402
 # 🔴 判据只许一份：直接 import 建库用的那几个纯函数，不手抄
 from pipeline.build import (POS_MAP, extract_noun, extract_verb, extract_adj,   # noqa: E402
                             compose_noun_variants, meta_of_sense)
+from pipeline.gloss_join import join_glosses                                    # noqa: E402
 
 SRC = "en-edition"
 AFFIX_POS = {"suffix", "prefix", "infix", "interfix"}   # 与 build.py:408 逐字一致
@@ -211,7 +212,7 @@ def scan():
                 if is_infl_sense:
                     # 🔴 alt_of 被当变形一起丢掉了（四门全中）—— 证据层照收，阶段 2 再捞
                     if s.get("alt_of") and not s.get("form_of"):
-                        g = re.sub(r"\s+", " ", (s.get("glosses") or [""])[0]).strip()
+                        g = re.sub(r"\s+", " ", join_glosses(s.get("glosses") or [])).strip()
                         src_rows.append((
                             word, ei, si, "alt_of", g, s.get("tags") or [],
                             [(t.get("word") or "").strip()
@@ -220,7 +221,7 @@ def scan():
                     else:
                         stat["变形指针义项（form_of）"] += 1
                     continue
-                g = re.sub(r"\s+", " ", (s.get("glosses") or [""])[0]).strip()
+                g = re.sub(r"\s+", " ", join_glosses(s.get("glosses") or [])).strip()
                 if not g:
                     stat["空 gloss（丢）"] += 1
                     continue

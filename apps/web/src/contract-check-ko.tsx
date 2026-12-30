@@ -519,6 +519,19 @@ const CHECKS: Check[] = [
       }
       return null;
     } },
+  // 2026-12-28（用户定）：有可见义项的汉字表记除了挂在词性标题旁，也在独立
+  //   「汉字表记」区列出来。
+  { word: '한국', name: '🔴 有可见义项的汉字表记：词性分支 + 独立「汉字表记」区都列',
+    hit: (_t, _e, html) => {
+      const sec = html.match(/<section class="entry-section ko-hanja-spellings"[^>]*>([\s\S]*?)<\/section>/)?.[0] ?? '';
+      if (!sec) return '有可见义项的词条缺独立的「汉字表记」区';
+      if (!sec.includes('<h3>汉字表记</h3>')) return '独立区缺标题「汉字表记」';
+      if (!sec.includes('韓國')) return '独立区没列出 韓國';
+      if (!/<div class="pos-group-label">专名<span class="ko-hanja-branch[^"]*"[^>]*>韓國<\/span><\/div>/.test(html)) {
+        return '词性标题旁的汉字表记不见了';
+      }
+      return null;
+    } },
   { word: '가사', name: '🔴 汉字表记逐词源对齐（가사 四条：歌詞/家事/假死/袈裟）',
     hit: (_t, _e, html) => {
       const want = ['歌詞', '家事', '假死', '袈裟'];
@@ -665,6 +678,27 @@ const CHECKS: Check[] = [
       if (!hasLong) return '样本词 셋 没有超长其余词源 ⇒ 这条检查空过了';
       if (html.includes('ko-etym-orphan') || html.includes('其余词源')) return '其余词源块仍渲染';
       if (t.includes('類似的詞彙') || t.includes('类类似的词彙')) return '超长其余词源仍显示';
+      return null;
+    } },
+  // B54（2026-12-29）：多行 glosses 合成一条完整义项；`korean.ts` 以前只取 seq 0
+  //   ⇒ `乫` 只剩首行「Only used in native place names.」，第二行地名整条丢掉。
+  { word: '乫', name: '🔴 B54：多行 gloss 合并完整（含第二行地名，不截断）',
+    hit: (t) => {
+      const need = ['Only used in native place names.', '乫串里', 'Galgot-ri',
+                    '新乫坡鎭', 'Singalpajin'];
+      const miss = need.filter((x) => !t.includes(x));
+      return miss.length ? `可见文字缺：${miss.join(' / ')}` : null;
+    } },
+  // 2026-12-29（用户指 `乫`）：「词源 · 2 条 / 暂无该支词源说明」这块单支分支印了标题
+  //   却没画 `└` —— 单支连接符条件只认 `etymologyTexts` 有键，而 `乫` 的词源行是词级
+  //   `zh-edition-trad:0`（`entry_id IS NULL`，不进 `etymologyTexts`）。现在按「会渲染出词源标题」画。
+  { word: '乫', name: '🔴 单支词源分支画 └（词级 zh-trad 词源键对不上也画）',
+    hit: (_t, _e, html) => {
+      const m = html.match(/<div class="etym-group([^"]*)">/);
+      if (!m) return '乫 找不到词源分组';
+      if (!m[1].includes('etym-group-labeled') || !m[1].includes('etym-group-end')) {
+        return `乫 的单支词源分组没有 end 分支符：class=etym-group${m[1]}`;
+      }
       return null;
     } },
 ];
@@ -840,6 +874,16 @@ red += sweep([...(EXAMPLES.ko ?? []), ...heavy]);
     console.log(`   🔴 --ko-accent 只定义了 ${vars} 次（亮/暗主题都要）`);
   } else {
     console.log('   ✅ KO 语种徽标配色规则在（--ko-soft / --ko-accent，亮暗两套）');
+  }
+  // 2026-12-29（用户指出音/训与内容距离比 ja 大）：标签列宽要按标签字数给 ——
+  //   ja 两字 2.8em、ko 单字 1.8em（都多 0.8em 余量，字到内容同为 ~17px）。
+  const krJa = /\.ja-kr-kind\s*\{[^}]*min-width:\s*2\.8em/.test(css);
+  const krKo = /\.ko-kr-kind\s*\{[^}]*min-width:\s*1\.8em/.test(css);
+  if (!krJa || !krKo) {
+    red += 1;
+    console.log(`   🔴 汉字读音标签列宽不对：ja-kr-kind 2.8em=${krJa} / ko-kr-kind 1.8em=${krKo}`);
+  } else {
+    console.log('   ✅ 汉字读音标签列宽按字数（ja 2.8em / ko 1.8em）');
   }
 }
 

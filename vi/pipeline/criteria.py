@@ -493,6 +493,32 @@ def entry_type_of(word: str, pos_list) -> str:
 #    （实测现有 186 条隐藏义项 186 条都带释义 —— W12 定的「隐藏不删释义」）。
 #    付费的中文一个字不丢，`merged_into` 清掉就全回来了。
 DUP_SENSE_WHY = "duplicate-sense-in-entry"
+# 2026-12-28：源头同一条 sense 的多行 `glosses` 被错误拆成多条义项后，
+#   修复时把拆出去的义项隐藏、并到这个原因下（一条源 sense 只能对应一条出版义项）。
+MULTILINE_GLOSS_WHY = "multiline-gloss-joined"
+# 同形状的残渣：源头把父级标题单独建成了一条义项（如「Một phường Việt Nam thuộc:」），
+#   而同词另有以它为前缀的完整义项；独立展示只剩「……属于：」。隐藏（可逆）。
+INCOMPLETE_PARENT_WHY = "parent-only-gloss"
+# 2026-12-29：源头写的现实地名不存在（Tân Thành 的「thành phố Tân Châu, tỉnh Sơn Đông」/
+#   「新洲市，山东省」——山东省无此市，新洲区在湖北武汉）。只隐藏出版层，证据/原文不动（可逆）。
+SOURCE_ERROR_WHY = "source-error-place"
+
+
+def join_glosses(glosses):
+    """同一源 sense 的多行 `glosses` → 一段出版文本（全角冒号后不补空格，其余用空格）。
+
+    判据只有这一份：`build_sense_layer` 生成与多行修复脚本共用。
+    """
+    parts = [(g or "").strip() for g in (glosses or []) if (g or "").strip()]
+    if not parts:
+        return ""
+    out = parts[0]
+    for g in parts[1:]:
+        if out.endswith(("：", "，", "、", "；", "。", "！", "？")):
+            out += g
+        else:
+            out += " " + g
+    return out
 
 
 def dup_sense_groups(con):

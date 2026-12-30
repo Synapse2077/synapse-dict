@@ -862,7 +862,6 @@ button.brand:focus-visible {
 /* 2026-11-25：区块标题原来是 12px 三级灰、几乎看不见。
    现在让它承担「这一段是什么」的层级：13px、次级色、字距收小。 */
 .entry-section h3,
-.vi-sec-title,
 .ru-sec-title,
 .ja-readings h3,
 .ja-kanji-readings h3,
@@ -2278,7 +2277,9 @@ button.brand:focus-visible {
 .sense-example .ex-ja,
 .ex-ja,
 .sense-example .ex-ko,
-.ex-ko {
+.ex-ko,
+.sense-example .ex-vi,
+.ex-vi {
   font-size: 13.5px;
   line-height: 1.5;
   color: var(--text-secondary);
@@ -2666,11 +2667,15 @@ button.brand:focus-visible {
 .ja-kr-kind,
 .ko-kr-kind {
   flex: 0 0 auto;
-  min-width: 2.8em;
   font-size: 11.5px;
   color: var(--accent);
   font-weight: 600;
 }
+/* 标签列宽按标签字数给：ja 两字（音读/训读/名乗）= 2em + 0.8em 余量；
+   ko 单字（音/训）= 1em + 0.8em 余量。共用 2.8em 会让 ko 字到内容比 ja 多约一个汉字宽
+   （2026-12-29 用户指出）。 */
+.ja-kr-kind { min-width: 2.8em; }
+.ko-kr-kind { min-width: 1.8em; }
 
 .ja-kr-items,
 .ko-kr-items {
@@ -2809,7 +2814,8 @@ button.brand:focus-visible {
   font-size: 13px;
 }
 
-.ja-pointer-title {
+.ja-pointer-title,
+.vi-pointer-title {
   padding: 0 5px;
   border-radius: 3px;
   background: var(--accent-soft);
@@ -2817,7 +2823,8 @@ button.brand:focus-visible {
   font-size: 11px;
 }
 
-.ja-pointer { margin-right: 4px; }
+.ja-pointer,
+.vi-pointer { margin-right: 4px; }
 
 /* 原形指针块：原形与语法标签之间要看得出断句。
    🔴 原来原形与语法标签之间没有分隔 —— `食べる可能敬体` 黏成一坨。
@@ -3562,17 +3569,13 @@ button.brand:focus-visible {
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
-   越南语（vi）—— 第九门。2026-10-03
+   越南语（vi）—— 第九门。2026-10-03 建；2026-12-26 统一美化（G220 起）。
    ══════════════════════════════════════════════════════════════════════════
-   🔴🔴 **这一整块曾经完全不存在。** 阶段 9 的视图写完、契约闸 23 条全绿、
-      回归闸的读者口径也全绿，而 `styles.css` 里 **55 个 `vi-*` 类名零条规则** ——
-      所有 `<span>` 都是 inline、彼此之间没有任何分隔，读者看到的是一团连排文字。
-   ⚠️ 契约闸查不出这件事：它读 `renderToStaticMarkup` 的**文本内容**，
-      而「有没有样式」在文本里不留痕迹。逮到它的是 `gate:css-audit`，
-      而那道闸**此前从没覆盖过 vi** —— 它的自检当场报出 `VietnameseEntryView`
-      没登记进 `VIEWS`。`[[lesson-must-become-mechanism]]`：
-      「闸存在／有入口／覆盖这门语言／真被跑」是四道独立关卡。
-
+   🔴 阶段 9 曾出现「55 个 `vi-*` 类名零条规则」（读者看到一团连排文字），
+      `gate:css-audit` 逮到的。2026-12-26 这一轮改用共用骨架（`entry-detail` /
+      `entry-header` / `entry-section` / `sense-src` / `example-item` / `rel-row`），
+      这里只留**越南语真的不一样**的东西：
+      汉字/喃字表记、方言音标行、量词、指针、多版词源、paronym 分区、关系两列网格。
    ⭐ 色相：vi 要与 en 蓝 / es 琥珀 / it 绿 / fr 紫 / de 绛红拉开 ⇒ 取**青**。
    ⚠️ 只给这门语言**真的不一样**的东西写规则，能用共用件的（`.badge` / `.sec-title`）
       不另起一份（`[[dict-labels-package]]` 同一条规矩的 CSS 版）。 */
@@ -3588,92 +3591,65 @@ button.brand:focus-visible {
 }
 
 .vi-entry {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
+  /* 2026-12-26（vi 美化，照其余九门）：不再用 flex gap —— 大板块走共用 `.entry-section`
+     的 28px，小板块（读音/指针/同形词）各自 margin-bottom 10px，
+     否则 `gap 18 + entry-section 28` 会在板块之间叠出 46px。
+     2026-12-28 用户定：量词、汉字表记移出词头下小板块，释义后各自成 `.entry-section`。 */
   /* 汉字/喃字表记要上衬线体：喃字笔画比汉字更密，无衬线里糊成一团 */
   --vi-han-font: 'Noto Serif CJK SC', 'Songti SC', 'SD Old Hangul', 'SD Rare Han', serif;
 }
 
-/* ---- 词头 ---- */
-.vi-head {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 10px;
+/* ---- 词头下的各小板块（读音 / 录音）----
+   2026-12-28 用户定：汉字表记从词头下移出，照 ko 在释义后独立成 `.entry-section` 板块；
+   同形词与 paronym 合并进底部「形近与同形」独立区块。指针区照 ja 紧凑行内。 */
+.vi-audios {
+  display: block;
+  margin-bottom: 10px;
 }
-
-.vi-word {
-  margin: 0;
-  font-size: 30px;
-  font-weight: 650;
-  color: var(--text);
-  /* 🔴 声调符**不许被行高压掉**：`ạ` 的点在基线下、`ấ` 的两层符号在上方，
-     越南语的字形上下都比拉丁语高一截，行高给紧了会被裁掉半个符号。 */
-  line-height: 1.45;
-}
-
-.vi-speak {
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text-secondary);
-  border-radius: 8px;
-  padding: 2px 7px;
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.vi-speak:hover {
-  background: var(--surface-hover);
-  color: var(--vi-accent);
-}
-
-.vi-syllables,
-.vi-notlemma {
-  font-size: 11px;
-  color: var(--text-tertiary);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 1px 7px;
-}
-
-/* ---- 区块标题（汉字表记 / 读音 / 例句 / 词源 / 量词 / 指针）---- */
-.vi-spellings,
-.vi-prons,
-.vi-audios,
-.vi-classifiers,
-.vi-pointers,
-.vi-examples-entry,
-.vi-etym {
+.vi-spellings {
   display: block;
 }
 
 /* 列表里的分隔符（`、` / `／`）。视图已经在数据侧插了它们 ——
    这里只负责**别让它们贴死**，并且比内容淡一档，视线落在词上不落在符号上。 */
-.vi-sep,
-.vi-rel-sep {
+.vi-sep {
   color: var(--text-tertiary);
   padding: 0 2px;
 }
 
-/* ---- 汉字/喃字表记 ---- */
+/* ---- 汉字/喃字表记（2026-12-28 用户定：2 列 = 类型 / 内容；只列有内容的行；带表格线）---- */
+.vi-spell-table {
+  border-collapse: collapse;
+  font-size: 14px;
+  line-height: 1.9;
+}
+.vi-spell-table th,
+.vi-spell-table td {
+  border: 1px solid var(--border);
+  padding: 4px 10px;
+  text-align: left;
+  vertical-align: top;
+}
+.vi-spell-table th {
+  font-weight: 600;
+  /* 2026-12-28 用户定：类型与内容颜色分开 —— 类型用蓝色、比内容略小略浅。 */
+  font-size: 12.5px;
+  color: var(--accent);
+  color: color-mix(in srgb, var(--accent) 72%, transparent);
+  white-space: nowrap;
+}
+.vi-spell-table td {
+  white-space: normal;
+}
+.vi-spell-more {
+  margin-left: 8px;
+}
 .vi-spelling-text {
   font-family: var(--vi-han-font);
-  font-size: 19px;
+  /* 2026-12-28 用户定：参考 ko 的汉字表记字号（15px / 500）。 */
+  font-size: 15px;
+  font-weight: 500;
   color: var(--vi-accent);
-}
-
-/* 每一条表记是一格（文字 ＋ 来源规则 ＋ 可信标记）。
-   `.vi-spelling-ok` 有意**不加任何视觉**：可信是默认，只有「未经核实」才该跳出来 ——
-   两边都加标记等于两边都不显眼。 */
-.vi-spelling {
-  display: inline-flex;
-  align-items: baseline;
-  margin-right: 10px;
-}
-
-.vi-spelling-ok {
-  /* 有意为空：可信是默认态，见上。 */
 }
 
 /* 🔴 **「未经核实」必须看得出来，而且不能看成错误。** W6：按码位推定的那
@@ -3685,13 +3661,7 @@ button.brand:focus-visible {
   border-bottom: 1px dashed #d9822b;
 }
 
-.vi-spelling-why,
-.vi-spelling-kind,
-.vi-pron-dialect,
-.vi-pron-composed,
-.vi-etym-src,
 .vi-etym-type,
-.vi-pointer-src,
 .vi-classifier-note {
   font-size: 11px;
   color: var(--text-tertiary);
@@ -3699,24 +3669,61 @@ button.brand:focus-visible {
   white-space: nowrap;
 }
 
-.vi-spelling-guess .vi-spelling-why,
-.vi-pron-composed {
-  color: #d9822b;
-}
-
-/* ---- 读音 ---- */
-.vi-pron {
-  display: inline-flex;
-  align-items: baseline;
+/* ---- 读音（2026-12-26 用户定：照**前 6 门** en/es/it/fr/pt/de 的 `.phonetic-btn` 胶囊）----
+   ⚠️ 与 ja/ko 的「左侧圆形按钮 + 内容行」不同：IPA 与喇叭在同一个药丸里。
+   2026-12-26 之前是 inline `<span class="vi-pron">` + 词头旁单独 ♪；2026-12-26 先改成
+   ja/ko 行式后被用户纠正：「发音按钮样式不对，和音标一起，应该按照前6门语言一样的样式」。
+   ⇒ `.phonetic-row` 里一颗颗 `.phonetic-btn`：主方言可点（`speak(word, vi-VN)`）、
+   其余方言 `is-static`（无喇叭）。W29 仍守：**不做按方言的 TTS**（只有第一颗可点）。
+   `.vi-reading-btn` 补长 IPA（8 音节词）在 375px 下可折行，不撑破整页。 */
+.vi-reading-btn {
+  max-width: 100%;
   flex-wrap: wrap;
-  gap: 4px;
-  margin-right: 14px;
+}
+.vi-reading-btn .phonetic-value {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
-.vi-ipa {
-  font-family: 'Charis SIL', 'Doulos SIL', 'Gentium Plus', 'SD Old Hangul', 'SD Rare Han', serif;
-  font-size: 15px;
-  color: var(--text-secondary);
+/* 读音各部分的即时悬浮说明（照 ja `.ja-tip` / ko `.ko-tip`；类名按语种分开）。 */
+.vi-tip {
+  position: relative;
+  cursor: default;
+}
+.vi-tip::after {
+  content: attr(data-tip);
+  /* 🔴 2026-12-26：默认 `display: none` —— `.vi-tip` 挂在角落里的「按音节拼写」上时，
+     那个 `opacity:0; visibility:hidden` 的伪元素仍然占布局盒 ⇒ 撑宽长读音行的
+     `.detail-column`（`gate:overflow` 在 8 音节长词上报整页 397px > 375px；
+     worst 元素为空正是因为出在伪元素上）。悬浮时才生成盒子。 */
+  display: none;
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  transform: translateX(-50%) translateY(2px);
+  width: max-content;
+  max-width: min(280px, 70vw);
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: var(--text);
+  color: var(--surface);
+  font-size: 11.5px;
+  font-weight: 400;
+  line-height: 1.5;
+  text-align: center;
+  white-space: normal;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.08s ease, transform 0.08s ease;
+  z-index: 20;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+}
+.vi-tip:hover::after {
+  display: block;
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(-50%) translateY(0);
 }
 
 /* 🔴 2026-11-24：录音从原生 `<audio controls>` 换成胶囊按钮（与其他九门统一）。
@@ -3742,141 +3749,56 @@ button.brand:focus-visible {
   margin-right: 8px;
 }
 
-/* ---- 义项 ---- */
-.vi-group {
-  border-top: 1px solid var(--border);
-  padding-top: 14px;
-}
-.vi-groups {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-}
-
-.vi-group:first-of-type {
-  border-top: 0;
-  padding-top: 0;
-}
-
-.vi-pos {
-  display: inline-block;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--vi-accent);
-  background: var(--vi-soft);
-  border-radius: 5px;
-  padding: 1px 7px;
-  margin-bottom: 8px;
-}
-
-.vi-senses {
-  margin: 0;
-  padding-left: 1.4em;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.vi-sense {
-  /* 🔴 释义三语各占一行 —— **不是 inline**。
-     源头一条义项常有中/英/越三份释义，inline 排下来会连成
-     `水water nước` 这种读不断句的东西。 */
-  line-height: 1.6;
-}
-
-.vi-zh,
-.vi-vi,
-.vi-en {
-  display: block;
-}
-
-.vi-zh {
-  color: var(--text);
-  font-size: 15px;
-}
-
-/* 「同汉字表记」—— W13：汉越词的正确对译就是它的汉字表记，
-   折叠成一句话而**不是隐藏**（隐藏反而更差，这一页仍然有中文释义）。
-   ⇒ 排成灰色小字，它是**说明**不是释义。 */
-.vi-zh-same {
-  font-size: 12px;
-  color: var(--text-tertiary);
-  font-style: italic;
-}
-
-.vi-en {
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-
-.vi-vi {
-  font-size: 13px;
-  color: var(--text-tertiary);
-}
-
-/* ---- 例句 ---- */
-.vi-example {
-  margin: 8px 0 0;
-  padding-left: 10px;
-  border-left: 2px solid var(--border);
-}
-
-.vi-example-text,
-.vi-example-zh,
-.vi-example-en,
-.vi-example-ref {
-  display: block;
-}
-
-/* 🔴🔴 **`pre-line` 不是排版偏好，是正确性。** 阶段 6e 的 prompt 规矩 2 要求
-   「原文几行、译文几行」，回归闸 P13 盯着它，`normalize_zh` 还为它做了确定性归一 ——
-   而 HTML 默认把 `\n` 塌成空格。少了这一条，670 条多行诗文（《翘传》的对句、
-   民歌的上下句、法条的分款）在页面上全是连排的一长串，**行对行的对应关系整个看不见**，
-   前面那一串功夫一点都落不到读者身上。 */
-.vi-example-text,
-.vi-example-zh {
+/* ---- 例句（中文译文多行保留换行；英文译文第三档）---- */
+.vi-entry .ex-vi,
+.vi-entry .ex-zh {
+  /* 🔴🔴 **`pre-line` 不是排版偏好，是正确性。** 阶段 6e 的 prompt 规矩要求
+     「原文几行、译文几行」，HTML 默认把 `\n` 塌成空格 ⇒ 670 条多行诗文
+     （《翘传》的对句、民歌的上下句、法条的分款）会连成一行。 */
   white-space: pre-line;
 }
 
-.vi-example-text {
-  font-size: 14px;
-  color: var(--text);
-}
-
-.vi-example-zh {
-  font-size: 13px;
+.ex-vi {
+  font-size: 13.5px;
+  line-height: 1.5;
   color: var(--text-secondary);
-  margin-top: 2px;
 }
 
 .vi-example-en {
+  display: block;
   font-size: 12px;
   color: var(--text-tertiary);
+  margin-top: 2px;
   white-space: pre-line;
 }
 
-/* 出处（W10）。**不许排在译文的位置上** —— 它是文献来源不是释义，
-   所以比译文更小更淡，并且另起一行。 */
-.vi-example-ref {
-  font-size: 11px;
-  color: var(--text-tertiary);
-  margin-top: 2px;
-  font-style: italic;
+/* ---- 关系行两列 grid（照 ja/ko）：标签列 / 目标列，换行后对齐第一个关系词。
+   分隔点跟在词后而不是行首（`::after`），换行时不会单独跑到下一行行首。 ---- */
+.vi-entry-relations .rel-kind,
+.vi-ortho .rel-kind {
+  margin-right: 10px;
+  /* 2026-12-28 用户定：两字标签（量词/缩写…）两端对齐到三字标签宽度 ——
+     「量」与「派」对齐、「词」与「词」对齐，中间留空。 */
+  min-width: 3em;
+  text-align: justify;
+  text-align-last: justify;
 }
-
-/* ---- 语义关系 ---- */
-.vi-rel {
-  margin-top: 6px;
+.vi-rel-row {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+  margin-top: 0;
   font-size: 13px;
-  line-height: 1.7;
+  line-height: 1.6;
 }
-
-.vi-rel-kind {
-  font-size: 11px;
-  font-weight: 600;
+.vi-rel-row > .vi-rel-targets { display: block; }
+.vi-rel-targets .rel-item + .rel-item::before { content: none; }
+.vi-rel-targets .rel-item::after {
+  content: '·';
+  margin-left: 4px;
   color: var(--text-tertiary);
-  margin-right: 6px;
 }
+.vi-rel-targets .rel-item:last-of-type::after { content: none; }
 
 .vi-link {
   border: 0;
@@ -3897,63 +3819,55 @@ button.brand:focus-visible {
   color: var(--text-secondary);
 }
 
-/* ---- 词源 ---- */
+/* ---- 词源（vi 词源同号下多版并印：中/英/越各一段，每段标来源版）----
+   `.etym-text` / `.etym-more-btn` 走共用件；这里只补「来源版」的间距。 */
 .vi-etym-text {
-  margin: 0 0 4px;
-  font-size: 13px;
-  line-height: 1.65;
-  color: var(--text-secondary);
+  margin: 0 0 6px;
 }
 
-/* B18 的落点：词源号与义项组对不上的 407 个词形，词源单独成区印在义项之后。
-   ⇒ 与上文拉开，并且不带「词源 N」的编号（那个号对不上，印出来会误导）。 */
-.vi-etym-orphan {
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px dashed var(--border);
-}
-
-/* ---- 指针（W15）---- */
-.vi-pointer {
-  margin: 0 0 4px;
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-
-.vi-pointer-text {
-  color: var(--text);
-}
-
-/* 🔴 这一页没有可出版义项时，**诚实说明为什么** —— 不是留一片空白。
-   实测 222 个空白页里 222 个在证据层都有指针义项（源头说了「X 是 Y 的异写」），
-   真正「源头也没给」的是 0 个。 */
-.vi-pointers-note {
-  margin: 6px 0 0;
-  font-size: 12px;
-  color: var(--text-tertiary);
-}
-
-/* ---- 量词（loại từ）---- */
-.vi-classifier {
-  font-size: 14px;
-}
-
-/* ---- 同形词出口 ---- */
-.vi-homographs {
-  font-size: 12px;
-  color: var(--text-tertiary);
-}
-
-@media (max-width: 560px) {
-  .vi-word {
-    font-size: 25px;
-  }
-}
-
-/* W15 的指针跳转按钮。⚠️ 与关系链接同用 `.vi-link` 的颜色和交互，
-   这里只加一点间距 —— `styles.css` 的总规矩：同一个视觉角色只许有一份声明。 */
-.vi-pointer-go {
+/* 词源类型徽标（汉越词 / 固有词 / 借词…）：排在词性标题旁边，用共用 `.badge` 规格。 */
+.vi-etym-type {
   margin-left: 6px;
+}
+
+/* VI 语种徽标（2026-12-26）：原文定义走共用 `.sense-src-lang` 徽标，底色/字色
+   照其余九门用本语种色（缺这条会退化成无底色的灰字 —— ko 契约闸逮过同形）。 */
+.sense-src[lang='vi'] .sense-src-lang {
+  background: var(--vi-soft);
+  color: var(--vi-accent);
+}
+
+/* ---- 指针（W15；2026-12-28 用户定向 ja `.ja-pointers` 对齐）----
+   紧凑行内：标题「异体」+ 目标（可点则 button）；标题胶囊/链接样式与 ja 共用声明。 */
+.vi-pointers {
+  margin-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  font-size: 13px;
+}
+.vi-pointer {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.vi-pointer-text {
+  color: var(--text-secondary);
+}
+
+/* ---- 形近与同形（2026-12-28 用户定 B：paronym + 同形词合并的独立区块）----
+   两行都走 `.rel-row.vi-rel-row`：形近词行用 ViRelationRow（`.rel-kind` = 形近词），
+   同形词行同样两列 grid（`.rel-kind` = 同形词）；行间距走共用 `.rel-groups`。 */
+
+/* W15 的指针跳转按钮：与 ja 指针目标 `.rel-link` 同款（accent + 点状下划线）。 */
+.vi-pointer-go {
+  margin-left: 0;
+  text-decoration: none;
+  border-bottom: 1px dotted color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.vi-pointer-go:hover {
+  text-decoration: none;
+  border-bottom-style: solid;
 }
 
 /* ============================================================================
@@ -4296,7 +4210,6 @@ html.anim-off *::after {
 .hide-examples .example-item,
 .hide-examples .example-list,
 .hide-examples .ru-example,
-.hide-examples .vi-example,
 .hide-examples .ex-more,
 .hide-examples .ru-more {
   display: none;
@@ -4315,7 +4228,6 @@ html.anim-off *::after {
 .hide-examples .examples-section .ex-more,
 .hide-examples .ru-examples-entry .ru-example,
 .hide-examples .ru-examples-entry .ru-more,
-.hide-examples .vi-examples-entry .vi-example,
 .hide-examples .vi-examples-entry .ex-more {
   display: revert;
 }

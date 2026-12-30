@@ -21,7 +21,9 @@ vi 那门的结论是「**判据一律 import 不重写**」，而它是栽了�
 import re
 import unicodedata as ud
 
-RULE_VER = "ru-crit-25"           # 判据版本。改判据必须同时改它（ko 的 W1 教训）
+RULE_VER = "ru-crit-26"           # 判据版本。改判据必须同时改它（ko 的 W1 教训）
+#   v25 → v26（2026-12-30）：zh 版双语格（俄文＋全角空格＋中文）切出俄文半边进出版正文
+#     （zh-edition-trad 5 条；G263 与其余四门同批修复）。
 #   v24 → v25（2026-11-11）：R16 `entry_class_rows`（⑪c）—— en 版 `class` 落 `entry_class` 表。
 #   v23 → v24（2026-11-11）：R3 例句那一半 —— `zh_simp_pairs` 括号整组定类、中性字符按方向归属、
 #     `1)` 分项编号、义项号截断、`@` 模板残渣整义项不收；`zh_simp_pub`／`zh_simp_zh_pub` 清私用区字形
@@ -2054,6 +2056,14 @@ def example_text_pub(src, text):
             keep.append(ln)
         t = "\n".join(keep).strip() or t
     t = _LEAD_MARK.sub("", t).strip() or t
+    # 2026-12-30 G263：zh 版例句有时把「俄文 + 全角空格 + 中文译文」挤在 text 一格
+    #   （例如 Он ～л и хо́лод и го́лод.　他过去挨饿受冻。）。读者只要俄文半边；
+    #   中文半边已单独在 example_gloss，不切会重复显示。只认「左有西里尔、右有汉字」。
+    if src.startswith("zh-edition"):
+        parts = [x.strip() for x in re.split(r"[\u3000]+", t, maxsplit=1)]
+        if len(parts) == 2 and _has_cyrillic(parts[0]) and re.search(r"[\u4e00-\u9fff]", parts[1]) \
+                and not _has_cyrillic(parts[1]):
+            t = parts[0].strip()
     if src == "zh-edition-simp":
         t = zh_simp_pub(t) or t
     if src == "fr-edition":

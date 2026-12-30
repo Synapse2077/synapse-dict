@@ -119,8 +119,11 @@ def split_text(src, raw):
     t = raw.strip()
     if src.startswith("zh-"):
         # 中文版把译文和原文挤在一格，用**全角空格**分隔（实测 3,667 条）
+        # 2026-12-30 G263：中文半边允许夹 `［구어］` 这类谚文用法标注
+        #   （`농민 출신　　［구어］庄稼底子` 3 条）—— 旧判据 is_zh 要求无谚文而切不开。
         parts = [x.strip() for x in re.split(r"　+", t, 1)]
-        if len(parts) == 2 and HANGUL.search(parts[0]) and is_zh(parts[1]):
+        if (len(parts) == 2 and HANGUL.search(parts[0]) and CJK.search(parts[1])
+                and not KANA.search(parts[1])):
             return parts[0], parts[1], None
         return t, None, None
     if src == "ja-edition":

@@ -35,6 +35,7 @@ from collections import Counter
 from pathlib import Path
 
 from infl_compose import compose, COMPOSE_TAGS
+from gloss_join import join_glosses
 
 import paths
 
@@ -430,7 +431,7 @@ def main(dump_infl=False):
                     if base not in rec["bases"]:
                         rec["bases"].append(base)
                 else:
-                    g = re.sub(r"\s+", " ", (s.get("glosses") or [""])[0]).strip()
+                    g = re.sub(r"\s+", " ", join_glosses(s.get("glosses") or [])).strip()
                     if not g or g in rec["real_seen"]:
                         continue
                     rec["real_seen"].add(g)

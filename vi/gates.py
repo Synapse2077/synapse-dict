@@ -137,6 +137,34 @@ GATES = [
             "⚠️ 依赖里带 `han_spelling` 是**有意的** —— Y5 的变异拿表记当素材。",
     ),
     dict(
+        name="搜索前缀缓存闸",
+        cmd="python3 -u vi/pipeline/build_search_prefix.py --verify",
+        mutate_why="G121 美化期间变异验证统一推迟；本闸做的是 100% 可逆回核（非抽样），"
+                   "本身已比抽样变异更强。",
+        file="vi/pipeline/build_search_prefix.py",
+        deps=frozenset({"dict", "search_prefix", "search_prefix_meta"}),
+        why="`search_prefix` 预计算表与实时查询逐位一致 + dict 指纹未陈旧（照 ko/ja 阶段 9）。",
+    ),
+    dict(
+        name="多词表达层闸",
+        cmd="python3 -u vi/tests/test_phrase_layer.py",
+        mutate_why="G121 美化期间变异验证统一推迟（2026-12-02 起）。",
+        file="vi/tests/test_phrase_layer.py",
+        deps=frozenset({"dict", "phrase", "phrase_gloss", "example", "example_gloss",
+                        "sense", "sense_gloss"}),
+        why="P2-vi 的 `phrase`/`phrase_gloss` 不变量：kind 值域、text_norm、可见行都有中文、"
+            "无 LLM 行（每一行都来自例句标签或词条，有出处）。",
+    ),
+    dict(
+        name="义项标签闸",
+        cmd="python3 -u vi/tests/test_sense_tags.py",
+        mutate_why="G121 美化期间变异验证统一推迟（2026-12-02 起）。",
+        file="vi/tests/test_sense_tags.py",
+        deps=frozenset({"sense", "sense_tag", "sense_src"}),
+        why="2026-12-26 `sense_tag` 落第一行（1,380 / 1,195 义项），"
+            "从 UNCLAIMED 毕业之后由本闸盯 bucket 值域、无空值、全部挂在可见义项上。",
+    ),
+    dict(
         name="查询计划闸",
         cmd="python3 -u vi/probes/query_plans.py",
         mutate="python3 -u vi/probes/query_plans.py --mutate",
@@ -144,7 +172,8 @@ GATES = [
         deps=frozenset({"dict", "entry", "sense", "sense_gloss", "sense_relation",
                         "pronunciation", "etymology", "example", "example_gloss",
                         "audio", "han_spelling", "nom_spelling", "noun_classifier",
-                        "sense_src"}),
+                        "sense_src", "sense_tag", "phrase", "phrase_gloss",
+                        "search_prefix", "search_prefix_meta"}),
         why="**展示层真正跑的 15 条查询，走的是索引还是全表扫**。判据从 "
             "`vietnamese.ts` **原文抠**（抠不到或多出来没登记都直接红 —— 闸自己的闸）。"
             "🔴 它当场逮到两个真缺陷：**W15 的指针查询 `SCAN sense_src`**（136,034 行，"
@@ -173,7 +202,7 @@ GATES = [
         deps=frozenset({"dict", "entry", "sense", "sense_gloss", "sense_relation",
                         "pronunciation", "etymology", "example", "example_gloss",
                         "audio", "han_spelling", "nom_spelling", "noun_classifier",
-                        "sense_src"}),
+                        "sense_src", "sense_tag", "phrase", "phrase_gloss"}),
         why="**把 `VietnameseEntryView` 渲染成静态 HTML，断言可见文字**。"
             "⭐ `[[it-display-layer-stage8]]`：接上展示层是独立一道闸 —— "
             "vi 这一轮它当天兑现了 8 次，全是数据层十一道闸报绿时逮到的。"
@@ -321,7 +350,7 @@ GATES = [
 #    光写一句「以后再说」＝ ja 的 `sense_tag` 空了整个项目而阶段表全 ✅。
 _LATER = "（0 行）。落第一行之前必须先登记一道闸 —— 要验的是覆盖率与内容对不对，不是行数。"
 UNCLAIMED = {
-    "sense_tag":        "义项标签" + _LATER,
+    # 2026-12-26：`sense_tag` 落第一行（1,380），豁免失效 ⇒ 已登记「义项标签闸」。
     "etymology_gloss":  "词源正文的中文" + _LATER,
     "field_src":        "字段来源登记" + _LATER,
 }

@@ -52,7 +52,8 @@ import json
 import sqlite3
 
 import paths
-from criteria import NOT_A_WORD, norm_ko
+from criteria import NOT_A_WORD, norm_ko, is_pointer_sense, is_hanja_reading_sense
+from gloss_join import join_glosses
 
 f = lambda n: format(n, ",")
 
@@ -116,11 +117,26 @@ def _op(p, gz):
             else open(p, "rt", encoding="utf-8"))
 
 
+def sense_text(name, pos, se):
+    """取法与落库侧一致（B54，2026-12-29）：
+    · en-edition 的**出版义项**（非指针、非 syllable）多行 gloss 已在库里合并成一条
+      ⇒ 比对口径也用 `join_glosses`；
+    · 其余（指针 / syllable / 别的版）仍取 `glosses[-1]`，与 `build_sense_layer` /
+      `intake_editions` 落 `sense_src.text` 的取法一致。"""
+    g = se.get("glosses") or []
+    if not g:
+        return ""
+    if (name == "en-edition" and not is_pointer_sense(se)
+            and not is_hanja_reading_sense(pos)):
+        return join_glosses(g).strip()
+    return (g[-1] or "").strip()
+
+
 def dump_senses():
     """→ {版: {(归一词形, 义项文本)}}。
 
-    🔴 取法必须与落库侧一致：
-      · gloss 取 `glosses[-1]`（层级 gloss 的末项＝本义）—— `sense_src.text` 存的就是它
+    🔴 取法必须与落库侧一致（`sense_text`）：
+      · 出版义项多行 gloss 取合并文本；指针/汉字音/别的版取 `glosses[-1]`
       · **不排除指针义项** —— ko 的证据层全收（见文件头）
       · 排除 `pos ∈ NOT_A_WORD`（import 自 `criteria`，不重抄）
     """
@@ -139,10 +155,11 @@ def dump_senses():
                 if not w:
                     continue
                 nw = norm_ko(w)
+                praw = o.get("pos") or ""
                 for se in o.get("senses") or []:
-                    g = se.get("glosses") or []
-                    if g and (g[-1] or "").strip():
-                        s.add((nw, g[-1].strip()))
+                    txt = sense_text(name, praw, se)
+                    if txt:
+                        s.add((nw, txt))
         out[name] = s
         print("   %-18s 源头义项二元组 %s" % (name, f(len(s))), flush=True)
     return out
@@ -189,7 +206,6 @@ def mutate(which, have, src):
         en = list(src["en-edition"])[:100]
         have -= set(en)
     elif which == "M2":
-        from criteria import is_pointer_sense
         keep = {}
         for name, p, gz in SRC:
             s2 = set()
@@ -205,10 +221,12 @@ def mutate(which, have, src):
                     if not w:
                         continue
                     nw = norm_ko(w)
+                    praw = o.get("pos") or ""
                     for se in o.get("senses") or []:
-                        g = se.get("glosses") or []
-                        if g and (g[-1] or "").strip() and not is_pointer_sense(se):
-                            s2.add((nw, g[-1].strip()))
+                        if not is_pointer_sense(se):
+                            txt = sense_text(name, praw, se)
+                            if txt:
+                                s2.add((nw, txt))
             keep[name] = s2
         src = keep
     elif which == "M3":

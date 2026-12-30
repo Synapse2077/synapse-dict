@@ -66,6 +66,16 @@ def rd(p):
             yield json.loads(line)
 
 
+# 2026-12-30（G261，用户指 `bay` 例句归属错）：源头 vi-edition `bay` 名词第 4 个义项
+#   `Mày.`（眉毛）挂着两条人称代词例句 `Tụi bay uống dữ quá.` / `Mẹ con nhà bay.`
+#   —— 这两句的 `bay` 是代词「你们（卑称）」（zh-edition 的独立义项 `你们（卑称）`）。
+#   例句语义上属于代词义项，不是眉毛；映射只写在这里，收割器与闸共用同一份
+#   （与 W25 的 `merged_sense_map` 同一条路：改收割器，不改库 —— 外锚闸按同一份重算）。
+EX_SENSE_REMAP = {
+    ("vi", "bay", "noun", "0", 3): ("zh", "bay", "unknown", "0", 8),
+}
+
+
 def sense_index(con):
     """→ ({(版,词,词性,词源号,si): sense_id}, {同键: 这个键在 sense_src 里有几行})
 
@@ -94,6 +104,11 @@ def sense_index(con):
         groups[k] += 1
         if s is not None and k not in sid:
             sid[k] = s
+    for src_k, dst_k in EX_SENSE_REMAP.items():
+        if src_k in groups:
+            if dst_k not in sid:
+                raise SystemExit("🔴 EX_SENSE_REMAP 的目标义项不存在：%r" % (dst_k,))
+            sid[src_k] = sid[dst_k]
     return sid, groups
 
 

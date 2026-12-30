@@ -73,7 +73,7 @@ from fix_example_near_dup import same_sentence   # noqa: E402
 import example_tags as _xt                       # noqa: E402  B31
 _SAME_SQL = "same_sentence(text)"
 from ingest_audio import region_of as audio_region    # noqa: E402
-from ingest_examples import clean_bold                # noqa: E402
+from ingest_examples import clean_bold, split_zh_bilingual   # noqa: E402
 from ingest_relations import SEM, SKIP                # noqa: E402
 from link_table_forms import BARE_TABLE_CELL          # noqa: E402
 from translate_examples import is_formula             # noqa: E402
@@ -359,6 +359,11 @@ def build(con):
     add("F", "F10 例句标签值域外或乱序（B31）", sum(1 for v in _tg if _xt.bad_tag_value(v)))
     add("F", "F11 例句标签少了（B31，少于 example_tags.EXPECT_TAGGED）",
         max(0, _xt.EXPECT_TAGGED - len(_tg)))
+    # G263（2026-12-30）：zh-edition 例句格还夹着「葡语　中文」双语整格（页面重复显示）
+    add("F", "F12 🔴 zh-edition 双语格残留（G263：葡语例句格还夹着全角空格＋中文半句）",
+        sum(1 for (t,) in con.execute(
+            "SELECT text FROM example WHERE src='zh-edition' AND COALESCE(hidden,0)=0")
+            if split_zh_bilingual("zh", t) != t))
     add("F", "F5 example.word 不在 dict",
         q1("SELECT COUNT(*) FROM (SELECT DISTINCT word FROM example "
            "EXCEPT SELECT word FROM dict)"))

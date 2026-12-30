@@ -50,6 +50,7 @@ sys.path.insert(0, str(ROOT / "probes"))
 import dbtool   # noqa: E402
 import paths    # noqa: E402
 from build import POS_MAP                                   # noqa: E402
+from gloss_join import join_glosses                         # noqa: E402
 from intake_edition_words import EDITIONS, clean_head, opener   # noqa: E402
 
 f = lambda n: format(n, ",")
@@ -107,7 +108,7 @@ def is_real_sense(s):
         return False
     if "form-of" in (s.get("tags") or []):
         return False
-    return bool((s.get("glosses") or [""])[0].strip())
+    return bool(join_glosses(s.get("glosses") or []).strip())
 
 
 def scan(edition, targets):
@@ -138,7 +139,7 @@ def scan(edition, targets):
             for i, s in enumerate(e.get("senses") or []):
                 if not is_real_sense(s):
                     continue
-                out[w].append(((s.get("glosses") or [""])[0].strip(),
+                out[w].append((join_glosses(s.get("glosses") or []).strip(),
                                pos_raw, s.get("tags") or [], seq, i))
                 stat["真释义"] += 1
             if out.get(w):

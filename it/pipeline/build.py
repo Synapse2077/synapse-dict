@@ -33,6 +33,7 @@ from pathlib import Path
 from infl_compose import compose, COMPOSE_TAGS
 
 import paths
+from gloss_join import join_glosses
 import legacy_guard
 legacy_guard.frozen(__name__, __file__)   # 七月流水线，已跑完；重跑会覆盖其后的修复
 
@@ -410,7 +411,7 @@ def main(dump_infl=False):
                     if base not in rec["bases"]:
                         rec["bases"].append(base)
                 else:
-                    g = re.sub(r"\s+", " ", (s.get("glosses") or [""])[0]).strip()
+                    g = re.sub(r"\s+", " ", join_glosses(s.get("glosses"))).strip()
                     if not g or g in rec["real_seen"]:
                         continue
                     rec["real_seen"].add(g)

@@ -22,10 +22,12 @@
 
 ═══ 🔴 三个韩语特有的处理 ═══
 
-① **层级 gloss**：5,858 条义项有 2 个 gloss（`glosses[0]` 是上位义、`glosses[-1]` 才是
-   本义），2 条有 3 个。**两个都要存**（`seq` 区分）——
-   `PLAYBOOK` 5.5 判据②：送模型翻译时不带上位义，`teléfono` 的 `mobile phone`
-   会被译成孤零零的「手机」。丢掉上位义＝阶段 5 花钱时再也找不回来。
+① **多行 gloss**：5,858 条义项有 2 个 gloss，2 条有 3 个。
+   ~~原来按行拆成多条 `sense_gloss(seq=j)`~~ —— 2026-12-29（B54/G256）改为
+   **同一源 sense 合并成一条完整释义**（`gloss_join.join_glosses`，与
+   vi/es/it/fr/pt/de 同一规则）；`korean.ts` 以前只取 `ORDER BY seq LIMIT 1`
+   把 `乫` 的第二行地名整个丢了。指针义项与 `pos=syllable`（汉字音）不进出版层，
+   它们的证据层文本仍取 `glosses[-1]`（`build_hanja_reading` 的解析口径不变）。
 
 ② 🔴🔴 **`pos_raw='syllable'` 的义项整批不进出版层 —— 它们是一张音→字对照表**
 
@@ -82,6 +84,7 @@ import sqlite3
 #    各有一份（当时三份一样，但三份一定会漂，而闸正要靠它）。
 #    `[[refactor-mindset-code-quality]]`／外锚闸必须 import 收词器用的那一份。
 from criteria import is_pointer_sense, is_hanja_reading_sense  # noqa: F401
+from gloss_join import join_glosses
 
 import dbtool
 import paths
@@ -144,15 +147,17 @@ def scan(indict, inentry):
                 rank_of[wid] += 1
                 sid_placeholder = len(senses)   # 先占位，插库后换成真 id
                 senses.append((wid, eid, rank_of[wid], se.get("pos") or praw))
-                # 文本层：层级 gloss 两条都存，`seq` 区分（0=上位义 … 末=本义）
-                for j, txt in enumerate(g):
-                    glosses.append((sid_placeholder, "en", "definition", j, txt, SRC))
+                # 文本层：同一源 sense 的多行 gloss 合并成一条完整释义（B54）
+                glosses.append((sid_placeholder, "en", "definition", 0,
+                                join_glosses(g), SRC))
                 if len(g) > 1:
-                    stat["层级 gloss（≥2 层）"] += 1
+                    stat["多行 gloss（合并）"] += 1
                 stat["出版义项"] += 1
             # ── 证据层：**全收**，不做裁决 ──
+            # 出版义项的证据文本与出版层同口径（合并）；指针/汉字音保持 `glosses[-1]`
+            ev_text = join_glosses(g) if (not ptr and not meta) else g[-1]
             srcs.append((wid, sid_placeholder, SRC,
-                         "%s#%d" % (eref, i), "en", g[-1],
+                         "%s#%d" % (eref, i), "en", ev_text,
                          json.dumps(se.get("tags") or [], ensure_ascii=False)
                          if se.get("tags") else None))
             stat["证据层"] += 1
