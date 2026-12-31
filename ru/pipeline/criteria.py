@@ -21,7 +21,7 @@ vi 那门的结论是「**判据一律 import 不重写**」，而它是栽了�
 import re
 import unicodedata as ud
 
-RULE_VER = "ru-crit-26"           # 判据版本。改判据必须同时改它（ko 的 W1 教训）
+RULE_VER = "ru-crit-30"           # 判据版本。改判据必须同时改它（ko 的 W1 教训）
 #   v25 → v26（2026-12-30）：zh 版双语格（俄文＋全角空格＋中文）切出俄文半边进出版正文
 #     （zh-edition-trad 5 条；G263 与其余四门同批修复）。
 #   v24 → v25（2026-11-11）：R16 `entry_class_rows`（⑪c）—— en 版 `class` 落 `entry_class` 表。
@@ -550,7 +550,7 @@ def _single(tags, values, norm=None):
     """从 tags 里取这一组的值。**多值就返回 None** —— 落列的列不许塞组合值。
 
     🔴 返回 None 的那些**不是丢掉了**：调用方要把它们落进
-       `sense_tag(bucket='grammar')`。两条路都走，列上只放互斥单值。
+       `sense_tag(kind='grammar')`。两条路都走，列上只放互斥单值。
        （`SCHEMA` §10.4.1：塞进单列就要发明一套编码，而发明的编码既失真、
          又会变成第二份真值。）
     """
@@ -559,25 +559,34 @@ def _single(tags, values, norm=None):
 
 
 def entry_grammar(e):
-    """→ (dict 四个落列的值, 落行的那些)。
+    """→ (dict 四个落列的值, entry 级落行的那些)。
 
-    取值范围是 **词级 `tags` ∪ 各义项 `tags`** ——
+    列（aspect/gender/animacy/declension）取值范围仍是 **词级 `tags` ∪ 各义项 `tags`** ——
     ru 版把它们放词级（131,683 条 gender），en 版放义项级（53,768 条）。
     🔴 只读一边会整版漏掉（与 `form_of` 同一个形状）。
+
+    🔴🔴 2026-12-31 ru-crit-29：**行级标签只取词级 `e.tags`，不再并各义项 `tags`**。
+       旧版把整条 entry 的所有义项 tag 并起来，再由 sense_layer 挂到**每条**义项上：
+       `шить`（en-edition）义项 0 是 transitive、义项 1 是 intransitive，结果两条义项
+       都挂上 transitive + intransitive。en/zh 版的语法标签本来就是**义项级**的，
+       `sense_tags(s)` 已逐义项落；这里只该拿词级（ru 版）的那些。
     """
-    tags = list(e.get("tags") or [])
+    all_tags = list(e.get("tags") or [])
     for s in e.get("senses") or []:
-        tags += list(s.get("tags") or [])
+        all_tags += list(s.get("tags") or [])
     cols = {
-        "aspect": _single(tags, ASPECT_VALUES, ASPECT_NORM),
-        "gender": _single(tags, GENDER_VALUES),
-        "animacy": _single(tags, ANIMACY_VALUES),
-        "declension": _single(tags, DECLENSION_VALUES),
+        "aspect": _single(all_tags, ASPECT_VALUES, ASPECT_NORM),
+        "gender": _single(all_tags, GENDER_VALUES),
+        "animacy": _single(all_tags, ANIMACY_VALUES),
+        "declension": _single(all_tags, DECLENSION_VALUES),
     }
-    # 落行的：① 本来就多值的 transitivity / number；② 上面因多值而落空的那些
+    # 落行的：① 本来就多值的 transitivity / number；② 上面因多值而落空的那些。
+    # 只取词级 tags（见 docstring）。
     rows = []
-    for t in sorted(set(tags)):
+    for t in sorted(set(e.get("tags") or [])):
         n = ASPECT_NORM.get(t, t)
+        if n in _STRUCTURED_DUP_TAGS:
+            continue                # 结构化字段管；不再落 sense_tag（ru-crit-30）
         if n in ("transitive", "intransitive", "reflexive", "pronominal",
                  "impersonal", "ditransitive",
                  "singular", "plural", "plural-only", "uncountable", "countable",
@@ -1572,8 +1581,60 @@ def sense_text(glosses):
     return out
 
 
-# 义项级 tags 里**语法性**的那些（照 §C 完整值域逐个挑）。其余是语体/地域/语义标签 ⇒ `label`。
-# ⚠️ 这张表决定 bucket，不决定收不收 —— 漏挑一个只是把它放进 `label`，**不丢**。
+# ═══ 义项标签五桶（2026-12-31 ru-crit-28：对齐其余八门的 kind 结构）═══════════
+# 其余八门的 `sense_tag` 用 (sense_id, kind, value) 且 kind 只有
+#   register / usage / region / topic / grammar
+# 五个值；ru 原来用 `bucket` + label/topic/grammar/raw 四个值（label 把语域、用法、
+# 地区、语法、领域全混在一起）。这里和 DB 迁移共用同一套判据，**唯一一份**：
+#   · grammar  → 原 GRAMMAR_TAGS ＋ 原挤在 label 里的词性／形态／语法值（_GRAMMAR_FROM_TAGS）
+#   · usage    → 语义/用法限定（转义、字面、比喻、也/通常…）
+#   · region   → 地名／地域
+#   · topic    → 领域／文化／宗教／语言（原来在 label 里的那批）
+#   · register → 其余语域/年代/评价/行业语（默认桶，漏挑一个只是进 register，**不丢**）
+# `raw_tags` 不再进 sense_tag（其余八门不存 raw_tags；10,446 行落
+#   `data/work/ru/sense_tag_raw_dropped.tsv` 留档，迁移脚本 `ru/fixes/migrate_sense_tag_kinds.py`）。
+TAG_KINDS = frozenset({"register", "usage", "region", "topic", "grammar"})
+USAGE_TAGS = frozenset({
+    "figuratively", "broadly", "literally", "idiomatic", "metonymically",
+    "specifically", "proverbial", "onomatopoeic", "general", "subjective",
+    "negative", "emphatic", "mildly", "also", "usually", "often", "sometimes",
+    "especially", "possibly", "including", "physical", "material", "concrete",
+})
+REGION_TAGS = frozenset({
+    "Ukraine", "Russia", "Southern", "Northern", "Central-Asia", "Saint-Petersburg",
+    "Germany", "Pskov", "US", "UK", "Kursk", "Crimea", "Austria", "Moscow",
+    "Smolensk", "Perm", "Novgorod", "Israel", "Bern", "Australia", "Oryol",
+    "Nizhegorod", "Kaluga", "Japan", "Iran", "Canada", "Brest", "Armenia",
+    "Arkhangelsk", "Thailand", "Switzerland", "Riau", "Peru", "New-Zealand",
+    "London", "Kent", "Italy", "Ireland", "India", "Georgia", "East", "Eastern",
+    "Czech-Republic", "China", "British", "Aragón", "Amur", "Jáva", "North",
+    "Northwestern", "Western", "SP", "Min",
+})
+TOPIC_TAGS = frozenset({
+    "anatomy", "rhetoric", "Greek", "Biblical", "Roman", "Judaism", "Norse",
+    "Ancient-Rome", "Hinduism", "Marxism", "Jewish", "Japanese", "Nazism",
+    "Egyptian", "Protestant", "Mormonism", "Latin", "Jainism", "Catholic",
+    "Gothic", "Arabic", "English", "Armenian", "Azerbaijani", "Iranian",
+    "Chinese", "Russian", "Canadian-English",
+})
+_GRAMMAR_FROM_TAGS = frozenset({
+    "adverb", "abbreviation", "adjective", "nominalized", "morpheme", "letter",
+    "lowercase", "uppercase", "by-personal-gender", "stative", "no-genitive",
+    "invariable", "numeral", "pronoun", "person", "interjection", "ambitransitive",
+    "term-of-address", "semelfactive", "prefix-usage", "noun", "no-perfect", "verb",
+    "relative", "perfect", "particle", "parenthetic", "ordinal", "definite",
+    "capitalized", "ablative", "reduced", "pronominal-adverb", "nominal", "no-plural",
+    "gerund", "ergative", "stressed", "potential", "in-compounds", "gender-neutral",
+    "definitive", "concessive", "completive", "augmentative", "article", "allative",
+    "adjectival", "addressee-masculine", "absolute", "without-noun", "with-negation",
+    "unstressed", "word-formation", "symbol", "stressed-preposition", "soft",
+    "prospective", "postpositional", "positive", "paucal", "name", "intensifier",
+    "inclusive", "imperfect", "imperative-only", "hard", "habitual", "frequentative",
+    "ellipsis", "distal", "diacritic", "demonym", "common-gender", "causative",
+    "affirmative", "adessive", "absolutive", "abessive", "diminutive",
+    "diminutive-affectionate", "agent",
+})
+# 义项级 tags 里**语法性**的那些（照 §C 完整值域逐个挑）。
 GRAMMAR_TAGS = frozenset({
     # 格／数／人称／时／式／态／体
     "nominative", "genitive", "dative", "accusative", "instrumental", "prepositional",
@@ -1592,19 +1653,34 @@ GRAMMAR_TAGS = frozenset({
     "plural-normally", "in-plural", "collective", "predicative", "relational",
     "attributive", "no-comparative", "noun-from-verb", "abstract-noun",
     "demonstrative", "interrogative", "indefinite", "possessive",
-})
+}) | _GRAMMAR_FROM_TAGS
 _STRUCTURAL_TAGS = frozenset({"form-of", "alt-of"})   # 指针的结构标记，不是标签
+# 2026-12-31 ru-crit-30：性别/有生性已经是 entry.gender / entry.animacy 结构化字段（多值落列时
+# 也不再复制成 sense_tag；其他语言的 sense_tag 不放这类值）⇒ sense_tag 不再收这 6 个值。
+_STRUCTURED_DUP_TAGS = frozenset({"masculine", "feminine", "neuter", "common",
+                                  "animate", "inanimate"})
+
+
+def tag_kind(t):
+    """源 tag / 历史 label 值 → 五桶之一。迁移脚本与 sense_tags 共用这一份。"""
+    if t in GRAMMAR_TAGS:
+        return "grammar"
+    if t in USAGE_TAGS:
+        return "usage"
+    if t in REGION_TAGS:
+        return "region"
+    if t in TOPIC_TAGS:
+        return "topic"
+    return "register"
 
 
 def sense_tags(s):
-    """一条源义项 → `[(bucket, value)]`。源头原词，不改写。"""
+    """一条源义项 → `[(kind, value)]`。源头原词，不改写；raw_tags 不再收（见上）。"""
     out = []
     for t in s.get("tags") or []:
-        if t in _STRUCTURAL_TAGS:
+        if t in _STRUCTURAL_TAGS or t in _STRUCTURED_DUP_TAGS:
             continue
-        out.append(("grammar" if t in GRAMMAR_TAGS else "label", t))
-    for t in s.get("raw_tags") or []:
-        out.append(("raw", t))
+        out.append((tag_kind(t), t))
     for t in s.get("topics") or []:
         out.append(("topic", t))
     return out
@@ -1652,12 +1728,22 @@ def sense_hidden_why(lang, text, src=None):
 
 def zh_publish_text(text, src):
     """zh 出版文本（`sense_gloss.text`）。洗得出释义 ⇒ 洗后的；否则（藏着的、或 zh-t 的 real 桶）⇒ 最小清洗。
-    ⚠️ 与 `sense_hidden_why` 同一套分流 —— 两个函数对「这条走不走 R3 清洗」必须一致。"""
+    ⚠️ 与 `sense_hidden_why` 同一套分流 —— 两个函数对「这条走不走 R3 清洗」必须一致。
+    2026-12-31（ru-crit-27）：`〈口〉〈旧〉…` 受控标签转进 sense_tag 后，出版正文里剥掉：
+    认得出的剥掉，认不出的改中文括号（不再留 `〈〉`）；剥完无汉字时回退成全括号（保住 E14）。"""
+    from pipeline.zh_gloss_tags import parse_markers
+
+    def _strip_tags(t):
+        # 2026-12-31 第二轮：认得出的标记转标签/剥掉，认不出的改中文括号（不再留〈〉）；
+        # 剥完无汉字时 parse_markers 自己回退成全括号，保住 E14。
+        nt, _tags = parse_markers(t)
+        return nt
+
     if src == "zh-edition-simp" or (src == "zh-edition-trad" and zh_gloss_kind(text) == "mixed"):
         out, _k = zh_paper_clean(text, src)
         if out:
-            return out
-    return zh_gloss_tidy(text)
+            return _strip_tags(out)
+    return _strip_tags(zh_gloss_tidy(text))
 
 
 _WIKI_LIST = re.compile(r"^[#*]+[:*]*\s*")

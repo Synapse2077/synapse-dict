@@ -241,7 +241,7 @@ GATES = [
         # 渲染读的是全部内容层 ＋ 展示层源码（源码改动由闸文件哈希/变异台账盯，不在 deps 里）
         deps=frozenset({"dict", "entry", "stress", "inflection", "pronunciation", "sense", "sense_src",
                         "sense_gloss", "sense_tag", "example", "example_gloss", "sense_relation", "audio",
-                        "etymology"}),
+                        "etymology", "phrase", "phrase_gloss"}),
         why="阶段 9b。**用真服务数据渲染 `RussianEntryView`、断言读者看见什么**（21 条＋11 条变异）。"
             "⭐ 逮到的方式只有一个：把数据渲染出来读 —— 9a 第一次渲染就逮到四个（同形异重音并组／指针目标带重音解析不到／"
             "en 版变格表混着旧正字法与相关词 ⇒ 认不出是名词表／标签漏键）。"

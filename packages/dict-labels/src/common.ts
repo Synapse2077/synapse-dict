@@ -556,6 +556,12 @@ export const SRC_LABELS: Record<string, { short: string; long: string; trusted: 
     long: '来自维基词典例句上标注的「歌谣」标签',
     trusted: true,
   },
+  // 2026-12-30 ru 美化：relations 里的谚语（「词汇关系」拆到「短语与习语」）
+  'relation:proverb': {
+    short: '词典关系',
+    long: '来自维基词典「谚语」关系（原在词汇关系区）',
+    trusted: true,
+  },
 };
 
 /** 出处 → 展示用信息。**未知出处不编造名字**，原样回显那个值并当作"不可信"。 */

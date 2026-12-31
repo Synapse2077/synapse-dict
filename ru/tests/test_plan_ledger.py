@@ -237,7 +237,8 @@ FILES = {
     "9": [("服务层", "packages/dict-core/src/russian.ts"),
           ("映射表", "packages/dict-labels/src/ru.ts"),
           ("展示层契约闸", "apps/web/src/contract-check-ru.tsx"),
-          ("查询计划闸", "ru/probes/query_plans.py")],
+          ("查询计划闸", "ru/probes/query_plans.py"),
+          ("多词表达导入", "ru/pipeline/ingest_phrase_table.py")],
     "8": [("外锚闸（九层 vs dump，三向恒等）", "ru/tests/test_dump_anchor.py"),
           ("回归闸（每次写库自动跑）", "ru/tests/test_no_regression.py")],
     "6d": [("翻译与回收", "ru/pipeline/translate_examples.py"),
@@ -703,10 +704,10 @@ def v11(con):
 
     阶段 1 的 `criteria.entry_grammar()` 返回两份：落列的四个（已进 `entry`）和
     **落行的那些**（`transitive`／`plural-only`／`semelefactive`…）。
-    后者的家是 `sense_tag(bucket='grammar')`，而 `sense` 层要到阶段 5 才有
+    后者的家是 `sense_tag(kind='grammar')`，而 `sense` 层要到阶段 5 才有
     ⇒ 这一步它们**一条都没落库**（已存档进 `data/work/ru/stage1_grammar_rows.json`）。
 
-    ⇒ 锁：**`sense` 一非空而 `sense_tag` 里还没有 `bucket='grammar'` 的行就判红。**
+    ⇒ 锁：**`sense` 一非空而 `sense_tag` 里还没有 `kind='grammar'` 的行就判红。**
       `[[dont-say-source-lacks-what-we-skipped]]`：「源头没有」和「我们没抽」
       要在结构上分开 —— 这一批是**我们还没抽**，而没有锁它就会变成「源头没有」。
 
@@ -718,12 +719,12 @@ def v11(con):
     """
     try:
         ns = con.execute("SELECT COUNT(*) FROM sense").fetchone()[0]
-        ng = con.execute("SELECT COUNT(*) FROM sense_tag WHERE bucket='grammar' "
+        ng = con.execute("SELECT COUNT(*) FROM sense_tag WHERE kind='grammar' "
                          "AND (src LIKE 'entry:%' OR src LIKE '%+entry')").fetchone()[0]
     except sqlite3.Error as e:
         return [("V11", "R11 的锁查不了：%s" % e)]
     if ns and not ng:
-        return [("V11", "🔴🔴 `sense` 已经有 %s 行，而 **entry 级出处**的 `sense_tag(bucket='grammar')` "
+        return [("V11", "🔴🔴 `sense` 已经有 %s 行，而 **entry 级出处**的 `sense_tag(kind='grammar')` "
                  "是 0 —— **R11 的锁到期了／搬进来的那批整批消失了**：阶段 1 算出来的那批落行语法标签"
                  "（存档在 `data/work/ru/stage1_grammar_rows.json`）该搬进库了"
                  % format(ns, ","))]
@@ -1005,7 +1006,7 @@ def mutate():
             #    · 未结清（真库里还没有 entry 级出处的 grammar）：插一行 sense ⇒ 必须红（上面已插）
             #    · 已结清：在副本里**删掉 entry 级出处的那批** ⇒ 必须红
             rc = sqlite3.connect("file:%s?mode=ro" % real, uri=True)
-            settled = rc.execute("SELECT COUNT(*) FROM sense_tag WHERE bucket='grammar' AND "
+            settled = rc.execute("SELECT COUNT(*) FROM sense_tag WHERE kind='grammar' AND "
                                  "(src LIKE 'entry:%' OR src LIKE '%+entry')").fetchone()[0] > 0
             rc.close()
             if settled:

@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """补俄语缺口义项的中文释义：只翻 sense_tag(raw) 里的真正释义（2026-12-21）。
 
-399 条无中文义项里，177 条的真实释义躺在 `sense_tag(bucket='raw')`，gloss 只有
+399 条无中文义项里，177 条的真实释义原来躺在 `sense_tag(bucket='raw')`，gloss 只有
 `разг.` 等标签；本脚本只把这 177 条 raw 释义译成中文。
+2026-12-31：raw 桶随五桶对齐退役，原 raw 行留档在 `data/work/ru/sense_tag_raw_dropped.tsv`，
+本脚本改读那份留档（已补过，现在 pool() 应为 0 条）。
 
 用法：
     python3 -u ru/fixes/fill_gap_zh.py --run
@@ -50,21 +52,30 @@ SYS = """你在把俄语/英语词典释义翻译成中文，用于一部给中�
 输出 JSON 对象，键是 `id` 字符串，值是 {"zh": "<中文释义>"}；每个 id 都必须有键，只输出 JSON，不要解释。"""
 
 
+RAW_LEDGER = paths.WORK / "sense_tag_raw_dropped.tsv"
+
+
 def pool():
     con = sqlite3.connect("file:%s?mode=ro" % paths.DB, uri=True)
     rows = con.execute("""
-        SELECT s.id, d.word, COALESCE(d.pos,''), t.value
+        SELECT s.id, d.word, COALESCE(d.pos,'')
           FROM sense s JOIN dict d ON d.id=s.word_id
-          JOIN sense_tag t ON t.sense_id=s.id AND t.bucket='raw'
-         WHERE COALESCE(t.value,'')<>''
-           AND NOT EXISTS(SELECT 1 FROM sense_gloss z
+         WHERE NOT EXISTS(SELECT 1 FROM sense_gloss z
                             WHERE z.sense_id=s.id AND z.lang='zh'
                               AND COALESCE(z.text_pub,z.text,'')<>'')
          ORDER BY s.id
     """).fetchall()
     con.close()
-    return [{"id": str(sid), "word": w, "pos": pos, "src": t, "src_lang": "ru"}
-            for sid, w, pos, t in rows]
+    raw = {}
+    if RAW_LEDGER.exists():
+        with RAW_LEDGER.open(encoding="utf-8") as f:
+            next(f, None)
+            for line in f:
+                parts = line.rstrip("\n").split("\t")
+                if len(parts) >= 2 and parts[1]:
+                    raw.setdefault(int(parts[0]), parts[1])
+    return [{"id": str(sid), "word": w, "pos": pos, "src": raw[sid], "src_lang": "ru"}
+            for sid, w, pos in rows if sid in raw]
 
 def run():
     items = pool()

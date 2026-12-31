@@ -60,7 +60,7 @@ SYS = """你是俄汉词典的释义编辑。把给定的俄语词的词典释�
 4. 原释义开头的**语体/领域缩写**译成中文标签，放在最前面，用〈〉括起来，**必须用下表的译法**
    （下表覆盖待译释义里 93% 的缩写；表外认不出的缩写**原样保留**，不要猜）：
      разг.〈口〉 устар.〈旧〉 прост.〈俗〉 сниж.〈俗〉 перен.〈转〉 истор.〈史〉 жарг.〈行话〉
-     мед.〈医〉 минер.〈矿〉 рег.〈方〉 диал.〈方〉 лингв.〈语〉 филол.〈语文〉 спец.〈专〉 книжн.〈书〉
+     мед.〈医〉 минер.〈矿〉 рег.〈方〉 диал.〈方〉 лингв.〈语〉 филол.〈语文〉 спец.〈专〉 плотн.〈木工〉 книжн.〈书〉
      обсц.〈粗〉 вульг.〈粗〉 груб.〈粗〉 неол.〈新〉 геогр.〈地理〉 геол.〈地质〉 ботан.〈植〉 зоол.〈动〉
      биол.〈生〉 биохим.〈生化〉 анат.〈解剖〉 физиол.〈生理〉 хим.〈化〉 физ.〈物〉 матем.〈数〉
      астрон.〈天文〉 воен.〈军〉 морск.〈海〉 полит.〈政〉 публиц.〈政论〉 экон.〈经〉 фин.〈金融〉
@@ -70,8 +70,16 @@ SYS = """你是俄汉词典的释义编辑。把给定的俄语词的词典释�
      неодобр.〈贬〉 уничиж.〈贬〉 пренебр.〈蔑〉 презр.〈蔑〉 шутл.〈谑〉 ирон.〈讽〉 ласк.〈爱〉
      экспр.〈表情〉 эвф.〈婉〉 бран.〈骂〉 редк.〈罕〉 собир.〈集合〉 мн.〈复〉 однокр.〈一次体〉
      субстантивир.〈名词化〉
+     металл.〈金属〉 текст.〈纺织〉 трансп.〈运输〉 полигр.〈印刷〉 швейн.〈缝纫〉 офиц.〈正式〉 адъектив.〈形〉
+     микробиол.〈微生物〉 научн.〈科技用语〉 фарм.〈药学〉 столярн.〈木工〉 деревообр.〈木工〉 конев.〈马术〉
+     стекловарн.〈玻璃制造〉 автомоб.〈汽车〉 цирк.〈马戏〉 худ.〈艺术〉 неодуш.〈非动物〉 опт.〈光学〉
+     оккульт.〈神秘学〉 хореогр.〈舞蹈〉 скорн.〈制革〉 этнолог.〈民族学〉 искусств.〈艺术〉 нумизм.〈钱币〉
+     тур.〈旅游〉 телеком.〈电信〉 спелеол.〈洞穴学〉 канц.〈公文〉 гидрол.〈水文〉 охотн.〈狩猎〉
+     радио.〈无线电〉 ед.〈单〉 архит.〈建筑〉 космет.〈美容〉 тж.〈也〉 прогр.〈程序〉 с.-х.〈农〉
+     гастрон.〈美食学〉
    几个缩写开头的是**句式不是标签**，按第 5 条译：страд. к X／женск. к X／сокр. от X／
    сравн. к X／уменьш. к X／дееприч.／прич.。
+   原释义开头**没有**上述缩写时，**不要自己加任何〈…〉标签**（哪怕释义听起来专业）。
 5. 俄语版的**固定句式**，译法必须前后一致：
      связанный, соотносящийся по значению с существительным X → 与名词 X 相关的
      свойственный, характерный для X                          → X 所特有的
@@ -450,6 +458,16 @@ def normalize_zh(t):
     return t
 
 
+def _split_gloss_tags(zh):
+    """2026-12-31：`〈旧〉〈医〉…` 受控标签 → (剥掉后的正文, [(kind, value)])；
+    落库时写 sense_tag，不再留在中文正文里（与 `extract_zh_gloss_tags.py` 同一张表）。"""
+    from pipeline.zh_gloss_tags import parse_markers
+    nt, tags = parse_markers(zh)
+    if tags and any("\u4e00" <= ch <= "\u9fff" for ch in nt or ""):
+        return nt, tags
+    return zh, []
+
+
 def _answers(path):
     out = {}
     if path.exists():
@@ -507,6 +525,7 @@ def load(dry=True, main_tags=("ru-S1-slice2", "en-S1-slice2"), xl_tag="xl"):
     """
     import dbtool
     import re as _re
+    from pipeline.zh_gloss_tags import TAG_SRC
     con = sqlite3.connect("file:%s?mode=ro" % paths.DB, uri=True)
     pub = {r[0] for r in con.execute("SELECT id FROM sense WHERE hidden=0")}
     have = {r[0] for r in con.execute(
@@ -516,9 +535,17 @@ def load(dry=True, main_tags=("ru-S1-slice2", "en-S1-slice2"), xl_tag="xl"):
         "SELECT id, word_id, entry_id FROM sense_src WHERE id IN (%s)"
         % ",".join(str(i) for i in xl_ok) or "0")} if xl_ok else {}
     next_sid = con.execute("SELECT COALESCE(MAX(id),0) FROM sense").fetchone()[0] + 1
+    have_tags = set(con.execute("SELECT sense_id, kind, value FROM sense_tag"))
     con.close()
     st = collections.Counter()
-    main, new_sense, link, xl_gloss = [], [], [], []
+    main, new_sense, link, xl_gloss, tag_rows = [], [], [], [], []
+
+    def _add_tags(sid, tags):
+        for b, v in tags:
+            if (sid, b, v) in have_tags:
+                continue
+            have_tags.add((sid, b, v))
+            tag_rows.append((sid, b, v, TAG_SRC))
     for tag in main_tags:
         for sid, zh in _answers(OUT / ("%s.jsonl" % tag)).items():
             zh = normalize_zh(zh)
@@ -529,7 +556,12 @@ def load(dry=True, main_tags=("ru-S1-slice2", "en-S1-slice2"), xl_tag="xl"):
             elif not zh or not _re.search(r"[㐀-鿿]", zh):
                 st["🔴 主体：空或没有汉字（不入库）"] += 1
             else:
+                zh, tags = _split_gloss_tags(zh)
+                if not _re.search(r"[㐀-鿿]", zh):
+                    st["🔴 主体：剥标签后无汉字（不入库）"] += 1
+                    continue
                 have.add(sid)
+                _add_tags(sid, tags)
                 main.append((sid, "zh", zh, SRC_MODEL))
                 st["主体：要写"] += 1
     for xid, zh in (_answers(OUT / ("%s.jsonl" % xl_tag)) if xl_tag else {}).items():
@@ -541,6 +573,11 @@ def load(dry=True, main_tags=("ru-S1-slice2", "en-S1-slice2"), xl_tag="xl"):
             st["🔴 破例：空或没有汉字（不入库）"] += 1
             continue
         word_id, entry_id = src_meta[xid]
+        zh, tags = _split_gloss_tags(zh)
+        if not _re.search(r"[㐀-鿿]", zh):
+            st["🔴 破例：剥标签后无汉字（不入库）"] += 1
+            continue
+        _add_tags(next_sid, tags)
         new_sense.append((next_sid, word_id, entry_id, 0, 0, None))
         link.append((next_sid, xid))
         xl_gloss.append((next_sid, "zh", zh, SRC_MODEL))
@@ -553,7 +590,8 @@ def load(dry=True, main_tags=("ru-S1-slice2", "en-S1-slice2"), xl_tag="xl"):
         return
     with dbtool.session(
             "load-ru-zh-glosses",
-            expect={"#sense_gloss": len(main) + len(xl_gloss), "#sense": len(new_sense)},
+            expect={"#sense_gloss": len(main) + len(xl_gloss), "#sense": len(new_sense),
+                    "#sense_tag": len(tag_rows)},
             invalidates=["sense", "sense_gloss",
                          "🔴 中文覆盖率会跳上去 ⇒ 义项闸 E12 与回归闸 P5 的基线要在**确认落点之后**重锁"]) as s:
         s.executemany("INSERT INTO sense_gloss(sense_id,lang,text,src) VALUES (?,?,?,?)", main)
@@ -561,6 +599,7 @@ def load(dry=True, main_tags=("ru-S1-slice2", "en-S1-slice2"), xl_tag="xl"):
                       "VALUES (?,?,?,?,?,?)", new_sense)
         s.executemany("UPDATE sense_src SET sense_id=? WHERE id=?", link)
         s.executemany("INSERT INTO sense_gloss(sense_id,lang,text,src) VALUES (?,?,?,?)", xl_gloss)
+        s.executemany("INSERT INTO sense_tag(sense_id,kind,value,src) VALUES (?,?,?,?)", tag_rows)
     con = sqlite3.connect("file:%s?mode=ro" % paths.DB, uri=True)
     q = lambda x: con.execute(x).fetchone()[0]                      # noqa: E731
     # 🔴 期望值**按口径重算**，不用 len(rows)（两个坏数同源 ⇒ 恒绿）

@@ -18,7 +18,7 @@ ru，2026-10-23。**不花钱**；5b（中文翻译）是另一个文件、另�
 ═══ 🔴 R11 的结清：**两个数一起核，不是只看表非空** ═══
 阶段 1 存档的 46.3 万条「落行语法标签」挂在 **entry** 上。实测（RU_PLAN §12.3）：
   · 72,282 个 entry 有可出版义项 ⇒ 它们的标签（`intransitive`/`reflexive`…）是**这个词的语法**，
-    挂到这个 entry 的每一条出版义项上（bucket `grammar`，src 记 `entry:<源>`）
+    挂到这个 entry 的每一条出版义项上（kind `grammar`，src 记 `entry:<源>`）
   · 343,774 个 entry 只有指针 ⇒ 它们的 `singular`/`plural` 描述的是「**这个词形是哪一格**」
     （`лук` ＝ лука́ 的复数属格），不是这个词的属性；那层信息已在指针原文与屈折层里。**有意不落。**
 ⇒ 本文件逐个标签核：**落下的 ＋ 有意不落的 ＝ 存档**，差一条就不写库。
@@ -155,7 +155,7 @@ def report(ev, senses, glosses, tags, st):
     print("   无释义的源义项（不收）%s" % dict(st["nogloss"]))
     print("   挂不上 entry/dict %d（必须是 0）" % st["orphan"])
     bt = collections.Counter(b for _s, b, _v, _src in tags)
-    print("   标签按桶 %s" % dict(bt))
+    print("   标签按 kind %s" % dict(bt))
     print("   R11：落 %s 条 ／ 有意不落 %s 条（按 entry 计）"
           % (format(sum(st["r11_landed"].values()), ","), format(sum(st["r11_skipped"].values()), ",")))
 
@@ -188,7 +188,7 @@ def write(ev, senses, glosses, tags, conn, rebuild=False):
         s.executemany("INSERT INTO sense_src(word_id,entry_id,sense_id,lang,text,pointer_target,"
                       "src,src_ref) VALUES (?,?,?,?,?,?,?,?)", ev)
         s.executemany("INSERT INTO sense_gloss(sense_id,lang,text,src) VALUES (?,?,?,?)", glosses)
-        s.executemany("INSERT INTO sense_tag(sense_id,bucket,value,src) VALUES (?,?,?,?)", tags)
+        s.executemany("INSERT INTO sense_tag(sense_id,kind,value,src) VALUES (?,?,?,?)", tags)
 
 
 def main():

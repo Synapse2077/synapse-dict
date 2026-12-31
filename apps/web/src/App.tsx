@@ -31,8 +31,8 @@ import {
   VI_SPELLING_RULE, VI_EDITION_LABELS, viEditionRank, VI_EXAMPLE_TAG_LABELS,
   VI_REGISTER_LABELS, VI_TOPIC_LABELS, VI_REGION_LABELS, VI_GRAMMAR_LABELS, VI_USAGE_LABELS,
   RU_POS_LABELS, RU_RELATION_LABELS, RU_ASPECT_SUBKIND_LABELS, RU_FAMILY_POS_LABELS, RU_FAMILY_FORM_LABELS,
-  RU_ASPECT_LABELS, RU_GENDER_LABELS, RU_INFL_TAG_LABELS, RU_GRAMMAR_LABELS, RU_USAGE_LABELS, RU_EXAMPLE_TAG_LABELS,
-  RU_EDITION_LABELS, RU_DIALECT_LABELS, RU_ETYM_TYPE_LABELS,
+  RU_ASPECT_LABELS, RU_GENDER_LABELS, RU_INFL_TAG_LABELS, RU_GRAMMAR_LABELS, RU_USAGE_LABELS, RU_USAGE_UNPRINTED,
+  RU_EXAMPLE_TAG_LABELS, RU_EDITION_LABELS, RU_DIALECT_LABELS, RU_ETYM_TYPE_LABELS, RU_TOPIC_LABELS, ruRelTagLabel,
 } from '@synapse-dict/dict-labels';
 import { sensesByEtymFirstSeen, filterOrphanEtymKeys } from './sense-order';
 
@@ -2402,7 +2402,7 @@ export default function App() {
           <KoreanEntryView key={`${entry.lang}:${entry.word}`} entry={entry as KoEntry} speakLocale={speakLocale} onWord={goToWord} speak={speakWord} onPhrase={goToColloc} />
         )}
         {entry && !blankEntry && entry.lang === 'ru' && (
-          <RussianEntryView key={`${entry.lang}:${entry.word}`} entry={entry as unknown as RuEntry} speakLocale={speakLocale} onWord={goToWord} speak={speakWord} />
+          <RussianEntryView key={`${entry.lang}:${entry.word}`} entry={entry as unknown as RuEntry} speakLocale={speakLocale} onWord={goToWord} speak={speakWord} onPhrase={goToColloc} />
         )}
 
         {/* 🔴 **兜底只给 es，不再是「其余全部」。**
@@ -3801,7 +3801,7 @@ function dedupeChips<T extends { cls: string; text: string }>(chips: T[]): T[] {
 function SenseChips({ sense }: { sense: SpanishSense | SpanishUnifiedSense }) {
   const chips: { cls: string; text: string }[] = [];
   if (sense.gender) chips.push({ cls: `g g-${sense.gender}`, text: GENDER_LABELS[sense.gender] || sense.gender });
-  for (const t of ('topics' in sense ? sense.topics : [])) chips.push({ cls: 'top', text: TOPIC_LABELS[t] || t });
+  for (const t of mostSpecificTopics('topics' in sense ? sense.topics : [])) chips.push({ cls: 'top', text: TOPIC_LABELS[t] || t });
   // 2026-12-03（与 en 同规则）：方位徽标带上**同义项里唯一的地区名** ——
   //   `Mexico`+`Northern` 印成「墨西哥北部」，不再并排「墨西哥 北部」。
   //   地区不唯一或没有时不猜，保持「北部」；复合地区名（`Southern-Spain`→
@@ -5546,7 +5546,7 @@ function FrSenseChips({ sense, entryGender }: { sense: FrSense; entryGender?: st
   //    ⚠️ class 用 `top` 不是 `topic` —— `styles.css` 里已经有 `.sense-chip.top`
   //    （2026-08-12 专门改成描边绿，因为它原来的蓝和阳性 chip 只差 4% 浓度，
   //     用户实测「阳」和「化学」分不出来）。新造一个类名 = 那次调色白做。
-  for (const t of sense.topics) chips.push({ cls: 'top', text: TOPIC_LABELS[t] || t });
+  for (const t of mostSpecificTopics(sense.topics)) chips.push({ cls: 'top', text: TOPIC_LABELS[t] || t });
   for (const r of sense.regions) chips.push({ cls: 'reg', text: FR_REGION_LABELS[r] || r });
   for (const r of sense.registers) chips.push({ cls: 'lex', text: REGISTER_LABELS[r] || r });
   // 🔴 按**渲染出来的中文**判重（原因见 `dedupeChips`，这里是它的出处）。
@@ -8890,7 +8890,7 @@ function KoHanjaBranch({ hanja }: { hanja: string }) {
 /** 义项标签片（`sense_tag`，2026-12-25 照 ja `.sense-chip`，五桶五种颜色）。 */
 function KoSenseChips({ s }: { s: KoSense }) {
   const chips: Array<{ cls: string; text: string }> = [];
-  for (const t of s.topics ?? []) {
+  for (const t of mostSpecificTopics(s.topics ?? [])) {
     const zh = KO_TOPIC_LABELS[t] ?? TOPIC_LABELS[t];
     if (zh) chips.push({ cls: 'top', text: zh });
   }
@@ -8923,7 +8923,7 @@ function KoSenseChips({ s }: { s: KoSense }) {
  *  展示时去掉这层括号，避免标签和正文重复；数据里的文本不动。 */
 function koStripLeadTagParen(s: KoSense): KoSense {
   const labels = new Set<string>();
-  for (const t of s.topics ?? []) { const z = KO_TOPIC_LABELS[t] ?? TOPIC_LABELS[t]; if (z) labels.add(z); }
+  for (const t of mostSpecificTopics(s.topics ?? [])) { const z = KO_TOPIC_LABELS[t] ?? TOPIC_LABELS[t]; if (z) labels.add(z); }
   for (const g of s.grammar ?? []) { const z = KO_GRAMMAR_LABELS[g]; if (z) labels.add(z); }
   for (const r of s.regions ?? []) { const z = KO_REGION_LABELS[r]; if (z) labels.add(z); }
   for (const r of s.registers ?? []) { const z = KO_REGISTER_LABELS[r] ?? REGISTER_LABELS[r]; if (z) labels.add(z); }
@@ -9661,7 +9661,7 @@ function viRelLabel(kind: string): string | null {
 /** 2026-12-26（vi 美化）：义项标签片（`sense_tag`，照 ja/ko `.sense-chip`，五桶五种颜色）。 */
 function ViSenseChips({ s }: { s: ViSense }) {
   const chips: Array<{ cls: string; text: string }> = [];
-  for (const t of s.topics ?? []) {
+  for (const t of mostSpecificTopics(s.topics ?? [])) {
     const zh = VI_TOPIC_LABELS[t] ?? TOPIC_LABELS[t];
     if (zh) chips.push({ cls: 'top', text: zh });
   }
@@ -10409,14 +10409,14 @@ export function VietnameseEntryView({ entry, speakLocale, onWord, speak, onPhras
 // 🔴 vi 的分发 bug 就藏在「手抄镜像与服务侧没有对账」里 ⇒ 契约闸用**真服务数据**渲染这个视图，形状对不上会直接渲染错。
 // ============================================================================
 type RuGloss = { lang: string; text: string; src: string; model: boolean };
-type RuSense = { id: number; entryId: number; rank: number; glosses: RuGloss[]; tags: Array<{ bucket: string; value: string }> };
+type RuSense = { id: number; entryId: number; rank: number; glosses: RuGloss[]; tags: Array<{ kind: string; value: string }>; etymKey?: string | null };
 type RuExample = { senseId: number | null; entryId: number; text: string; ref: string | null; zh: string | null;
   zhSrc: string | null; en: string | null; src: string; tags: string | null };
 type RuRelation = { entryId: number; senseId: number | null; kind: string; subkind: string | null;
-  relGroup: string | null; formGroup: string | null; target: string; targetId: number | null; src: string };
+  relGroup: string | null; formGroup: string | null; target: string; targetId: number | null; src: string; tags: string[] };
 type RuInfl = { entryId: number; form: string; stressed: string | null; tags: string[]; tableTag: string | null; src: string };
 type RuEntryPart = { id: number; pos: string; etymNo: number; etymSub: number; aspect: string | null;
-  gender: string | null; animacy: string | null; stressed: string | null; stressVariants: string[]; src: string };
+  gender: string | null; animacy: string | null; stressed: string | null; stressVariants: string[]; etymKey?: string | null; src: string };
 type RuEntry = {
   lang: 'ru'; id: number; word: string; isLemma: boolean;
   entries: RuEntryPart[]; senses: RuSense[];
@@ -10428,6 +10428,8 @@ type RuEntry = {
   homographs: Array<{ id: number; word: string }>;
   yoVariants: Array<{ id: number; word: string }>;
   foldedFrom: string | null;
+  collocations: Array<{ text: string; zh: string | null; src: string | null; srcText: string | null;
+    kind?: string; senseId?: number | null }>;
 };
 
 // 版的展示顺序：中文版先（读者是中文读者）、俄文版次之（内容最全）、英文版再次
@@ -10452,8 +10454,9 @@ function ruFoldSenses(senses: RuSense[]): RuFoldedSense[] {
   }
   return out;
 }
-const RU_REL_ORDER = ['synonym', 'antonym', 'aspect_pair', 'hypernym', 'hyponym', 'coordinate', 'meronym', 'holonym',
-  'derived', 'word_family', 'related', 'proverb', 'abbreviation', 'paronym', 'descendant', 'troponym'];
+// 2026-12-30 美化：前七种按 DISPLAY_STANDARD §7.2 固定顺序，ru 特有种类排后
+const RU_REL_ORDER = ['synonym', 'antonym', 'hypernym', 'hyponym', 'holonym', 'meronym', 'coordinate',
+  'aspect_pair', 'derived', 'word_family', 'related', 'proverb', 'abbreviation', 'paronym', 'descendant', 'troponym'];
 // 变位表标签的规范顺序（源头顺序不稳定：`nominative|singular` 与 `plural|prepositional` 都有）
 const RU_TAG_ORDER = ['infinitive', 'present', 'future', 'past', 'imperative', 'participle', 'adverbial', 'active', 'passive',
   'short-form', 'comparative', 'superlative', 'first-person', 'second-person', 'third-person',
@@ -10556,35 +10559,119 @@ function RuTilde({ text, word }: { text: string; word: string }) {
 
 function RuExamples({ items, word }: { items: RuExample[]; word: string }) {
   if (!items.length) return null;
-  const one = (x: RuExample, i: number) => (
-    <div key={`${x.src}-${x.text.slice(0, 40)}`} className="ru-example" style={EXAMPLE_LINE_STYLE}>
-      {/* R25：源头例句标签（搭配／谚语／口语…）。键没映射就不印 —— 不拿英文键兜底（契约闸 C11 全值域查漏） */}
-      <span className="ru-example-text"><RuTilde text={x.text} word={word} /></span>
-      {x.tags ? x.tags.split('|').filter((t) => RU_EXAMPLE_TAG_LABELS[t]).map((t) => (
-        <span key={t} className="ru-chip">{RU_EXAMPLE_TAG_LABELS[t]}</span>)) : null}
-      {x.zh ? <span className="ru-example-zh"><RuTilde text={x.zh} word={word} />{x.zhSrc?.startsWith('model:') ? <span className="ru-mt">机翻</span> : null}</span> : null}
-      {x.en ? <span className="ru-example-en">{x.en}</span> : null}
-      {/* 🔴 ref 是**出处**不是译文（vi 的 W10），不许排在译文位 */}
-      {ruRefText(x.ref) ? <span className="ru-example-ref">出处：{ruRefText(x.ref)}</span> : null}
-    </div>
-  );
-  // 🔴 不擅自折叠信息（用户 2026-09-10）：超过 3 条收进可展开的区，**一条都不截**
+  // 2026-12-30 美化：换共用 CollapsibleExamples（默认 2、每次 +10）；出处 `—— ref`；
+  // 标签 .ex-chip；缩进/渐变走共用 .example-item（修掉旧「丢第 3 条」bug 并统一交互）。
   return (
-    <div className="ru-examples">
-      {items.slice(0, 2).map((x, i) => one(x, i))}
-      {items.length > 3 ? (
-        <details className="ru-more">
-          <summary>另外 {items.length - 2} 条例句</summary>
-          {items.slice(3).map((x, i) => one(x, i + 3))}
-        </details>
-      ) : null}
+    <ul className="example-list">
+      <CollapsibleExamples inList items={items} limit={2} render={(x, i) => (
+        <li className="example-item" key={`${x.src}-${i}-${x.text.slice(0, 30)}`} style={EXAMPLE_LINE_STYLE}>
+          <div className="ex-ru" lang="ru">
+            <RuTilde text={x.text} word={word} />
+            {x.tags ? x.tags.split('|').filter((t) => RU_EXAMPLE_TAG_LABELS[t]).map((t) => (
+              <span key={t} className="ex-chip">{RU_EXAMPLE_TAG_LABELS[t]}</span>)) : null}
+          </div>
+          {x.zh ? <div className="ex-zh"><RuTilde text={x.zh} word={word} /></div> : null}
+          {x.en ? <span className="ru-example-en">{x.en}</span> : null}
+          {/* 🔴 ref 是出处不是译文（vi W10），标准写法 `—— ref` */}
+          {ruRefText(x.ref) ? <div className="ex-ref"><span className="ex-ref-from">——</span> {ruRefText(x.ref)}</div> : null}
+        </li>
+      )} />
+    </ul>
+  );
+}
+
+function RuRelRow({ kind, items, onWord, allowAll }: {
+  kind: string; items: RuRelation[]; onWord: (w: string) => void; allowAll: boolean;
+}) {
+  const { limit, rest, more, less, all } = usePaged(items.length, REL_PREVIEW, REL_STEP);
+  const link = (r: RuRelation) => (r.targetId
+    ? <a className="rel-link" href={`#${hashFor(r.target)}`} onClick={(e) => { e.preventDefault(); onWord(r.target); }}>{r.target}</a>
+    : <span className="rel-plain">{r.target}</span>);
+  return (
+    <div className="rel-row ru-rel-row">
+      <span className="rel-kind ru-rel-kind">{ruRelLabel(kind)}</span>
+      <span className="ru-rel-targets">
+        {items.slice(0, limit).map((r, i) => (
+          <span key={`${r.target}-${i}`} className="rel-item">
+            {link(r)}
+            {r.subkind ? <span className="badge rel-tag">{r.subkind.split('+').map((x) => RU_ASPECT_SUBKIND_LABELS[x] ?? x).join('·')}</span> : null}
+            {(r.tags ?? []).map(ruRelTagLabel).filter((x): x is string => !!x).map((lb, j) => (
+              <span key={`t-${lb}-${j}`} className="badge rel-tag">{lb}</span>))}
+          </span>
+        ))}
+        {rest > 0 && (
+          <button className="rel-more rel-more-sym" type="button" onClick={more}
+                  title={`展开（还有 ${rest} 个）`}>⋯</button>
+        )}
+        {allowAll && rest > REL_STEP * 2 && (
+          <button className="rel-more rel-all" type="button" onClick={all}
+                  title={`一次显示剩余 ${rest} 个`}>全部 {rest}</button>
+        )}
+        {!expandAll() && limit > REL_PREVIEW && (
+          <button className="rel-more rel-more-sym" type="button" onClick={less} title="收起">⌃</button>
+        )}
+      </span>
     </div>
   );
 }
 
-function RuRelations({ rels, onWord }: { rels: RuRelation[]; onWord: (w: string) => void }) {
-  // 2026-11-17：长关系组默认 20 个，其余可展开。2026-11-23：每次 +100。
-  const [shownCounts, setShownCounts] = useState<Record<string, number>>({});
+function RuFamilyRow({ kind, items, onWord, allowAll }: {
+  kind: string; items: RuRelation[]; onWord: (w: string) => void; allowAll?: boolean;
+}) {
+  // 同根词：保留按词性分组（数据 relGroup），但版面走与其他关系一致的两列 grid 行。
+  const { limit, rest, more, less, all } = usePaged(items.length, REL_PREVIEW, REL_STEP);
+  const sub = new Map<string, RuRelation[]>();
+  for (const r of items) {
+    const g = r.relGroup ?? '';
+    const a = sub.get(g);
+    if (a) a.push(r); else sub.set(g, [r]);
+  }
+  const chunks: Array<{ g: string; items: RuRelation[] }> = [];
+  let taken = 0;
+  for (const [g, rs] of sub) {
+    if (taken >= limit) break;
+    const show = rs.slice(0, limit - taken);
+    taken += show.length;
+    chunks.push({ g, items: show });
+  }
+  const link = (r: RuRelation) => (r.targetId
+    ? <a className="rel-link" href={`#${hashFor(r.target)}`} onClick={(e) => { e.preventDefault(); onWord(r.target); }}>{r.target}</a>
+    : <span className="rel-plain">{r.target}</span>);
+  return (
+    <div className="rel-row ru-rel-row">
+      <span className="rel-kind ru-rel-kind">{ruRelLabel(kind)}</span>
+      <span className="ru-rel-targets">
+        {chunks.map(({ g, items: rs }) => (
+          <span key={g} className="ru-family-chunk">
+            <span className="ru-family-pos">{g ? (RU_FAMILY_POS_LABELS[g] ?? g) : '未分组'}</span>
+            {rs.map((r, i) => (
+              <span key={`${r.target}-${i}`} className="rel-item">
+                {link(r)}
+                {r.formGroup ? <span className="badge rel-tag">
+                  {r.formGroup.split('+').map((f) => RU_FAMILY_FORM_LABELS[f] ?? f).join('·')}</span> : null}
+              </span>
+            ))}
+          </span>
+        ))}
+        {rest > 0 && (
+          <button className="rel-more rel-more-sym" type="button" onClick={more}
+                  title={`展开（还有 ${rest} 个）`}>⋯</button>
+        )}
+        {allowAll && rest > REL_STEP * 2 && (
+          <button className="rel-more rel-all" type="button" onClick={all}
+                  title={`一次显示剩余 ${rest} 个`}>全部 {rest}</button>
+        )}
+        {!expandAll() && limit > REL_PREVIEW && (
+          <button className="rel-more rel-more-sym" type="button" onClick={less} title="收起">⌃</button>
+        )}
+      </span>
+    </div>
+  );
+}
+
+function RuRelations({ rels, onWord, allowAll = false }: {
+  rels: RuRelation[]; onWord: (w: string) => void; allowAll?: boolean;
+}) {
   // 渲染期去重：键是 (kind, target)（`relations.ts` 同一条判据）；数据不动
   const seen = new Set<string>();
   const byKind = new Map<string, RuRelation[]>();
@@ -10599,114 +10686,182 @@ function RuRelations({ rels, onWord }: { rels: RuRelation[]; onWord: (w: string)
     const ia = RU_REL_ORDER.indexOf(a); const ib = RU_REL_ORDER.indexOf(b);
     return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
   });
-  const link = (r: RuRelation) => (r.targetId
-    ? <button type="button" className="ru-link" onClick={() => onWord(r.target)}>{r.target}</button>
-    : <span className="ru-nolink">{r.target}</span>);
   return (
-    <div className="ru-rels">
-      {kinds.map((kind) => {
-        const items = byKind.get(kind)!;
-        if (kind === 'word_family') {
-          // 构词词族按词性分组（外审 doubao：中文学习者没有词根直觉，分组标题必须给）
-          const sub = new Map<string, RuRelation[]>();
-          for (const r of items) {
-            const g = r.relGroup ?? '';
-            const a = sub.get(g);
-            if (a) a.push(r); else sub.set(g, [r]);
-          }
-          // 2026-11-23：展开后从「一次全渲染」改成分页（`ебать` 的词族近千条）。
-          // 按 sub group 顺序累计，最后一组可以被切开 —— 带计数，不是死胡同。
-          const famLimit = expandAll() ? items.length : Math.max(30, shownCounts[kind] ?? 0);
-          let taken = 0;
-          return (
-            <details key={kind} className="ru-rel ru-family" open={items.length <= 30}>
-              <summary><span className="ru-rel-kind">{ruRelLabel(kind)}</span><span className="ru-count">{items.length}</span></summary>
-              {[...sub.entries()].map(([g, rs]) => {
-                if (taken >= famLimit) return null;
-                const show = rs.slice(0, famLimit - taken);
-                taken += show.length;
-                return (
-                  <div key={g} className="ru-family-group">
-                    <span className="ru-family-pos">{g ? (RU_FAMILY_POS_LABELS[g] ?? g) : '未分组'}</span>
-                    {show.map((r, i) => (
-                      <span key={r.target}>
-                        {i > 0 ? <span className="ru-sep">、</span> : null}
-                        {link(r)}
-                        {r.formGroup ? <span className="ru-chip">
-                          {r.formGroup.split('+').map((f) => RU_FAMILY_FORM_LABELS[f] ?? f).join('·')}</span> : null}
-                      </span>
-                    ))}
-                  </div>
-                );
-              })}
-              {famLimit < items.length && (
-                <button className="rel-more" type="button"
-                        onClick={() => setShownCounts((v) => ({
-                          ...v, [kind]: Math.min(Math.max(30, v[kind] ?? 0) + REL_PAGE, items.length),
-                        }))}>
-                  再显示 {Math.min(REL_PAGE, items.length - famLimit)} 个（剩 {items.length - famLimit}）
-                </button>
-              )}
-            </details>
-          );
-        }
-        const limit = expandAll() ? items.length : Math.max(REL_PREVIEW, shownCounts[kind] ?? 0);
-        const shown = items.slice(0, limit);
-        const rest = items.length - limit;
-        return (
-          <div key={kind} className="ru-rel">
-            <span className="ru-rel-kind">{ruRelLabel(kind)}</span>
-            {shown.map((r, i) => (
-              <span key={r.target}>
-                {i > 0 ? <span className="ru-sep">、</span> : null}
-                {link(r)}
-                {r.subkind ? <span className="ru-chip">{r.subkind.split('+').map((x) => RU_ASPECT_SUBKIND_LABELS[x] ?? x).join('·')}</span> : null}
-              </span>
-            ))}
-            {rest > 0 && (
-              <button className="rel-more" type="button"
-                      onClick={() => setShownCounts((v) => ({
-                        ...v, [kind]: Math.min((v[kind] ?? REL_PREVIEW) + REL_PAGE, items.length),
-                      }))}>
-                还有 {rest} 个
-              </button>
-            )}
-            {!expandAll() && limit > REL_PREVIEW && (
-              <button className="rel-more" type="button"
-                      onClick={() => setShownCounts((v) => ({ ...v, [kind]: 0 }))}>收起</button>
-            )}
-          </div>
-        );
-      })}
+    <div className="rel-groups ru-rels">
+      {kinds.map((kind) => kind === 'word_family'
+        ? <RuFamilyRow key={kind} kind={kind} items={byKind.get(kind)!} onWord={onWord} allowAll={allowAll} />
+        : <RuRelRow key={kind} kind={kind} items={byKind.get(kind)!} onWord={onWord} allowAll={allowAll} />)}
     </div>
   );
 }
 
-export function RussianEntryView({ entry, speakLocale, onWord, speak }: {
+/** 2026-12-30 ru 美化：读音胶囊（主音可播，其余静态；超过 3 个给「更多 (N)」）。
+ *  保留同形异重音分组 —— 读音仍显示在各自词性/重音组头里（R21）。 */
+function RuPronCapsules({ prons, canSpeak, onSpeak }: {
+  prons: Array<{ ipa: string; dialect: string }>;
+  canSpeak: boolean;
+  onSpeak: () => void;
+}) {
+  const [openMore, setOpenMore] = useState(false);
+  if (!prons.length) return null;
+  const one = (p: { ipa: string; dialect: string }) => {
+    const label = RU_DIALECT_LABELS[p.dialect] ?? '';
+    const inner = (
+      <>
+        {label ? <span className="phonetic-label">{label}</span> : null}
+        <span className="phonetic-value">/{p.ipa}/</span>
+      </>
+    );
+    return inner;
+  };
+  const allOpen = openMore || expandAll();
+  const shown = allOpen ? prons : prons.slice(0, 3);
+  return (
+    <div className="phonetic-row">
+      {shown.map((p, i) => i === 0 ? (
+        <button key={`${p.ipa}|${p.dialect}`} className="phonetic-btn" type="button"
+                onClick={onSpeak} disabled={!canSpeak}
+                title={canSpeak ? '播放语音' : '暂无音源'}>
+          {one(p)}<SpeakerIcon />
+        </button>
+      ) : (
+        <span key={`${p.ipa}|${p.dialect}`} className="phonetic-btn is-static" title="暂无音源">
+          {one(p)}
+        </span>
+      ))}
+      {prons.length > 3 && !expandAll() && (
+        <button className="phonetic-more-btn" type="button"
+                onClick={() => setOpenMore((v) => !v)}>
+          {openMore ? '收起' : `更多 (${prons.length - 3})`}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** 2026-12-30 ru 美化：一段词源正文（默认摘要 + 全文），与共用 EtymologyNote 同形。 */
+function RuEtymText({ src, text, etymType }: { src: string; text: string; etymType?: string | null }) {
+  const [openFull, setOpenFull] = useState(false);
+  const brief = etymologyDisplay(text);
+  const full = etymologyFull(text);
+  const hasMore = full.length > brief.length && (brief.endsWith('…') || full.length > 300);
+  const lang = /^zh-/.test(src) ? 'zh' : /^en-/.test(src) ? 'en' : 'ru';
+  return (
+    <div className="etym-text" lang={lang}>
+      <span className="sense-src-lang" title={RU_EDITION_LABELS[src] ?? src}>{lang.toUpperCase()}</span>
+      {etymType && RU_ETYM_TYPE_LABELS[etymType] ? <span className="badge ru-etym-type">{RU_ETYM_TYPE_LABELS[etymType]}</span> : null}
+      {brief ? (openFull ? (
+        <>{full}{' '}<button className="etym-more-btn" type="button" onClick={() => setOpenFull(false)}>收起</button></>
+      ) : (
+        <>{brief}{hasMore && (<>{' '}<button className="etym-more-btn" type="button" onClick={() => setOpenFull(true)}>全文</button></>)}</>
+      )) : <span className="etym-text-none">暂无该支词源说明</span>}
+    </div>
+  );
+}
+
+export function RussianEntryView({ entry, speakLocale, onWord, speak, onPhrase }: {
   entry: RuEntry; speakLocale: string; onWord: (w: string) => void;
   speak: (word: string, locale: string) => void;
+  onPhrase?: (text: string) => void;
 }) {
   // 2026-11-30（用户定）：**本机没有该语言的语音时，发音按钮不再装作能读**。
   //    `voiceLangs === null`（首帧/SSR）按「有」处理，避免服务端渲染与 hydration 打架。
   const voiceLangs = useVoiceLocales();
   const canSpeak = !voiceLangs || voiceLangs.has(speakLocale.toLowerCase());
+  // 2026-12-30 ru 美化：仅显示释义（对齐其余九门）；只作用于释义板块。
+  const [minimal, setMinimal] = useState(() => {
+    try { return localStorage.getItem('dict-ru-minimal') === '1'; } catch { return false; }
+  });
+  const applyMinimal = minimal && entry.senses.length > 0;
+  useEffect(() => {
+    document.body.classList.toggle('ru-minimal', applyMinimal);
+    document.body.classList.toggle('lang-minimal', applyMinimal);
+    try { localStorage.setItem('dict-ru-minimal', minimal ? '1' : '0'); } catch { /* 隐私模式 */ }
+    return () => {
+      document.body.classList.remove('ru-minimal');
+      document.body.classList.remove('lang-minimal');
+    };
+  }, [applyMinimal, minimal]);
+  const [openGroups, setOpenGroups] = useState<Record<number, boolean>>({});
   // ① 按「词性 ＋ 带重音拼写」把 entry 归组。
   //    🔴 只按词性归组的第一版，把 за́мок（城堡）与 замо́к（锁）并进一组：两个重音、两个读音并排，
   //       下面「城堡、锁」混排 —— 读者分不出哪个重音配哪个意思（渲染出来读才看见的）。
   //    ⚠️ 源头没给重音的 entry：该词性只有一个重音组时并进去；有多个时**单独成组不猜**。
-  const groups: Array<{ key: string; pos: string; entries: RuEntryPart[] }> = [];
+  // 2026-12-30 跨版词源映射（用户定 1）：同一 en 词源骨架的 entry 归到同一支；
+  //   映射不上的保持 null（旧分组：同形异重音按词性＋重音拼写分开）。
+  const groups: Array<{ key: string; pos: string; etymKey: string | null; entries: RuEntryPart[] }> = [];
   const sorted = [...entry.entries].sort((a, b) => ruEdRank(a.src) - ruEdRank(b.src));
-  for (const e of sorted.filter((x) => x.stressed)) {
-    const key = `${e.pos}|${e.stressed}`;
+  const etymStress = new Map<string, string>();
+  for (const e of sorted) {
+    if (!e.etymKey || !e.stressed) continue;
+    if (!etymStress.has(e.etymKey)) etymStress.set(e.etymKey, e.stressed);
+  }
+  for (const e of sorted.filter((x) => x.etymKey)) {
+    const eff = e.stressed ?? etymStress.get(e.etymKey as string) ?? null;
+    const key = `${e.etymKey}|${e.pos}|${eff ?? ''}`;
     const g = groups.find((x) => x.key === key);
-    if (g) g.entries.push(e); else groups.push({ key, pos: e.pos, entries: [e] });
+    if (g) g.entries.push(e);
+    else groups.push({ key, pos: e.pos, etymKey: e.etymKey ?? null, entries: [e] });
   }
-  for (const e of sorted.filter((x) => !x.stressed)) {
-    const same = groups.filter((x) => x.pos === e.pos);
-    const g = same.length === 1 ? same[0] : groups.find((x) => x.key === `${e.pos}|`);
-    if (g) g.entries.push(e); else groups.push({ key: `${e.pos}|`, pos: e.pos, entries: [e] });
+  const unmapped = sorted.filter((x) => !x.etymKey);
+  for (const e of unmapped.filter((x) => x.stressed)) {
+    const key = `|${e.pos}|${e.stressed}`;
+    const g = groups.find((x) => x.key === key);
+    if (g) g.entries.push(e); else groups.push({ key, pos: e.pos, etymKey: null, entries: [e] });
   }
+  for (const e of unmapped.filter((x) => !x.stressed)) {
+    const same = groups.filter((x) => x.pos === e.pos && x.etymKey === null);
+    const g = same.length === 1 ? same[0] : groups.find((x) => x.key === `|${e.pos}|`);
+    if (g) g.entries.push(e); else groups.push({ key: `|${e.pos}|`, pos: e.pos, etymKey: null, entries: [e] });
+  }
+  // 多支词源按 en 编号排序，未映射的排最后
+  const etymOrderOf = (k: string | null) => {
+    if (!k) return 9999;
+    const m = /:(\d+)$/.exec(k);
+    return m ? Number(m[1]) : 9998;
+  };
   const sensesOf = (ids: Set<number>) => entry.senses.filter((s) => ids.has(s.entryId));
+  // 每支只选一个来源版的主正文（按 ruEdRank 排序后取第一条去重文本）
+  const etymOf = (g: { etymKey: string | null; entries: RuEntryPart[] }) => {
+    const etymIds = g.etymKey
+      ? new Set(entry.entries.filter((e) => e.etymKey === g.etymKey).map((e) => e.id))
+      : new Set(g.entries.map((e) => e.id));
+    const seen = new Set<string>();
+    return entry.etymologies.filter((y) => etymIds.has(y.entryId) && !!(y.text ?? '').trim())
+      .sort((a, b) => ruEdRank(a.src) - ruEdRank(b.src))
+      .filter((y) => (seen.has(y.text) ? false : (seen.add(y.text), true)))
+      .slice(0, 1);
+  };
+  groups.sort((a, b) => etymOrderOf(a.etymKey) - etymOrderOf(b.etymKey));
+  // 跨版映射会把 en 骨架里「0 义项、也没有词源正文」的空词号也建成组 （全库 11,536 个 en 词号）
+  //   有义项时只保留真有义项、或真有词源正文的组；整页无义项时同样丢掉空组（无义项页不再印空词性组）。
+  const ruGroups = groups.filter((g) => sensesOf(new Set(g.entries.map((e) => e.id))).length > 0 || etymOf(g).length > 0);
+  // 2026-12-30：按词源支合并成 run —— 同一支跨多个词性组只印一次标题/正文/分支符（对齐其余九门）。
+  type RuRun = { key: string | null; groups: Array<{ g: typeof ruGroups[number]; gi: number }>; count: number; etyms: ReturnType<typeof etymOf> };
+  const ruRuns: RuRun[] = [];
+  ruGroups.forEach((g, gi) => {
+    let run = ruRuns[ruRuns.length - 1];
+    if (!run || run.key !== g.etymKey) {
+      run = { key: g.etymKey, groups: [], count: 0, etyms: [] };
+      ruRuns.push(run);
+    }
+    run.groups.push({ g, gi });
+  });
+  for (const run of ruRuns) {
+    const entries = run.groups.flatMap(({ g }) => g.entries);
+    // 已知支取该键全部 entry（含 en 骨架里的同支）；未映射支取本支所有 entry
+    const etymIds = run.key
+      ? new Set(entry.entries.filter((e) => e.etymKey === run.key).map((e) => e.id))
+      : new Set(entries.map((e) => e.id));
+    const seen = new Set<string>();
+    run.etyms = entry.etymologies.filter((y) => etymIds.has(y.entryId) && !!(y.text ?? '').trim())
+      .sort((a, b) => ruEdRank(a.src) - ruEdRank(b.src))
+      .filter((y) => (seen.has(y.text) ? false : (seen.add(y.text), true)))
+      .slice(0, 1);
+    run.count = run.groups.reduce((acc, { g }) =>
+      acc + ruFoldSenses(sensesOf(new Set(g.entries.map((e) => e.id)))).length, 0);
+  }
+  const ruEtymKeys = [...new Set(ruRuns.map((r) => r.key).filter((k): k is string => !!k))];
   // ② 指针：去重、中文优先（三语方针下中文对读者最有用）
   const ptrSeen = new Set<string>();
   const pointers = [...entry.pointers]
@@ -10715,16 +10870,212 @@ export function RussianEntryView({ entry, speakLocale, onWord, speak }: {
   const audioSeen = new Set<string>();
   const audios = entry.audios.filter((a) => (audioSeen.has(a.commonsKey) ? false : (audioSeen.add(a.commonsKey), true)));
   const ruNoEtym = entry.senses.length > 0 && !entry.etymologies.some((y) => !!(y.text ?? '').trim());
+  const ruTotalSenses = ruGroups.reduce((acc, g) => {
+    const ids = new Set(g.entries.map((e) => e.id));
+    return acc + ruFoldSenses(sensesOf(ids)).length;
+  }, 0);
+  const ruUnlabeledCount = ruRuns.find((r) => r.key === null)?.count ?? 0;
+  const ruNumbered = ruEtymKeys.length > 1 || (ruEtymKeys.length >= 1 && ruRuns.some((r) => r.key === null));
+  const ruEtymologySummary = (() => {
+    const n = ruTotalSenses;
+    if (ruNoEtym) return `共 ${n} 条`;
+    const parts = ruRuns.filter((r) => r.key !== null).map((r) => ({ key: r.key as string, count: r.count }));
+    const tail = ruUnlabeledCount > 0 && parts.length > 0
+      ? <> · 词源 <span className="etym-hash">？</span> {ruUnlabeledCount}</> : null;
+    if (parts.length <= 1 && !tail) return `共 ${n} 条`;
+    if (parts.length <= 3) {
+      return (
+        <>
+          共 {n} 条 ·{' '}
+          {parts.map((p, i) => (
+            <Fragment key={p.key}>
+              {i > 0 ? ' · ' : ''}
+              {etymLabel(ruEtymKeys.indexOf(p.key) + 1)} {p.count}
+            </Fragment>
+          ))}
+          {tail}
+        </>
+      );
+    }
+    return <>共 {n} 条 · {parts.length} 支词源{tail}</>;
+  })();
+  // 词形：整页一个 WordFormsSection（不再按义项组各印一份）
+  const ruInflBy = new Map<number, RuInfl[]>();
+  const ruEntryIds = new Set(entry.entries.map((e) => e.id));
+  for (const r of entry.inflections) if (ruEntryIds.has(r.entryId)) {
+    const a = ruInflBy.get(r.entryId); if (a) a.push(r); else ruInflBy.set(r.entryId, [r]);
+  }
+  const ruInflN = new Set([...ruInflBy.values()].flat().map((r) => `${r.tags.join('|')}\u0000${r.stressed || r.form}`)).size;
+  // 非词元页（词形页）的读音统一在词头下单独一行（胶囊），不与组头重音拼写并排（R21）
+  const ruPronSeen = new Set<string>();
+  const ruAllProns = entry.pronunciations.filter((p) => p.entryId !== null && ruEntryIds.has(p.entryId))
+    .filter((p) => { const k = `${p.ipa}|${p.dialect}`; if (ruPronSeen.has(k)) return false; ruPronSeen.add(k); return true; });
+  // 2026-12-30 美化：词条级例句/关系集中到释义之后（标准块序 词形→搭配→其他例句→词汇关系）；
+  //   义项级例句/关系仍按 sense_id 分给各义项。
+  const handIds = new Set(entry.entries.map((e) => e.id));
+  const exBySense = new Map<number, RuExample[]>();
+  const ruEntryExamples: RuExample[] = [];
+  for (const x of entry.examples) {
+    if (!handIds.has(x.entryId)) continue;
+    if ((x.tags ?? '').split('|').includes('collocation')) continue;
+    if (x.senseId === null) ruEntryExamples.push(x);
+    else { const a = exBySense.get(x.senseId); if (a) a.push(x); else exBySense.set(x.senseId, [x]); }
+  }
+  const relSense = new Map<number, RuRelation[]>();
+  const ruEntryRelsAll: RuRelation[] = [];
+  for (const r of entry.relations) {
+    if (!handIds.has(r.entryId)) continue;
+    if (r.kind === 'proverb') continue;
+    if (r.senseId === null) ruEntryRelsAll.push(r);
+    else { const a = relSense.get(r.senseId); if (a) a.push(r); else relSense.set(r.senseId, [r]); }
+  }
+  const relKey = (r: RuRelation) => `${r.kind}|${r.target.normalize('NFD').replace(/[\u0300\u0301]/g, '').normalize('NFC')}`;
+  const inSenseAll = new Set([...relSense.values()].flat().map(relKey));
+  const ruEntryOwnRels = ruEntryRelsAll.filter((r) => !inSenseAll.has(relKey(r)));
+  const ruGroupSenses = ruGroups.map((g) => ({ senses: sensesOf(new Set(g.entries.map((e) => e.id))) }));
+  const jumpToSense = useSenseJump(ruGroupSenses, setOpenGroups);
+
+  const renderRuGroup = (g: typeof ruGroups[number], gi: number) => {
+    const ids = new Set(g.entries.map((e) => e.id));
+    const senses = sensesOf(ids).sort((a, b) => {
+      const ea = g.entries.find((e) => e.id === a.entryId)!; const eb = g.entries.find((e) => e.id === b.entryId)!;
+      return ruEdRank(ea.src) - ruEdRank(eb.src) || a.entryId - b.entryId || a.rank - b.rank;
+    });
+    const stressed = [...new Set(g.entries.flatMap((e) => (e.stressVariants.length ? e.stressVariants : e.stressed ? [e.stressed] : [])))];
+    const aspects = [...new Set(g.entries.map((e) => e.aspect).filter(Boolean))] as string[];
+    const genders = [...new Set(g.entries.map((e) => e.gender).filter(Boolean))] as string[];
+    const prons = [...new Map(entry.pronunciations.filter((p) => p.entryId !== null && ids.has(p.entryId))
+      .map((p) => [`${p.ipa}|${p.dialect}`, p])).values()];
+    const foldedSenses = ruFoldSenses(senses);
+    const gCls = (x: string) => ({ masculine: 'g-m', feminine: 'g-f', neuter: 'g-n', common: 'g-mf' }[x] ?? 'g-n');
+    return (
+      <div key={g.key} className="pos-group">
+        <div className="ru-pos-row">
+          <div className="pos-group-label">{ruPosLabel(g.pos)}</div>
+          {genders.length + aspects.length > 0 && (
+            <span className="sense-chips">
+              {genders.map((x) => <span key={x} className={`sense-chip g ${gCls(x)}`}>{RU_GENDER_LABELS[x] ?? x}</span>)}
+              {aspects.map((x) => <span key={x} className="sense-chip gram">{RU_ASPECT_LABELS[x] ?? x}</span>)}
+            </span>
+          )}
+          {stressed.length > 0 ? <span className="ru-stressed">{stressed.join(' ／ ')}</span> : null}
+          {entry.isLemma && prons.length > 0 ? (
+            <RuPronCapsules prons={prons} canSpeak={canSpeak}
+              onSpeak={() => speak(entry.word, speakLocale)} />
+          ) : null}
+        </div>
+        {senses.length > 0 && (() => {
+          const folded = foldedSenses;
+          const shown = (openGroups[gi] || expandAll()) ? folded : folded.slice(0, SENSE_PREVIEW);
+          return (
+            <ol className="sense-list">
+              {shown.map(({ sense: s, merged }) => {
+                const all = [s, ...merged];
+                // 中文：同一串只印一次；**任一版是源头给的就不标「机翻」**（两个独立来源说的是同一个意思）
+                const zhMap = new Map<string, boolean>();
+                for (const x of all.flatMap((m) => m.glosses).filter((x) => x.lang === 'zh')) zhMap.set(x.text, (zhMap.get(x.text) ?? true) && x.model);
+                const zh = [...zhMap].map(([text, model]) => ({ text, model }));
+                const origSeen = new Set<string>();
+                const orig = all.flatMap((m) => m.glosses).filter((x) => x.lang !== 'zh')
+                  .filter((x) => (origSeen.has(x.text) ? false : (origSeen.add(x.text), true)));
+                const tagSeen = new Set<string>();
+                const tags = all.flatMap((m) => m.tags).filter((t) => { const k = `${t.kind}|${t.value}`; return tagSeen.has(k) ? false : (tagSeen.add(k), true); });
+                // 2026-12-31 五桶对齐（kind = register/usage/region/grammar/topic）
+                const tagZh = (kind: string, v: string): string | null => {
+                  if (RU_USAGE_UNPRINTED.has(v)) return null;
+                  if (kind === 'topic') return RU_TOPIC_LABELS[v] ?? TOPIC_LABELS[v] ?? null;
+                  if (kind === 'grammar') return RU_GRAMMAR_LABELS[v] ?? RU_USAGE_LABELS[v] ?? null;
+                  return RU_USAGE_LABELS[v] ?? null;
+                };
+                const byKind = (k: string) => tags.filter((t) => t.kind === k)
+                  .map((t) => tagZh(k, t.value)).filter(Boolean) as string[];
+                const registers = byKind('register');
+                const usages = byKind('usage');
+                const regions = byKind('region');
+                const gramVals = tags.filter((t) => t.kind === 'grammar').map((t) => t.value);
+                // 成对互斥标签走一颗合并胶囊（与 es 的「及物/不及物」同规则）
+                const dualPairs: Array<[string, string, string]> = [
+                  ['transitive', 'intransitive', TRANS_LABELS.ti],
+                  ['perfective', 'imperfective', RU_ASPECT_LABELS.biaspectual],
+                  ['singular', 'plural', `${RU_GRAMMAR_LABELS.singular}/${RU_GRAMMAR_LABELS.plural}`],
+                  ['countable', 'uncountable', `${RU_GRAMMAR_LABELS.countable}/${RU_GRAMMAR_LABELS.uncountable}`],
+                ].filter(([a, b]) => gramVals.includes(a) && gramVals.includes(b))
+                  .map(([a, b, text]) => [a, b, text] as [string, string, string]);
+                const dualDone = new Set<string>();
+                const gram = gramVals.flatMap((v) => {
+                  const pair = dualPairs.find(([a, b]) => v === a || v === b);
+                  if (pair) {
+                    if (dualDone.has(pair[0])) return [];
+                    dualDone.add(pair[0]);
+                    return [pair[2]];
+                  }
+                  const zh = tagZh('grammar', v);
+                  return zh ? [zh] : [];
+                }) as string[];
+                const topics = mostSpecificTopics(tags.filter((t) => t.kind === 'topic').map((t) => t.value))
+                  .map((v) => tagZh('topic', v)).filter(Boolean) as string[];
+                const senseChips = [
+                  ...topics.map((text) => ({ cls: 'top', text })),
+                  ...gram.map((text) => ({ cls: 'gram', text })),
+                  ...regions.map((text) => ({ cls: 'reg', text })),
+                  ...registers.map((text) => ({ cls: 'lex', text })),
+                  ...usages.map((text) => ({ cls: 'use', text })),
+                ];
+                const rels = all.flatMap((m) => relSense.get(m.id) ?? []);
+                const exs = all.flatMap((m) => exBySense.get(m.id) ?? []);
+                const srcs = merged.length > 0
+                  ? [...new Set(all.map((m) => g.entries.find((e) => e.id === m.entryId)?.src ?? ''))].filter(Boolean)
+                  : [];
+                return (
+                  <li key={s.id} className="sense-item" id={`sense-${s.id}`}>
+                    <div className="sense-zh">
+                      {zh.map((x, i) => (
+                        <Fragment key={x.text}>
+                          {i > 0 ? ' ／ ' : null}
+                          <RuTilde text={x.text} word={entry.word} />
+                        </Fragment>
+                      ))}
+                      {senseChips.length > 0 && (
+                        <span className="sense-chips">
+                          {senseChips.map((c, i) => <span key={`${c.cls}-${c.text}-${i}`} className={`sense-chip ${c.cls}`}>{c.text}</span>)}
+                        </span>
+                      )}
+                    </div>
+                    {orig.map((x) => (
+                      <ClampText key={x.text} className={`sense-src ${x.lang === 'ru' ? 'ru-gloss-ru' : 'ru-gloss-en'}`}
+                        lang={x.lang} toggleClass="clamp-toggle-src">
+                        <span className="sense-src-lang">{x.lang.toUpperCase()}</span><WikiText text={x.text} />
+                      </ClampText>
+                    ))}
+                    {srcs.length > 0 ? <span className="ru-src ru-sense-srcs">{srcs.map((x) => RU_EDITION_LABELS[x] ?? x).join(' · ')}</span> : null}
+                    {/* 关系在例句之前 —— 十门共同的块序（`contract-check-layout.tsx`）。 */}
+                    {rels.length > 0 ? <RuRelations rels={rels} onWord={onWord} /> : null}
+                    <RuExamples items={exs} word={entry.word} />
+                  </li>
+                );
+              })}
+              {folded.length > SENSE_PREVIEW && (
+                <li className="sense-more-row">
+                  {!expandAll() && !openGroups[gi] && (
+                    <span className="sense-more-num">{SENSE_PREVIEW + 1}.</span>
+                  )}
+                  <button className="rel-more sense-more-btn" type="button"
+                          onClick={() => setOpenGroups((v) => ({ ...v, [gi]: !v[gi] }))}>
+                    {!expandAll() && openGroups[gi] ? '收起' : `…展开剩余 ${folded.length - SENSE_PREVIEW} 条义项`}
+                  </button>
+                </li>
+              )}
+            </ol>
+          );
+        })()}
+      </div>
+    );
+  };
 
   return (
-    <article className="ru-entry">
-      <header className="ru-head">
-        <h2 className="ru-word">{entry.word}</h2>
-        {/* 2026-11-30：本机没有俄语语音时不给「能读」的假象（同其余八门）。 */}
-        <button type="button" className="ru-speak" onClick={() => speak(entry.word, speakLocale)}
-                disabled={!canSpeak}
-                title={canSpeak ? '播放语音' : '暂无音源'}>🔊</button>
-        {!entry.isLemma ? <span className="ru-notlemma">变化形式</span> : null}
+    <article className="entry-detail ru-entry">
+      <header className="entry-header ru-head">
+        <h2 className="entry-word">{entry.word}</h2>
         {entry.homographs.length > 0 ? (
           <span className="ru-homographs">
             同拼写：{entry.homographs.map((h) => (
@@ -10739,6 +11090,12 @@ export function RussianEntryView({ entry, speakLocale, onWord, speak }: {
           </span>
         ) : null}
       </header>
+      {!entry.isLemma && ruAllProns.length > 0 && (
+        <div className="ru-prons">
+          <RuPronCapsules prons={ruAllProns} canSpeak={canSpeak}
+            onSpeak={() => speak(entry.word, speakLocale)} />
+        </div>
+      )}
       {entry.foldedFrom ? (
         <p className="ru-folded">没有「{entry.foldedFrom}」这个写法，按 ё 的写法找到 <b>{entry.word}</b>（俄语日常书写常把 ё 写成 е）</p>
       ) : null}
@@ -10762,147 +11119,102 @@ export function RussianEntryView({ entry, speakLocale, onWord, speak }: {
         />
       )}
 
-      {pointers.length > 0 && (
-        <section className="ru-pointers">
-          <h3 className="ru-sec-title">{entry.isLemma ? '也是另一个词的变化形式' : '这个词形是'}</h3>
-          {pointers.map((p) => (
-            <p key={`${p.src}-${p.text}`} className="ru-pointer">
-              {/* R32：fr 版说明解析得出标签时印中文（与变格表表头同一张映射表），法语原文不上页面；解析不了照印原文 */}
-              {/* R32 收尾：标签解析不了的 vi/pl/fr 说明有过了术语核对的机翻中文就印它（标「机翻」），都没有才照印原文 */}
-              <span className="ru-pointer-text">{p.ptrTags.length > 0 ? ruTagLabel(p.ptrTags) : p.ptrZh ?? p.text}</span>
-              {p.ptrTags.length === 0 && p.ptrZh ? <span className="ru-mt">机翻</span> : null}
-              {/* 目标解析得到才可点（点下去是空白页比不能点更坏） */}
-              {p.targetId !== null && p.target
-                ? <button type="button" className="ru-link ru-pointer-go" onClick={() => onWord(p.target as string)}>→ {p.target}</button>
-                : null}
-              <span className="ru-src">{RU_EDITION_LABELS[p.src] ?? p.src}</span>
-            </p>
-          ))}
+      {ruGroups.length > 0 && (() => {
+        const ruMulti = !ruNoEtym && ruRuns.length > 1;
+        return (
+        <section className={`entry-section entry-senses ru-senses-section${ruMulti ? ' multi-etym' : ''}`}>
+          <h3>释义<span className="section-count">（{ruEtymologySummary}）</span>
+            {entry.senses.length > 0 && (
+              <>
+                <button className="examples-toggle" type="button" aria-pressed={minimal}
+                        onClick={() => setMinimal((v) => !v)}>
+                  {minimal ? '全部信息' : '仅显示释义'}
+                </button>
+                <ExamplesToggle disabled={minimal} />
+              </>
+            )}
+          </h3>
+          {ruNoEtym ? (
+            <div className="etym-group etym-group-labeled etym-group-end">
+              <NoEtymologyBranch />
+              {ruGroups.map((g, gi) => renderRuGroup(g, gi))}
+            </div>
+          ) : (
+            ruRuns.map((run, ri) => {
+              const isLast = ri === ruRuns.length - 1;
+              const cls = `etym-group etym-group-labeled ${isLast ? 'etym-group-end' : 'etym-group-mid'}`;
+              const isKnown = run.key !== null;
+              const head = isKnown ? (
+                ruNumbered ? (
+                  <div className="etym-label">
+                    {etymLabel(ruEtymKeys.indexOf(run.key as string) + 1)}
+                    <span className="etym-count"> · {run.count} 条</span>
+                  </div>
+                ) : (
+                  <div className="etym-title">词源{run.count > 0 ? <span className="etym-count"> · {run.count} 条</span> : null}</div>
+                )
+              ) : ruEtymKeys.length > 0 ? (
+                <div className="etym-label etym-unlabeled">
+                  词源 <span className="etym-hash">？</span>
+                  <span className="etym-count"> · {run.count} 条</span>
+                </div>
+              ) : (
+                <div className="etym-title">词源{run.count > 0 ? <span className="etym-count"> · {run.count} 条</span> : null}</div>
+              );
+              const body = run.etyms.length > 0
+                ? run.etyms.map((y) => <RuEtymText key={`${y.src}-${y.etymNo}-${y.etymType ?? ''}`} src={y.src} text={y.text} etymType={y.etymType} />)
+                : (run.key === null && ruEtymKeys.length > 0
+                  ? <div className="etym-text etym-text-none etym-unlabeled">未标注词源</div>
+                  : <div className="etym-text etym-text-none">暂无该支词源说明</div>);
+              return (
+                <div className={cls} key={run.key ?? '__unlabeled'}>
+                  {head}
+                  {body}
+                  {run.count === 0 && <div className="etym-orphan-note">暂无对应义项</div>}
+                  {run.groups.map(({ g, gi }) => renderRuGroup(g, gi))}
+                </div>
+              );
+            })
+          )}
+        </section>
+        );
+      })()}
+      {/* 2026-12-30 对齐其余九门：词形区是全页一个一级板块（排在释义之后）；
+          逆向槽「所属词条/参见」= ru 的指针；>24 个形式默认收起（对齐 ja/ko）。 */}
+      <WordFormsSection
+        base={pointers.length > 0 ? (
+          <div className="ru-pointers">
+            {pointers.map((p) => (
+              <span key={`${p.src}-${p.text}`} className="ru-pointer" title={`${RU_EDITION_LABELS[p.src] ?? p.src}：${p.text}`}>
+                <span className="ru-pointer-text">{p.ptrTags.length > 0 ? ruTagLabel(p.ptrTags) : p.ptrZh ?? p.text}</span>
+                {p.targetId !== null && p.target
+                  ? <button type="button" className="rel-link ru-pointer-go" onClick={() => onWord(p.target as string)}>→ {p.target}</button>
+                  : null}
+              </span>
+            ))}
+          </div>
+        ) : undefined}
+        baseLabel={ruInflBy.size > 0 ? '所属词条' : '参见'}
+        forms={ruInflBy.size > 0 ? (
+          <details className="ru-infl" open={ruInflN <= 24}>
+            <summary>共 {ruInflN} 个形式</summary>
+            <RuInflection byEntry={[...ruInflBy.values()]} />
+          </details>
+        ) : undefined}
+      />
+      <PhraseSection items={entry.collocations ?? []} lang="ru" onPhrase={onPhrase}
+        onJumpSense={jumpToSense} />
+      {ruEntryExamples.length > 0 && (
+        <section className="entry-section examples-section ru-examples-entry">
+          <h3>{entry.senses.length > 0 ? '其他例句' : '例句'}</h3>
+          <RuExamples items={ruEntryExamples} word={entry.word} />
         </section>
       )}
-      {groups.length > 0 && (
-        <div className="examples-toggle-row"><ExamplesToggle /></div>
-      )}
-      {groups.length > 0 && (
-        <div className={ruNoEtym ? 'ru-groups etym-group etym-group-labeled etym-group-end' : 'ru-groups'}>
-          {ruNoEtym && <NoEtymologyBranch />}
-          {groups.map((g) => {
-        const ids = new Set(g.entries.map((e) => e.id));
-        const senses = sensesOf(ids).sort((a, b) => {
-          const ea = g.entries.find((e) => e.id === a.entryId)!; const eb = g.entries.find((e) => e.id === b.entryId)!;
-          return ruEdRank(ea.src) - ruEdRank(eb.src) || a.entryId - b.entryId || a.rank - b.rank;
-        });
-        const stressed = [...new Set(g.entries.flatMap((e) => (e.stressVariants.length ? e.stressVariants : e.stressed ? [e.stressed] : [])))];
-        const aspects = [...new Set(g.entries.map((e) => e.aspect).filter(Boolean))] as string[];
-        const genders = [...new Set(g.entries.map((e) => e.gender).filter(Boolean))] as string[];
-        const prons = [...new Map(entry.pronunciations.filter((p) => p.entryId !== null && ids.has(p.entryId))
-          .map((p) => [`${p.ipa}|${p.dialect}`, p])).values()];
-        // 变化形式：按 entry 分开交给 RuInflection（它自己挑变格表、拆旧正字法、并其他形式）
-        const inflBy = new Map<number, RuInfl[]>();
-        for (const r of entry.inflections) if (ids.has(r.entryId)) { const a = inflBy.get(r.entryId); if (a) a.push(r); else inflBy.set(r.entryId, [r]); }
-        const inflN = new Set([...inflBy.values()].flat().map((r) => `${r.tags.join('|')}\u0000${r.stressed || r.form}`)).size;
-        const exBySense = new Map<number, RuExample[]>();
-        const exEntry: RuExample[] = [];
-        for (const x of entry.examples) {
-          if (!ids.has(x.entryId)) continue;
-          if (x.senseId === null) exEntry.push(x);
-          else { const a = exBySense.get(x.senseId); if (a) a.push(x); else exBySense.set(x.senseId, [x]); }
-        }
-        const relSense = new Map<number, RuRelation[]>();
-        const relEntry: RuRelation[] = [];
-        for (const r of entry.relations) {
-          if (!ids.has(r.entryId)) continue;
-          if (r.senseId === null) relEntry.push(r);
-          else { const a = relSense.get(r.senseId); if (a) a.push(r); else relSense.set(r.senseId, [r]); }
-        }
-        // 🔴 2026-10-27（布局闸登记 ru 当场逮到）：同一条 (类型, 目标) 既挂在义项上又在词条级各有一行
-        //    （不同版各给一行）⇒ 页面印两遍（`вода` 近义 влага）。词条级那句是在说「适用于整个词」，
-        //    而它已经归到某条义项上了 ⇒ 词条级不再重印。比较时**去掉重音符**（зда́ние／здание 是同一个词）。
-        const relKey = (r: RuRelation) => `${r.kind}|${r.target.normalize('NFD').replace(/[\u0300\u0301]/g, '').normalize('NFC')}`;
-        const inSense = new Set([...relSense.values()].flat().map(relKey));
-        const relEntryOwn = relEntry.filter((r) => !inSense.has(relKey(r)));
-        const etSeen = new Set<string>();
-        const etyms = entry.etymologies.filter((y) => ids.has(y.entryId))
-          .sort((a, b) => ruEdRank(a.src) - ruEdRank(b.src))
-          .filter((y) => (etSeen.has(y.text) ? false : (etSeen.add(y.text), true)));
-        return (
-          <section key={g.key} className="ru-group">
-            <div className="ru-group-head">
-              <span className="ru-pos">{ruPosLabel(g.pos)}</span>
-              {genders.map((x) => <span key={x} className="ru-chip">{RU_GENDER_LABELS[x] ?? x}</span>)}
-              {aspects.map((x) => <span key={x} className="ru-chip">{RU_ASPECT_LABELS[x] ?? x}</span>)}
-              {stressed.length > 0 ? <span className="ru-stressed">{stressed.join(' ／ ')}</span> : null}
-              {/* 🔴 R21：词形页上读音与带重音拼写可能各属一个义项 ⇒ 不并排配对，读音单独一行 */}
-              {entry.isLemma && prons.length > 0 ? (
-                <span className="ru-prons">{prons.map((p) => (
-                  <span key={`${p.ipa}|${p.dialect}`} className="ru-ipa">/{p.ipa}/
-                    {RU_DIALECT_LABELS[p.dialect] ? <span className="ru-src">{RU_DIALECT_LABELS[p.dialect]}</span> : null}</span>))}
-                </span>
-              ) : null}
-            </div>
-            {!entry.isLemma && prons.length > 0 ? (
-              <div className="ru-prons ru-prons-form">读音：{prons.map((p) => <span key={p.ipa} className="ru-ipa">/{p.ipa}/</span>)}</div>
-            ) : null}
-            {senses.length > 0 && (
-              <ol className="ru-senses">
-                {ruFoldSenses(senses).map(({ sense: s, merged }) => {
-                  const all = [s, ...merged];
-                  // 中文：同一串只印一次；**任一版是源头给的就不标「机翻」**（两个独立来源说的是同一个意思）
-                  const zhMap = new Map<string, boolean>();
-                  for (const x of all.flatMap((m) => m.glosses).filter((x) => x.lang === 'zh')) zhMap.set(x.text, (zhMap.get(x.text) ?? true) && x.model);
-                  const zh = [...zhMap].map(([text, model]) => ({ text, model }));
-                  const origSeen = new Set<string>();
-                  const orig = all.flatMap((m) => m.glosses).filter((x) => x.lang !== 'zh')
-                    .filter((x) => (origSeen.has(x.text) ? false : (origSeen.add(x.text), true)));
-                  const tagSeen = new Set<string>();
-                  const tags = all.flatMap((m) => m.tags).filter((t) => { const k = `${t.bucket}|${t.value}`; return tagSeen.has(k) ? false : (tagSeen.add(k), true); });
-                  const usage = tags.filter((t) => t.bucket === 'label').map((t) => RU_USAGE_LABELS[t.value] ?? null).filter(Boolean);
-                  const gram = tags.filter((t) => t.bucket === 'grammar').map((t) => RU_GRAMMAR_LABELS[t.value] ?? null).filter(Boolean);
-                  const rels = all.flatMap((m) => relSense.get(m.id) ?? []);
-                  const exs = all.flatMap((m) => exBySense.get(m.id) ?? []);
-                  const srcs = merged.length > 0
-                    ? [...new Set(all.map((m) => g.entries.find((e) => e.id === m.entryId)?.src ?? ''))].filter(Boolean)
-                    : [];
-                  return (
-                    <li key={s.id} className="ru-sense">
-                      {[...usage, ...gram].map((t) => <span key={t as string} className="ru-chip">{t}</span>)}
-                      {zh.map((x) => <span key={x.text} className="ru-zh"><RuTilde text={x.text} word={entry.word} />{x.model ? <span className="ru-mt">机翻</span> : null}</span>)}
-                      {orig.map((x) => <span key={x.text} className={x.lang === 'ru' ? 'ru-gloss-ru' : 'ru-gloss-en'}><WikiText text={x.text} /></span>)}
-                      {srcs.length > 0 ? <span className="ru-src ru-sense-srcs">{srcs.map((x) => RU_EDITION_LABELS[x] ?? x).join(' · ')}</span> : null}
-                      {/* 关系在例句之前 —— 十门共同的块序（`contract-check-layout.tsx`）。 */}
-                      {rels.length > 0 ? <RuRelations rels={rels} onWord={onWord} /> : null}
-                      <RuExamples items={exs} word={entry.word} />
-                    </li>
-                  );
-                })}
-              </ol>
-            )}
-            {exEntry.length > 0 && (
-              <div className="ru-examples-entry"><h3 className="ru-sec-title">{entry.senses.length > 0 ? '其他例句' : '例句'}</h3><RuExamples items={exEntry} word={entry.word} /></div>
-            )}
-            {relEntryOwn.length > 0 && <RuRelations rels={relEntryOwn} onWord={onWord} />}
-            {inflBy.size > 0 && (
-              <details className="ru-infl" open={inflN <= 60}>
-                <summary><span className="ru-sec-title">变化形式</span><span className="ru-count">{inflN}</span></summary>
-                <RuInflection byEntry={[...inflBy.values()]} />
-              </details>
-            )}
-            {etyms.length > 0 && (
-              <div className="ru-etym">
-                <h3 className="ru-sec-title">词源</h3>
-                {etyms.map((y) => (
-                  <p key={`${y.src}-${y.text.slice(0, 30)}`} className="ru-etym-text">
-                    <span className="ru-src">{RU_EDITION_LABELS[y.src] ?? y.src}</span>
-                    {y.etymType && RU_ETYM_TYPE_LABELS[y.etymType] ? <span className="ru-chip">{RU_ETYM_TYPE_LABELS[y.etymType]}</span> : null}
-                    {y.text}
-                  </p>
-                ))}
-              </div>
-            )}
-          </section>
-        );
-          })}
-        </div>
+      {ruEntryOwnRels.length > 0 && (
+        <section className="entry-section entry-relations ru-entry-relations">
+          <h3>词汇关系</h3>
+          <RuRelations rels={ruEntryOwnRels} onWord={onWord} allowAll />
+        </section>
       )}
     </article>
   );

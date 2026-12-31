@@ -207,11 +207,21 @@ def check_sense(con, W):
                           (MODEL,)).fetchone()[0]
     if third_g:
         out.append(("E·gloss④", "释义的 src 既不是源头版也不是 %s：%s 条（第三类）" % (MODEL, F(third_g))))
-    have_t = collections.Counter(tuple(r) for r in con.execute("SELECT sense_id, bucket, value, src FROM sense_tag"))
+    # 2026-12-31：zh 释义里的 `〈…〉` 受控标签转成的结构化标签 —— 不是 dump 里的字段，
+    #   来源是 5b/5c 模型中文或 zh 版出版文本；单独成「库里多」的已知类，钉住 src 值域，
+    #   不许有第三类（其余行仍与 dump 重算逐行相等）。
+    have_t_all = collections.Counter(
+        tuple(r) for r in con.execute("SELECT sense_id, kind, value, src FROM sense_tag"))
+    extra_g = {k: v for k, v in have_t_all.items() if k[3] == "zh-gloss-tag"}
+    if extra_g:
+        have_t_all -= collections.Counter(extra_g)
+    have_t = have_t_all
     if have_t != W["tag"]:
         a, b = W["tag"] - have_t, have_t - W["tag"]
         out.append(("E·tag", "标签不一致：源头有库里没有 %s ／ 库里有源头没有 %s" % (F(sum(a.values())), F(sum(b.values())))))
-    return out, dict(xl=xl)
+    else:
+        extra_g = {k: v for k, v in extra_g.items() if v}
+    return out, dict(xl=xl, zh_tags=sum(extra_g.values()) if extra_g else 0)
 
 
 def want_example():
@@ -250,13 +260,13 @@ def want_relation():
     con = _open()
     rows, _st = RL.collect(con, verbose=False)
     con.close()
-    return {r[11]: hash(tuple(r[:11])) for r in rows}
+    return {r[11]: hash(tuple(r[:11]) + (r[12],)) for r in rows}
 
 
 def check_relation(con, W):
     have = {}
     for r in con.execute("SELECT src_ref, word_id, entry_id, sense_id, kind, subkind, rel_group, form_group, "
-                         "target, target_id, hidden_why, src FROM sense_relation"):
+                         "target, target_id, hidden_why, src, tags FROM sense_relation"):
         have[r[0]] = hash(tuple(r[1:]))
     return _diff("R", W, have)
 
@@ -348,7 +358,7 @@ def report(only=None):
         for cid, why in bad:
             print("      🔴 %-12s %s" % (cid, why))
         red += len(bad)
-    print("■ %s" % ("全绿 ✓（三个方向都是 0；已知的「库里多」两类已钉住、没有第三类）" if not red else "%d 条红" % red))
+    print("■ %s" % ("全绿 ✓（三个方向都是 0；已知的「库里多」三类已钉住、没有第四类）" if not red else "%d 条红" % red))
     return red
 
 

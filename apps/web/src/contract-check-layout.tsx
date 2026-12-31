@@ -316,7 +316,7 @@ const ENTRY_ORDER = ENTRY_ROLES.map(([n]) => n);
 // 2026-12-10：fr / pt 的板块顺序（词形 → 搭配 → 其他例句 → 词汇关系）已对齐 en/es/it，
 //    纳入入口级断言；de 同日对齐（它没有「搭配」区 —— B41 隐藏了 100% 是豆包的搭配层，
 //    标准允许少一块，只判子序列）。后面每门美化完都往这里加。
-const ENTRY_LIST = ['en', 'es', 'it', 'fr', 'pt', 'de', 'ja', 'ko', 'vi'];
+const ENTRY_LIST = ['en', 'es', 'it', 'fr', 'pt', 'de', 'ja', 'ko', 'vi', 'ru'];
 const ENTRY_LANGS = new Set(ENTRY_LIST);
 const isSubOf = (seq: string[], order: string[]) => {
   let i = 0;
@@ -402,10 +402,9 @@ const stripTags = (h: string) => h.replace(/<[^>]*>/g, '')
   .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
 const BODY_BLOCKS = [
   /<div class="sense-src[^"]*"[^>]*>([\s\S]*?)<\/div>/g,
-  /<div class="ex-(?:en|es|it|fr|pt|de|ja|ko|vi)[^"]*"[^>]*>([\s\S]*?)<\/div>/g,
+  /<div class="ex-(?:en|es|it|fr|pt|de|ja|ko|vi|ru)[^"]*"[^>]*>([\s\S]*?)<\/div>/g,
   /<div class="ex-zh"[^>]*>([\s\S]*?)<\/div>/g,
   /<span class="(?:vi-vi|vi-en|ru-gloss-ru|ru-gloss-en)">([\s\S]*?)<\/span>/g,
-  /<span class="(?:vi-example-text|ru-example-text)">([\s\S]*?)<\/span>/g,
   /<span class="(?:vi-example-zh|ru-example-zh)">([\s\S]*?)<\/span>/g,
 ];
 const REF_BLOCKS = [

@@ -33,6 +33,9 @@ EXPECT_QUERIES = {
     "senses", "glosses", "tags", "pronunciations", "inflections", "examples",
     "relations", "etymologies", "audios", "pointers",
     "exactFold", "yoVariants",          # R30（2026-10-25）：ё 召回键
+    # 2026-12-30 美化：多词表达（phrase）查询
+    "colsQuery", "collocDetailQuery", "collocWordQuery", "collocSearchByNorm",
+    "headwordSense", "headwordEtym", "headwordPron",
 }
 
 # 行数低于这个的表，SCAN 不算问题（整表就在一两页里）
@@ -86,6 +89,9 @@ PARAMS = {
     "homographs": [(w.lower(), 0) for w in HEAVY_WORDS],
     "exactFold": [(w.lower().replace("ё", "е"),) for w in HEAVY_WORDS + ["чёс", "ёлка"]],
     "yoVariants": [(w.lower().replace("ё", "е"), w.lower()) for w in HEAVY_WORDS + ["всё", "ёлка"]],
+    "collocDetailQuery": [("без обиняко́в",)],
+    "collocSearchByNorm": [("а", "а\uffff", 20)],
+    "collocWordQuery": [("вода", "вода")],
 }
 
 

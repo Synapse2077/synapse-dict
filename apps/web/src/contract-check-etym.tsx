@@ -184,6 +184,9 @@ const SHAPE: Record<Lang, Shape> = {
  * 豁免不许变成「没人守」。
  * ⚠️ 2026-10-27 做 B18 时才发现：vi（10-06 上线）、ru（10-25 上线）之后这道闸**一直红在登记表自检上**，
  *    而它不在任何一门的 `run_gates` 里 ⇒ 没人跑、没人看见（B14/B15 同形）。
+ * ⚠️ ru（2026-12-30 美化）保留豁免：ru 是多版 `etymologies[]` 形状（无 `etymologyTexts`/`etymKey`，
+ *    `etym_no` 只在部分版本有编号），由 `contract-check-ru.tsx` 的 C36 守词源前移/分支/摘要；
+ *    跨版词源归并规则定了再收掉本豁免。
  */
 const OWN_GATE: Record<string, { file: string; marker: string }> = {
   vi: { file: 'contract-check-vi.tsx', marker: "B18：词源号对不上时词源仍然印出来" },

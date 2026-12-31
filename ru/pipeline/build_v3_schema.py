@@ -149,7 +149,7 @@ DDL = [
       --   （一个变位形同时挂在两个动词下）；真词元只有 2 个 ⇒ 落列成立。
       aspect    TEXT,
       -- 性。不一致率 0.31%，不一致的是数词（`два ['masculine','neuter']` 同形）
-      -- ⇒ 落列，而**多值的那批落 `sense_tag(bucket='grammar')`**，列上不许塞组合值。
+      -- ⇒ 落列，而**多值的那批落 `sense_tag(kind='grammar')`**，列上不许塞组合值。
       gender    TEXT,
       -- 动物性（俄语里它决定宾格形态：动物名词宾格＝属格）。不一致率 0.08%
       animacy   TEXT,
@@ -285,15 +285,16 @@ DDL = [
     CREATE TABLE IF NOT EXISTS sense_tag (
       id       INTEGER PRIMARY KEY,
       sense_id INTEGER NOT NULL REFERENCES sense(id),
-      -- topic / register / region / grammar / usage
+      -- register / usage / region / topic / grammar（2026-12-31 对齐其余八门；
+      -- 原来叫 bucket、值域 label/topic/grammar/raw，raw 已退役）
       -- 🔴 **落行的那几个语法字段住在这儿**（RU_PLAN §6.1）：
       --    `number`（entry 内不一致 2.43%）、`transitivity`（ru 版词级 tags
       --    自身多值 18,543 条）、`actionality`（semelefactive／iterative，ru 版 631 条）、
       --    以及 gender／animacy 里**多值的那一小批**。
-      bucket   TEXT NOT NULL,
+      kind     TEXT NOT NULL,
       value    TEXT NOT NULL,                    -- 源头原词，不改写
-      src      TEXT NOT NULL,
-      UNIQUE(sense_id, bucket, value)
+      src      TEXT NOT NULL,                    -- 保留出处（ru 审计；其余八门无此列）
+      UNIQUE(sense_id, kind, value)
     )"""),
 
     # ── 读音：dialect 不进主键，见 ⑦ ─────────────────────────────
@@ -434,6 +435,36 @@ DDL = [
     )"""),
     ("idx_example_word", "CREATE INDEX IF NOT EXISTS idx_example_word ON example(word_id)"),
     ("idx_example_sense", "CREATE INDEX IF NOT EXISTS idx_example_sense ON example(sense_id)"),
+    # ── 多词表达（2026-12-30 ru 美化，照 vi/ko 的 phrase/phrase_gloss）──
+    #    A 例句标签 collocation（来自 example.tags）＋ R 关系 kind='proverb'
+    #    （来自 sense_relation.proverb，原 8,468 行从「词汇关系」拆出）。
+    #    没有 LLM 行，每条都有源头出处。
+    ("phrase", """
+    CREATE TABLE IF NOT EXISTS phrase (
+      id        INTEGER PRIMARY KEY,
+      word_id   INTEGER NOT NULL REFERENCES dict(id),
+      sense_id  INTEGER REFERENCES sense(id),
+      text      TEXT NOT NULL,
+      rank      INTEGER NOT NULL,
+      src       TEXT,
+      text_norm TEXT,
+      kind      TEXT NOT NULL DEFAULT 'collocation',
+      hidden    INTEGER NOT NULL DEFAULT 0,
+      UNIQUE(word_id, rank)
+    )"""),
+    ("idx_phrase_word", "CREATE INDEX IF NOT EXISTS idx_phrase_word ON phrase(word_id)"),
+    ("idx_phrase_sense", "CREATE INDEX IF NOT EXISTS idx_phrase_sense ON phrase(sense_id)"),
+    ("phrase_gloss", """
+    CREATE TABLE IF NOT EXISTS phrase_gloss (
+      phrase_id INTEGER NOT NULL REFERENCES phrase(id),
+      lang      TEXT NOT NULL,
+      text      TEXT NOT NULL,
+      src       TEXT,
+      PRIMARY KEY(phrase_id, lang)
+    )"""),
+    ("idx_phrase_gloss_lang", "CREATE INDEX IF NOT EXISTS idx_phrase_gloss_lang ON phrase_gloss(lang)"),
+    ("idx_phrase_text", "CREATE INDEX IF NOT EXISTS idx_phrase_text ON phrase(text)"),
+    ("idx_phrase_norm", "CREATE INDEX IF NOT EXISTS idx_phrase_norm ON phrase(text_norm)"),
     ("example_gloss", """
     CREATE TABLE IF NOT EXISTS example_gloss (
       id         INTEGER PRIMARY KEY,
@@ -529,6 +560,9 @@ ADD_COLUMNS = [
     ("sense_src", "ptr_tags", "TEXT"),
     # 🆕 2026-11-03（R32 收尾）：解析不成标签的 vi/pl/fr 指针说明的**机翻中文**（`fixes/translate_r32_pointers.py`，
     #    deepseek flash，按说法去重译一次）。派生列，原文 `text` 一字不动；展示层 `ptr_tags` 优先、其次它（标「机翻」）。
+    # 🆕 2026-12-31 关系标签 JSON（来源 `it['tags']`，非词族的 11.5 万条有关系用法注记，八门都有
+    #    `sense_relation.tags`，ru/vi 之前漏了；词族 raw_tags 已进 rel_group/form_group，不重复存）。
+    ("sense_relation", "tags", "TEXT"),
     ("sense_src", "ptr_zh", "TEXT"),
     # 🆕 2026-11-05（R32 结清）：**不印**的指针的理由（`criteria.pointer_hidden_why`，人工裁决 2 行）。派生列，
     #    `pointer_target`／`text` 一字不动；展示层指针查询 `AND x.ptr_hidden_why IS NULL`。

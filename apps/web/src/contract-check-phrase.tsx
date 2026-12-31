@@ -48,11 +48,11 @@ import { SRC_LABELS } from '@synapse-dict/dict-labels';
 import {
   SpanishEntryView, ItalianEntryView, FrenchEntryView,
   PortugueseEntryView, GermanEntryView, EnglishEntryView,
-  JapaneseEntryView, KoreanEntryView, VietnameseEntryView, PhraseView,
+  JapaneseEntryView, KoreanEntryView, VietnameseEntryView, RussianEntryView, PhraseView,
 } from './App';
 
 const mutate = process.argv.includes('--mutate');
-const LANGS = ['es', 'it', 'fr', 'pt', 'de', 'en', 'ja', 'ko', 'vi'] as const;
+const LANGS = ['es', 'it', 'fr', 'pt', 'de', 'en', 'ja', 'ko', 'vi', 'ru'] as const;
 type Lang = typeof LANGS[number];
 
 const VIEWS: Record<Lang, unknown> = {
@@ -61,13 +61,14 @@ const VIEWS: Record<Lang, unknown> = {
   ja: JapaneseEntryView,
   ko: KoreanEntryView,
   vi: VietnameseEntryView,
+  ru: RussianEntryView,
 };
 
 /** 2026-12-11：五门词条页都已**直接读 phrase 表**（P1-de 起，P2 推到 pt/fr/it/es）。
  *  这张表保留只是为了将来新开的语言在推广前明确「不适用这组断言」。 */
 const TABLE_VIEW: Record<Lang, boolean> = {
   es: true, it: true, fr: true, pt: true, de: true, en: true, ja: true, ko: true,
-  vi: true,
+  vi: true, ru: true,
 };
 
 type Colloc = { text: string; zh: string | null; src: string | null;
@@ -335,6 +336,9 @@ const DCHECKS: Array<{ name: string; hit: (d: Detail, html: string) => string | 
 // 它决定前端跳不跳真词条页，判反了要么把读者卡在降级页、要么把他扔进 404。
 function checkHeadwordFlag(lang: Lang, svc: SvcD, all: (s: string) => Array<Record<string, unknown>>): string[] {
   const bad: string[] = [];
+  // 2026-12-30：ru 进闸后原 `d.word = c.text` 在无 word 索引的库上全表扫（ko）；
+  //   改用归一键（有索引）。de 的短语归一折 ß→ss 而 dict.word_norm 不折（außer Dienst），
+  //   两边归一不一致 ⇒ de 仍用精确词形。
   const hasHidden = all("PRAGMA table_info(phrase)").some((r) => r.name === 'hidden');
   const vis = hasHidden ? " AND COALESCE(c.hidden,0)=0" : "";
   // 2026-12-11：headword 的判据从「dict 里有这个词」改成「词条真的有内容」——
@@ -350,6 +354,7 @@ function checkHeadwordFlag(lang: Lang, svc: SvcD, all: (s: string) => Array<Reco
   const content = `(EXISTS(SELECT 1 FROM sense s WHERE ${senseWhere})`
     + ` OR EXISTS(SELECT 1 FROM etymology e WHERE e.word_id=d.id)`
     + ` OR EXISTS(SELECT 1 FROM pronunciation p WHERE p.word_id=d.id)${legacy})`;
+  const dm = lang === 'de' ? 'd.word = c.text' : 'd.word_norm = c.text_norm';
   const probe = (sql: string, want: boolean) => {
     for (const r of all(sql)) {
       const d = svc.getPhrase!(String(r.t));
@@ -361,11 +366,11 @@ function checkHeadwordFlag(lang: Lang, svc: SvcD, all: (s: string) => Array<Reco
     }
   };
   probe(`SELECT c.text AS t FROM phrase c
-          WHERE EXISTS (SELECT 1 FROM dict d WHERE d.word = c.text AND ${content})${vis}
+          WHERE EXISTS (SELECT 1 FROM dict d WHERE ${dm} AND ${content})${vis}
           LIMIT 25`, true);
   probe(`SELECT c.text AS t FROM phrase c
-          WHERE EXISTS (SELECT 1 FROM dict d WHERE d.word = c.text)
-            AND NOT EXISTS (SELECT 1 FROM dict d WHERE d.word = c.text AND ${content})${vis}
+          WHERE EXISTS (SELECT 1 FROM dict d WHERE ${dm})
+            AND NOT EXISTS (SELECT 1 FROM dict d WHERE ${dm} AND ${content})${vis}
           LIMIT 25`, false);
   // 2026-12-11 P1：hidden=1 的短语按 B41 全下线 —— 详情页必须返回 null。
   // ⚠️ 只有 TABLE_VIEW 的门把 hidden 当「下线」；es 的 hidden 列早于 B41，语义不同。
@@ -497,9 +502,11 @@ for (const lang of LANGS) {
   // ── C 组：反查真的通不通。**用例必须不是词头**，否则测的是词头路径 ──
   const hasHidden = all("PRAGMA table_info(phrase)").some((r) => r.name === 'hidden');
   const visCond = hasHidden ? "AND COALESCE(c.hidden,0)=0" : "";
+  const dm = lang === 'de' ? 'd.word = c.text' : 'd.word_norm = c.text_norm';
   const cases = all(`
     SELECT c.text AS t FROM phrase c
-     WHERE NOT EXISTS (SELECT 1 FROM dict d WHERE d.word = c.text COLLATE NOCASE)
+     -- 2026-12-30：用归一键（有索引）判词头；原 COLLATE NOCASE 在 ru 97.7 万 dict 全表扫 × 9k 短语。
+     WHERE NOT EXISTS (SELECT 1 FROM dict d WHERE ${dm})
        AND LENGTH(c.text) BETWEEN 10 AND 30 ${visCond}
      ORDER BY c.id LIMIT 5`).map((r) => String(r.t));
   if (cases.length === 0) searchFails.push(`${lang}: 找不到"非词头"的搭配做用例`);
@@ -523,7 +530,7 @@ for (const lang of LANGS) {
       if (kata !== phrase && svc.search(kata, 20).length === 0) {
         searchFails.push(`${lang}: 归一写法「${kata}」搜不到 —— text_norm 那条路断了`);
       }
-    } else if (lang === 'vi') {
+    } else if (lang === 'vi' || lang === 'ru') {
       // 🔴 vi 的归一（`norm_vi`）**不剥声调** —— 声调是辨义的（ma 鬼/má 妈/…六个词）。
       //   用大小写变体测 `text_norm` 那条路（大写带声调字母 lower 后与 norm 相同）。
       const up = phrase.toUpperCase();
@@ -543,8 +550,12 @@ for (const lang of LANGS) {
     for (const r of all("SELECT c.text AS t FROM phrase c WHERE c.hidden=1 "
       + "AND NOT EXISTS(SELECT 1 FROM phrase v WHERE v.text=c.text AND v.hidden=0) "
       + "AND LENGTH(c.text) BETWEEN 10 AND 30 LIMIT 3")) {
-      const hits = svc.search(String(r.t), 20);
-      if (hits.some((h) => h.via)) searchFails.push(`${lang}: 隐藏的搭配「${r.t}」仍能被搜到`);
+      const hiddenText = String(r.t);
+      const hits = svc.search(hiddenText, 20);
+      // 搜索是前缀命中：隐藏行本身不能作为 via 结果出现；同前缀的**可见**短语要保留。
+      if (hits.some((h) => h.via && h.word === hiddenText)) {
+        searchFails.push(`${lang}: 隐藏的搭配「${r.t}」仍能被搜到`);
+      }
     }
   }
   // C4 负控：词头不许被搭配挤下去。
@@ -580,9 +591,13 @@ for (const lang of LANGS) {
   const shapes: Array<[string, string]> = [
     ['普通', `SELECT c.text AS t FROM phrase c
         WHERE instr(c.text,' ')>0 ${hv}
-          AND NOT EXISTS(SELECT 1 FROM dict d WHERE d.word=c.text COLLATE NOCASE) LIMIT 14`],
+          -- 2026-12-30：去掉 COLLATE NOCASE —— 它让 dict 97.7 万行全表扫 × 每行短语（ru 进闸后
+          -- 这条取样 SQL 跑了几分钟）。精确词头命中照样排除；大小写不同的短语若被选中，
+          -- 下面 if (d.headword) continue 会跳过（只影响取样，不影响断言）。
+          AND NOT EXISTS(SELECT 1 FROM dict d WHERE ${dm}) LIMIT 14`],
     ['多所属', `SELECT c.text AS t FROM phrase c
-        WHERE 1=1 ${hv} GROUP BY c.text HAVING COUNT(DISTINCT c.word_id)>1 LIMIT 8`],
+        WHERE 1=1 ${hv} AND NOT EXISTS(SELECT 1 FROM dict d WHERE ${dm})
+        GROUP BY c.text HAVING COUNT(DISTINCT c.word_id)>1 LIMIT 8`],
     ['单词', `SELECT c.text AS t FROM phrase c WHERE instr(c.text,' ')=0 ${hv} LIMIT 6`],
     ['有原文释义', `SELECT c.text AS t FROM phrase c JOIN phrase_gloss g
         ON g.phrase_id=c.id AND g.lang='${lang}' WHERE 1=1 ${hv} LIMIT 6`],

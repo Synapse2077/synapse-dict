@@ -184,7 +184,8 @@ CHECKS = [
      "变小 ⇒ 归一或白名单被撤；负数 ⇒ 戏谑拼写的变格进来了（白名单又宽回「词头里有的字符都放行」）"),
     ("P22", "R29：中文简体出版正文", "SELECT (SELECT COUNT(*) FROM sense_gloss WHERE text_pub IS NOT NULL)"
      "+(SELECT COUNT(*) FROM example_gloss WHERE text_pub IS NOT NULL)"
-     "+(SELECT COUNT(*) FROM sense_src WHERE text_pub IS NOT NULL)", 139072,
+     "+(SELECT COUNT(*) FROM sense_src WHERE text_pub IS NOT NULL)", 139071,
+     "2026-12-31 ru-crit-27：标签转 sense_tag 后 1 条模型中文的 text_pub 与 text 相同、不再需要（139,072→139,071）；"
      "2026-11-11 R3 −1：`обернуть` 的 `@обертка@ 名词 包` 是模板残渣、整义项不收，它的 B30 改译出版列跟着没了（P25 退役名册）。2026-11-07 R3 −4：zh-s 洗掉纸质残渣后 4 行本身就是简体、不再需要出版列（`zh_pub.py` 清空 4 条）。2026-11-03 R33 −1：sense_gloss 1081521（格陵兰岛）旧译文带繁体、出版列是「格陵兰岛[1]及…」，重译成纯简体后 `zh_pub` 不再需要出版列"
      "（对照 15:24 备份，三张表只有这一行变了）。2026-11-02 R19 −4：移出不是俄语的词头 `且聽下回分解`（2 条 sense_gloss ＋ 2 条 sense_src 的简体出版列）。2026-10-30 B30 ＋894：中文版错译的改译 2,685 行写进 `text_pub`，其中 894 行原来没有出版正文（原文已是简体）。"
      "2026-10-25 `zh_pub.py`：释义 25,920（5c 新译文里模型漏转的繁体 ＋52）＋ 例句译文 16,883（R24 借来的 3806 ＋1）＋ 指针说明 95,385；掉了 ⇒ 页面回到繁简混排"),

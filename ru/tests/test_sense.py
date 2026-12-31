@@ -31,7 +31,7 @@ from pipeline import criteria                                   # noqa: E402
 ROSTER = tuple("E%d" % i for i in range(1, 19))
 ACCEPT = HERE / ".sense_accept.json"
 SRC_DOMAIN = frozenset(criteria.SENSE_LANG)
-BUCKETS = frozenset({"grammar", "label", "raw", "topic"})
+BUCKETS = frozenset(criteria.TAG_KINDS)
 STATS = paths.WORK / "stage5a_sense_stats.json"
 R11_ARCHIVE = paths.WORK / "stage1_grammar_rows.json"
 
@@ -63,7 +63,7 @@ KNOWN = (
 #   每条是一次实测栽过、或验收时专门核过的形状；判据写坏 ⇒ 这里红，而库与判据一起坏时不动点那一半是瞎的。
 R3_KNOWN = (
     (("-ню́, -ни́шь; -нённый (-ён, -ена́) 〔完〕упрочня́ть, -я́ю, -я́ешь〔未〕что〈专〉使更坚固，使更结实. "
-      "～ изде́лия из ко́жи使皮革制品更结实.", "zh-edition-simp"), ("〈专〉使更坚固，使更结实", None)),
+      "～ изде́лия из ко́жи使皮革制品更结实.", "zh-edition-simp"), ("使更坚固，使更结实", None)),
     (("Г字形. Зда́ние постро́ено ～ем. 房子建成Г字形。", "zh-edition-simp"), ("Г字形", None)),          # 单字母不是前缀
     (("-ою́, -ои́шь; -оённый-ён, -ена́) 〔完〕перегна́ивать, -аю, -аешь〔未〕кого-что使(全部、许多)完全腐烂\n"
       "#::～ се́но使干草完全腐烂.", "zh-edition-simp"), ("使(全部、许多)完全腐烂", None)),           # 源头括号不配平
@@ -73,7 +73,7 @@ R3_KNOWN = (
     (("〔形〕моли́тва的形容词\n#::～ дом祈祷室；教堂.", "zh-edition-simp"), (None, criteria.ZH_HIDE["meta"])),
     (("，复二-вок〔阴〕〈俗〉＝о́бувь", "zh-edition-simp"), (None, criteria.ZH_HIDE["pointer"])),
     (("〔形〕简化的；缩写的", "zh-edition-simp"), ("简化的；缩写的", None)),                        # 不带外文字母 ≠ 元描述
-    (("统治，〔中〕〈雅〉统治，主宰.", "zh-edition-simp"), ("统治\n〈雅〉统治，主宰", None)),          # 维基短释义粘着纸质条目
+    (("统治，〔中〕〈雅〉统治，主宰.", "zh-edition-simp"), ("统治\n统治，主宰", None)),          # 维基短释义粘着纸质条目
     (("〔形〕: гомери́ческий смех(或хо́хот）狂笑；哈哈大笑.", "zh-edition-simp"),
      ("гомери́ческий смех(或хо́хот）狂笑；哈哈大笑", None)),                                      # 冒号后的短语就是释义
     (("-о́л〔形〕无角的\n～ая коро́ва无角母泞?", "zh-edition-simp"), ("无角的", None)),              # 例句里的乱码不连坐
@@ -189,13 +189,13 @@ def checks(con):
     out.append(("E7", not (uns or miss), "" if not (uns or miss) else
                 "没登记的源 %s ／ 一行证据都没有的源 %s" % (uns, miss)))
 
-    # ── E8 标签：bucket 值域；源头自己的 grammar 必须在 GRAMMAR_TAGS 里 ───────
-    bk = {r[0] for r in con.execute("SELECT DISTINCT bucket FROM sense_tag")}
+    # ── E8 标签：kind 值域（对齐其余八门五桶）；源头自己的 grammar 必须在 GRAMMAR_TAGS 里 ──
+    bk = {r[0] for r in con.execute("SELECT DISTINCT kind FROM sense_tag")}
     bad_b = sorted(bk - BUCKETS)
-    bad_g = q("SELECT COUNT(*) FROM sense_tag WHERE bucket='grammar' AND src NOT LIKE 'entry:%%' "
+    bad_g = q("SELECT COUNT(*) FROM sense_tag WHERE kind='grammar' AND src NOT LIKE 'entry:%%' "
               "AND value NOT IN (%s)" % ",".join("'%s'" % t for t in criteria.GRAMMAR_TAGS))
     out.append(("E8", not (bad_b or bad_g), "" if not (bad_b or bad_g) else
-                "bucket 值域外 %s ／ 义项级 grammar 不在 GRAMMAR_TAGS 里 %s" % (bad_b, bad_g)))
+                "kind 值域外 %s ／ 义项级 grammar 不在 GRAMMAR_TAGS 里 %s" % (bad_b, bad_g)))
 
     # ── E9 🔴 R11：库里重数「落下的」＋ 统计里「有意不落的」＝ 存档（逐个标签）──────
     try:
@@ -203,7 +203,7 @@ def checks(con):
         stats = json.loads(STATS.read_text("utf-8"))
         landed = collections.Counter(dict(con.execute(
             "SELECT t.value, COUNT(DISTINCT s.entry_id) FROM sense_tag t JOIN sense s ON s.id=t.sense_id "
-            "WHERE t.bucket='grammar' AND (t.src LIKE 'entry:%' OR t.src LIKE '%+entry') "
+            "WHERE t.kind='grammar' AND (t.src LIKE 'entry:%' OR t.src LIKE '%+entry') "
             "GROUP BY t.value").fetchall()))
         skipped = collections.Counter(stats["r11_skipped"])
         bad9 = ["%s：库里落 %d ＋ 不落 %d ≠ 存档 %d" % (t, landed[t], skipped[t], arch.get(t, 0))
@@ -411,8 +411,8 @@ def _mutations():
          # E13：只有 pl 证据的词从 d 类变成 e 类；E3（5b 之后才有）：来自 pl 证据的破例义项没了证据
          {"E3", "E13"},
          ["DELETE FROM sense_src WHERE src='pl-edition'"]),
-        ("E8", "往 sense_tag 塞一个值域外的 bucket", set(),
-         ["UPDATE sense_tag SET bucket='«变异»' WHERE id=(SELECT MIN(id) FROM sense_tag)"]),
+        ("E8", "往 sense_tag 塞一个值域外的 kind", set(),
+         ["UPDATE sense_tag SET kind='«变异»' WHERE id=(SELECT MIN(id) FROM sense_tag)"]),
         ("E9", "删掉一批 R11 落下的 entry 级标签", set(),
          ["DELETE FROM sense_tag WHERE (src LIKE 'entry:%' OR src LIKE '%+entry') AND value='reflexive'"]),
         # E18（11-12 补声明）：被塞的那条（#504593）是 zh-s 洗过的 ⇒ 出版文本≠判据重算

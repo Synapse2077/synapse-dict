@@ -27,6 +27,7 @@
 """
 import argparse
 import collections
+import json
 import sqlite3
 import sys
 import time
@@ -127,8 +128,11 @@ def collect(conn, limit=None, verbose=True):
                                 junk_tags.update(junk)
                             if extra:
                                 st["词族：源头给了两个不同分组 ⇒ 取第一个"] += 1
+                        tags = [] if kind == "word_family" else sorted(
+                            {x for x in (it.get("tags") or []) if x})
+                        tags_json = json.dumps(tags, ensure_ascii=False) if tags else None
                         rows.append([word_id, entry_id, sense_id, kind, None, rg, fg, tgt, resolve(tgt),
-                                     None, src, "rel:%s:%s:%s:%d" % (sref, lvl, field, i)])
+                                     None, src, "rel:%s:%s:%s:%d" % (sref, lvl, field, i), tags_json])
                         st["收：%s" % kind] += 1
             if pos == "verb":
                 for fi, f in enumerate(e.get("forms") or []):
@@ -136,7 +140,7 @@ def collect(conn, limit=None, verbose=True):
                     if not hit:
                         continue
                     rows.append([word_id, entry_id, None, "aspect_pair", hit[1], None, None, hit[0],
-                                 resolve(hit[0]), None, src, "rel:%s:forms:aspect:%d" % (sref, fi)])
+                                 resolve(hit[0]), None, src, "rel:%s:forms:aspect:%d" % (sref, fi), None])
                     st["收：aspect_pair"] += 1
         if verbose:
             print("   …%s 扫完（%.0fs）" % (src, time.time() - t0), flush=True)
@@ -206,9 +210,9 @@ def write(rows, conn, rebuild=False):
         if rebuild:
             s.execute("DELETE FROM sense_relation")
         s.executemany("INSERT INTO sense_relation(word_id,entry_id,sense_id,kind,subkind,rel_group,form_group,"
-                      "target,target_id,hidden,hidden_why,src,src_ref) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                      ((r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], 1 if r[9] else 0, r[9], r[10], r[11])
-                       for r in rows))
+                      "target,target_id,hidden,hidden_why,src,src_ref,tags) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                      ((r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], 1 if r[9] else 0, r[9], r[10],
+                        r[11], r[12]) for r in rows))
 
 
 def main():

@@ -98,9 +98,14 @@ export function phraseHeadword(db: PhraseDB, word: string): string | null {
     try { return db.prepare(sql).get(...args) ? true : false; } catch { return null; }
   };
   const row = (() => {
-    // 大小写不敏感：短语行与词头的大小写可能不同（`the Free World` vs `the free world`）。
-    try { return db.prepare('SELECT id FROM dict WHERE word = ? COLLATE NOCASE OR word_norm = ? COLLATE NOCASE LIMIT 1').get(word, word) as { id?: number } | undefined; }
-    catch { return undefined; }
+    // 2026-12-30（ru 美化）：先走**有索引**的 `word` / `word_norm` 精确查找；原写法
+    //   `word COLLATE NOCASE` 在 BINARY 索引上用不上 ⇒ dict 97 万～123 万行全表扫，
+    //   每调一次 getPhrase 扫一遍（闸里几十次调用几十分钟）。大小写不敏感兜底留在最后。
+    try {
+      return (db.prepare('SELECT id FROM dict WHERE word = ? LIMIT 1').get(word)
+        ?? db.prepare('SELECT id FROM dict WHERE word_norm = ? LIMIT 1').get(word)
+        ?? db.prepare('SELECT id FROM dict WHERE word = ? COLLATE NOCASE OR word_norm = ? COLLATE NOCASE LIMIT 1').get(word, word)) as { id?: number } | undefined;
+    } catch { return undefined; }
   })();
   if (!row?.id) return null;
   const wid = row.id;

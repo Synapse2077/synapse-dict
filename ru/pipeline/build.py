@@ -39,7 +39,7 @@ vi 的阶段 8 的教训更狠一层：⭐**「哪些行才真的落库」也是
    而 `sense` 层要到阶段 5 才有 ⇒ **这一步它们一条都落不了库**。
    🔴 **不许静默丢掉**：本文件把它们的条数算出来并落进 `data/work/ru/`，
       同时记欠账 **R11**，而 R11 **带锁**（账的闸：`sense` 一非空而
-      `sense_tag(bucket='grammar')` 还是空的就判红）。
+      `sense_tag(kind='grammar')` 还是空的就判红）。
       `[[dont-say-source-lacks-what-we-skipped]]`：「源头没有」和「我们没抽」
       要在结构上分开 —— 这一批是**我们还没抽**。
 

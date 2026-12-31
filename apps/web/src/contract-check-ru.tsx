@@ -19,7 +19,7 @@ import { getService } from '@synapse-dict/dict-core';
 import { RussianEntryView, EXAMPLES } from './App';
 import { POS_LABELS, REL_LABELS, RU_POS_LABELS, RU_RELATION_LABELS, RU_INFL_TAG_LABELS, RU_GRAMMAR_LABELS,
   RU_USAGE_LABELS, RU_USAGE_UNPRINTED, RU_FAMILY_POS_LABELS, RU_FAMILY_FORM_LABELS, RU_ASPECT_SUBKIND_LABELS,
-  RU_ETYM_TYPE_LABELS, RU_EDITION_LABELS, RU_EXAMPLE_TAG_LABELS } from '@synapse-dict/dict-labels';
+  RU_ETYM_TYPE_LABELS, RU_EDITION_LABELS, RU_EXAMPLE_TAG_LABELS, RU_TOPIC_LABELS, TOPIC_LABELS, ruRelTagLabel } from '@synapse-dict/dict-labels';
 
 const svc = getService('ru') as unknown as { getEntry(w: string): any;
   search(p: string, l: number): Array<{ word: string }>;
@@ -38,6 +38,9 @@ function domainGaps(): string[] {
   need('词性', q('SELECT DISTINCT pos AS v FROM entry'), (v) => !!(RU_POS_LABELS[v] ?? POS_LABELS[v]));
   need('关系种类', q('SELECT DISTINCT kind AS v FROM sense_relation WHERE hidden = 0'), (v) => !!(RU_RELATION_LABELS[v] ?? REL_LABELS[v]));
   need('词族词性组', q('SELECT DISTINCT rel_group AS v FROM sense_relation WHERE rel_group IS NOT NULL'), (v) => !!RU_FAMILY_POS_LABELS[v]);
+  need('关系标签', [...new Set(q('SELECT DISTINCT tags AS v FROM sense_relation WHERE tags IS NOT NULL')
+    .flatMap((v) => { try { const x = JSON.parse(v); return Array.isArray(x) ? x : []; } catch { return []; } }) as string[])],
+    (v) => ruRelTagLabel(v) !== null);
   need('词族构词组', [...new Set(q('SELECT DISTINCT form_group AS v FROM sense_relation WHERE form_group IS NOT NULL')
     .flatMap((v) => v.split('+')))], (v) => !!RU_FAMILY_FORM_LABELS[v]);
   need('体对 subkind', [...new Set(q('SELECT DISTINCT subkind AS v FROM sense_relation WHERE subkind IS NOT NULL')
@@ -45,10 +48,17 @@ function domainGaps(): string[] {
   const infl = new Set<string>();
   for (const v of q('SELECT DISTINCT tags AS v FROM inflection')) for (const t of (v ?? '').split('|')) infl.add(t);
   need('变位表标签', [...infl].filter((t) => !t.startsWith('src-')), (v) => !!RU_INFL_TAG_LABELS[v]);
-  need('语法标签', q("SELECT DISTINCT value AS v FROM sense_tag WHERE bucket = 'grammar'"), (v) => !!RU_GRAMMAR_LABELS[v]);
-  // 语体标签：要么映射、要么在冻结的「有意不印」名单里 —— 新值进来就红，不静默丢
-  need('语体标签', q("SELECT DISTINCT value AS v FROM sense_tag WHERE bucket = 'label'"),
-    (v) => !!RU_USAGE_LABELS[v] || RU_USAGE_UNPRINTED.has(v));
+  // 2026-12-31 五桶对齐：kind = register / usage / region / topic / grammar
+  need('标签桶', q('SELECT DISTINCT kind AS v FROM sense_tag'),
+    (v) => ['register', 'usage', 'region', 'topic', 'grammar'].includes(v));
+  const tagOk = (kind: string, v: string) => RU_USAGE_UNPRINTED.has(v) || (kind === 'topic'
+    ? !!(RU_TOPIC_LABELS[v] ?? TOPIC_LABELS[v])
+    : kind === 'grammar' ? !!(RU_GRAMMAR_LABELS[v] ?? RU_USAGE_LABELS[v]) : !!RU_USAGE_LABELS[v]);
+  for (const [what, kind] of [['语域标签', 'register'], ['用法标签', 'usage'], ['地区标签', 'region'],
+    ['语法标签', 'grammar'], ['领域标签', 'topic']] as const) {
+    // 要么映射、要么在冻结的「有意不印」名单里 —— 新值进来就红，不静默丢
+    need(what, q(`SELECT DISTINCT value AS v FROM sense_tag WHERE kind = '${kind}'`), (v) => tagOk(kind, v));
+  }
   need('词源类型', q('SELECT DISTINCT etym_type AS v FROM etymology WHERE etym_type IS NOT NULL'), (v) => !!RU_ETYM_TYPE_LABELS[v]);
   need('版名', q('SELECT DISTINCT src AS v FROM entry'), (v) => !!RU_EDITION_LABELS[v]);
   // R25（2026-11-05）：例句标签 —— 展示层对没映射的键**不印**（不拿英文键兜底），所以漏映射只能在这里逮
@@ -69,7 +79,7 @@ const vis = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/&quot;/g, '
 /** 标签区（词性/标签/关系种类/词族分组/变位表头）里的文字 —— 这些地方**只许是中文**。 */
 function labelSpans(html: string): string[] {
   const out: string[] = [];
-  const re = /class="(ru-pos|ru-chip|ru-rel-kind|ru-family-pos|ru-infl-tag)"[^>]*>([^<]*)</g;
+  const re = /class="(pos-group-label|ru-etym-type|rel-tag|ru-rel-kind|ru-family-pos|ru-infl-tag|sense-chip[^"]*)"[^>]*>([^<]*)</g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(html))) out.push(m[2]);
   // 变位表的表头单元格
@@ -91,7 +101,7 @@ const CHECKS: Check[] = [
     } },
   // ② 词形页：指针印出来、目标可点
   { id: 'C2', word: 'воды', name: '词形页印出「是 вода 的属格单数」且目标可点',
-    hit: (t, _e, h) => (t.includes('这个词形是') && /ru-pointer-go[^>]*>→ вода/.test(h) ? null : '没有可点的 → вода 指针') },
+    hit: (t, _e, h) => (t.includes('词形') && /ru-pointer-go[^>]*>→ вода/.test(h) ? null : '没有可点的 → вода 指针') },
   // ③ 名词变格表：6×2，表头中文、格子里是带重音的形式
   { id: 'C3', word: 'вода', name: '名词变格表 6 格 × 单复数，带重音',
     // 🔴 只看**表里**：第一版查整页，`воды́` 在例句/指针里也有 ⇒ 清掉表里的重音变异照样绿（变异逮到的）
@@ -110,9 +120,9 @@ const CHECKS: Check[] = [
     // 🔴 只看词族的分组标题：第一版查整页的「形容词」，别处的标签也有 ⇒ 分组整个丢了照样绿（变异逮到的）
     hit: (t, _e, h) => (t.includes('同根词') && /class="ru-family-pos">形容词</.test(h) && t.includes('полувековой')
       ? null : '同根词区没按词性分组') },
-  // ⑥ 模型中文必须标「机翻」（读者要分得出源头中文与买来的中文）
-  { id: 'C6', word: 'вода', name: '模型译文标「机翻」',
-    hit: (t) => (t.includes('机翻') ? null : '模型中文例句没有「机翻」标注') },
+  // ⑥ 2026-12-30 用户定：机翻标签统统不印（页面任何位置都不许出现「机翻」）
+  { id: 'C6', word: 'вода', name: '页面不印「机翻」标签',
+    hit: (t, _e, h) => ((t + h).includes('机翻') ? '页面上仍出现「机翻」标签' : null) },
   // ⑦ 藏起来的东西一个都不许印
   { id: 'C7', word: 'тараса', name: '词源占位 `От ??` 不印',
     hit: (t) => (t.includes('??') ? '页面上出现了 ??' : null) },
@@ -154,24 +164,29 @@ const CHECKS: Check[] = [
   // ⑩ R22（2026-11-02）：源头没给目标的词形页 —— 目标靠屈折层反查（`inferred_target`）。
   //    这两页在那之前**什么释义/指针都印不出来**（ru 版形动词、fr 版姓氏变格各一个样本）
   { id: 'C20', word: 'взбулгаченный', name: '形动词页印出可点的 → взбулгачить（反查目标）',
-    hit: (t, _e, h) => (t.includes('这个词形是') && /ru-pointer-go[^>]*>→ взбулгачить/.test(h) ? null : '没有可点的 → взбулгачить') },
+    hit: (t, _e, h) => (t.includes('词形') && /ru-pointer-go[^>]*>→ взбулгачить/.test(h) ? null : '没有可点的 → взбулгачить') },
   { id: 'C21', word: 'Янкова', name: '姓氏变格页印出可点的 → Янков（反查目标）',
-    hit: (t, _e, h) => (t.includes('这个词形是') && /ru-pointer-go[^>]*>→ Янков</.test(h) ? null : '没有可点的 → Янков') },
+    hit: (t, _e, h) => (t.includes('词形') && /ru-pointer-go[^>]*>→ Янков</.test(h) ? null : '没有可点的 → Янков') },
   // ⑪ R32：fr 版指针说明印中文（解析出的标签），法语原文不上页面
   { id: 'C22', word: 'Янкова', name: '姓氏变格页的指针说明印中文、不印法语原文',
     hit: (t) => (t.includes('宾格') && !/Accusatif|Génitif|singulier/.test(t) ? null : '指针说明不是中文（或法语原文漏出来）') },
   // ⑫ R21（2026-11-02 补闸；展示层阶段 9 已按此实现、而一直没有闸守着）：词形页上读音与带重音拼写**不许并排配对**
   //    —— `лисы` 是 ли́сы（单数属格）／лисы́（复数主格）两个义项各一种重音，读音配错对就是错的。读音单独一行。
-  { id: 'C23', word: 'лисы', name: '词形页读音单独成行、不与带重音拼写配对（R21）',
-    hit: (_t, _e, h) => (!/class="ru-prons"/.test(h) && /ru-prons-form/.test(h) ? null : '读音被并进了带重音拼写那一行') },
+  { id: 'C23', word: 'лисы', name: '词形页读音单独成行（胶囊）、不与带重音拼写配对（R21）',
+    hit: (_t, _e, h) => (!h.includes('ru-prons-form')
+      && /class="ru-prons">[\s\S]*?class="phonetic-row"[\s\S]*?class="phonetic-btn/.test(h)
+      ? null : '词形页读音没有用独立一行胶囊') },
   // ⑬ R31（2026-11-03）：同组里中文一字不差的义项只印一行（`ель` 的「云杉」中文版一遍、英文版机翻又一遍）。
   //    两个方向：云杉、冷杉**各**只印一次（并了）且**都还在**（没把不同的中文并成一条）；并起来那行带着英文版的 spruce、
   //    不再标「机翻」（中文版是源头给的）、标出两个来源。
   { id: 'C24', word: 'ель', name: '中文相同的义项只印一行、不同的不并（R31）',
     hit: (_t, _e, h) => {
-      const n = (z: string) => (h.match(new RegExp(`class="ru-zh">${z}`, 'g')) ?? []).length;
+      // 2026-12-31：标签转 sense_tag 后 `〈转〉云杉木材` 剥成 `云杉木材`；按**整条中文**
+      // 精确匹配（不是前缀匹配），否则 `云杉木材` 会被算成「云杉」印多次。
+      const rx = (z: string) => new RegExp(`class="sense-zh">${z}(?=<|$)`, 'g');
+      const n = (z: string) => (h.match(rx(z)) ?? []).length;
       if (n('云杉') !== 1 || n('冷杉') !== 1) return `云杉 印了 ${n('云杉')} 次、冷杉 ${n('冷杉')} 次（应各 1 次）`;
-      const li = h.split('<li').find((x) => x.includes('class="ru-zh">云杉')) ?? '';
+      const li = h.split('<li').find((x) => rx('云杉').test(x)) ?? '';
       if (!li.includes('spruce')) return '并起来那行丢了英文版的 spruce';
       if (li.includes('机翻')) return '中文版给过同一句中文，仍标了「机翻」';
       if (!/ru-sense-srcs/.test(li)) return '并起来那行没标来源';
@@ -188,21 +203,117 @@ const CHECKS: Check[] = [
       return s.includes('алфави́т') && s.includes('алфа́вит') ? null : `词头重音只印了「${s}」（另一个候选被挑掉了）`;
     } },
   // ⑮ R32 收尾（2026-11-03）：解析不成标签的 vi/pl/fr 指针说明印**过了术语核对的机翻中文**、标「机翻」，越南语原文不上页面
-  { id: 'C26', word: 'фоторепотёре', name: '越南文指针说明印中文（机翻）、不印越南语原文（R32）',
-    hit: (t) => (t.includes('前置格单数') && t.includes('机翻') && !/Dạng|cách|số ít/.test(t) ? null : '越南语原文漏到页面上（或没标机翻）') },
+  { id: 'C26', word: 'фоторепотёре', name: '越南文指针说明印中文（不标机翻）、不印越南语原文（R32）',
+    hit: (t) => (t.includes('前置格单数') && !t.includes('机翻') && !/Dạng|cách|số ít/.test(t) ? null : '越南语原文漏到页面上（或仍标了机翻）') },
   // ⑯ R32 结清（2026-11-05）：人工裁决不印的指针 —— `они` 页上不许出现源头指向法语词 `elles` 的那条
   { id: 'C27', word: 'они', name: '不印的指针没漏出来（R32：目标是法语词 elles）',
     hit: (t) => (!/\belles\b/.test(t) ? null : '页面上出现了指向法语词 elles 的指针') },
   // ⑰ R25（2026-11-05）：源头标成搭配的例句，**那一条例句自己**前面印「搭配」（只读那一个例句块，不读整页 —— C25 的教训）
-  { id: 'C28', word: 'обиняк', name: '源头标的搭配在例句上印出「搭配」（R25）',
+  { id: 'C28', word: 'обиняк', name: '源头标的搭配进入「短语与习语」区（不再留在例句）',
     hit: (_t: string, _e: any, h: string) => {
-      // 🔴 第一版按「包含 без обиняков」找 ⇒ 先撞上 ru 版整句「Я буду говорить прямо, без обиняков.」（那条本就没标签）。
-      //    ⇒ 认**正文就是**这个搭配的那一块（去掉标签芯片与重音后以它开头）
-      const plain = (b: string) => b.replace(/<span class="ru-chip">[^<]*<\/span>/g, '').replace(/<[^>]*>/g, '').replace(/\u0301/g, '').trim();
-      const blk = (h.match(/<div class="ru-example"[^>]*>[\s\S]*?<\/div>/g) ?? []).find((b) => plain(b).startsWith('без обиняков'));
-      if (!blk) return '页面上找不到正文为「без обиняков」的例句';
-      return blk.includes('class="ru-chip">搭配<') ? null : '「без обиняков」前面没有印「搭配」';
+      // 2026-12-30 美化：collocation 例句已入 phrase 表并移出普通例句区
+      const sec = (h.match(/<section class="entry-section phrase-groups[\s\S]*?<\/section>/) ?? [''])[0];
+      const txt = sec.replace(/<[^>]*>/g, ' ').replace(/\u0301/g, '');
+      if (!txt.includes('без обиняков')) return '短语区找不到「без обиняков」';
+      if (!txt.includes('直截了当地')) return '短语区缺中文「直截了当地」';
+      if (!txt.includes('搭配')) return '短语区缺「搭配」分组';
+      const plain = (b: string) => b.replace(/<[^>]*>/g, '').replace(/\u0301/g, '').trim();
+      const ex = (h.match(/<li class="example-item"[^>]*>[\s\S]*?<\/li>/g) ?? [])
+        .filter((b) => plain(b).startsWith('без обиняков'));
+      return ex.length === 0 ? null : 'collocation 例句仍留在普通例句区';
     } },
+  // ⑲' 2026-12-30 美化：proverb 关系拆到「短语与习语」—「谚语」组
+  { id: 'C32', word: 'вес', name: '谚语关系拆到「短语与习语」—「谚语」组',
+    hit: (_t: string, _e: any, h: string) => {
+      const sec = (h.match(/<section class="entry-section phrase-groups[\s\S]*?<\/section>/) ?? [''])[0];
+      const txt = sec.replace(/<[^>]*>/g, ' ');
+      if (!txt.includes('на вес золота')) return '短语区找不到「на вес золота」';
+      if (!txt.includes('昂贵，无价')) return '谚语缺中文「昂贵，无价」';
+      if (!txt.includes('谚语')) return '短语区缺「谚语」分组';
+      const inPhrase = (txt.match(/на вес золота/g) ?? []).length;
+      return inPhrase === 1 ? null : `短语区内「на вес золота」出现 ${inPhrase} 次（应为 1）`;
+    } },
+  // ⑱ 2026-12-30 ru 美化：例句 ≥3 条时组件曾只印前 2 条、把第 3 条丢了（slice(0,2) + slice(3)）
+  { id: 'C30', word: 'Абаев', name: '3 条例句全印（修复前丢第 3 条）',
+    hit: (t) => (['Василий Иванович Абаев.', 'Ахсарбек Магометович Абаев.', 'Генрих Николаевич Абаев.']
+      .every((x) => t.includes(x)) ? null : '3 条例句没有全部印出来（丢第 3 条）') },
+  // ㉔ 2026-12-30 美化（第二批）：例句换共用 CollapsibleExamples / 出处 `——`
+  { id: 'C37', word: 'вода', name: '例句用共用 example-item/example-list、出处 `——`',
+    hit: (_t, _e, h) => (h.includes('class="example-list"') && h.includes('class="example-item"')
+      && /class="ex-ref"><span class="ex-ref-from">——<\/span>/.test(h) ? null : '例句结构/出处格式没换成标准') },
+  // ㉕ 2026-12-30 美化（第二批）：词汇关系标题/两列 grid/带「词」标签
+  { id: 'C38', word: 'вода', name: '词汇关系：标题 + 两列 grid + 「近义词」等带词标签',
+    hit: (_t, _e, h) => (h.includes('词汇关系') && h.includes('class="rel-row ru-rel-row"')
+      && /class="rel-kind ru-rel-kind">近义词</.test(h) ? null : '词汇关系标题/grid/标签未对齐') },
+  // ㉙ 2026-12-30 跨版词源归并：en etym_no 骨架把 ru/zh 义项按同源词形挂到同一支
+  { id: 'C42', word: 'лук', name: '跨版词源归并：洋葱/弓/外貌三支各自聚拢（en+ru+zh）',
+    hit: (_t, _e, h) => {
+      const parts = h.split('class="etym-label">').slice(1).map((x) => x.replace(/<[^>]*>/g, ' '));
+      if (parts.length !== 3) return `词源支数应为 3（实际 ${parts.length}）`;
+      if (!/词源 ①/.test(parts[0]) || !/洋葱/.test(parts[0])) return '词源 ① 不是洋葱支';
+      if (!/词源 ②/.test(parts[1]) || !/弓/.test(parts[1])) return '词源 ② 不是弓支';
+      if (!/词源 ③/.test(parts[2]) || !/外貌/.test(parts[2])) return '词源 ③ 不是外貌支';
+      if (/0 条/.test(h) || /etym-text-none/.test(h)) return '出现空词源支（0 条／暂无该支词源说明）';
+      if (!h.includes('etym-unlabeled') || !h.includes('etym-hash')) return '未映射的兜底支没有「词源 ？」';
+      if (!h.includes('etym-group-end')) return '词源分支最后没有用 └ 收口';
+      return null;
+    } },
+  // ㉚ 2026-12-30：同一支词源跨多个词性组只印一次标题/正文，最后一个分支必须 └（весь 7 组同属词源 ①）
+  { id: 'C44', word: 'весь', name: '词源支跨词性组合并：词源 ① 只印一次、末支 └ 收口',
+    hit: (_t, _e, h) => {
+      const ones = (h.match(/class="etym-label">词源 ①/g) ?? []).length;
+      if (ones !== 1) return `词源 ① 印了 ${ones} 次（同一支跨多个词性组应只印一次）`;
+      if (!h.includes('etym-group-end')) return '最后一个词源支没有 └ 收口';
+      if (/etym-group-mid[^"]*"[^>]*>(?:(?!etym-group-end)[\s\S])*<\/div><\/section>\s*$/.test(h)) return '';
+      return null;
+    } },
+  // ㉖ 2026-12-30 美化（第 6 项）：指针区移到释义之后 + 紧凑行内样式
+  { id: 'C39', word: 'воды', name: '指针进 WordFormsSection 的逆向槽、在释义之后',
+    hit: (_t, _e, h) => {
+      if (!h.includes('class="ru-pointers"') || !/class="form-row-label">(所属词条|参见)</.test(h)) return '指针区没有放进词形区的逆向槽';
+      const pi = h.indexOf('class="ru-pointers"');
+      const si = h.indexOf('class="sense-item"');
+      return si >= 0 && pi < si ? '指针区仍在义项之前' : null;
+    } },
+  // ㉗ 2026-12-30 美化（第 7 项）：读音改共用 .phonetic-btn 胶囊（主音可播、其余静态、>3 更多）
+  { id: 'C40', word: 'монсеньор', name: '读音胶囊：主音按钮 + 静态胶囊（共用 .phonetic-btn）',
+    hit: (_t, _e, h) => (h.includes('class="phonetic-row"')
+      && /class="phonetic-btn"[^>]*title="(播放语音|暂无音源)"/.test(h)
+      && h.includes('class="phonetic-btn is-static"') ? null : '读音胶囊没接上共用 .phonetic-btn') },
+  // ㉘ 2026-12-30 美化（第 5 项）：词形区接共用 WordFormsSection
+  { id: 'C41', word: 'вода', name: '词形区用共用 WordFormsSection（全页一个、顶级板块）',
+    hit: (_t, _e, h) => {
+      const n = (h.match(/class="entry-section entry-forms"/g) ?? []).length;
+      if (n !== 1 || !h.includes('>词形</h3>')) return `entry-forms 应为 1 个（实际 ${n}）`;
+      // 必须出现在释义 section 之后，而不是嵌在 ru group 里
+      const si = h.indexOf('class="entry-section entry-senses');
+      const fi = h.indexOf('class="entry-section entry-forms"');
+      return si >= 0 && fi > si ? null : '词形区不在释义之后';
+    } },
+  // ⑳ 2026-12-30 美化（第一批）：释义标题统计 + 仅显示释义/隐藏例句开关
+  { id: 'C33', word: 'вода', name: '释义标题统计（含词源分支配额）+ 仅显示释义/隐藏例句按钮',
+    hit: (_t, _e, h) => (/class="section-count">（共 \d+ 条 · 词源 ① \d+ · 词源 ② \d+）</.test(h)
+      && h.includes('仅显示释义') && h.includes('隐藏例句') ? null : '缺释义标题统计（含分支）或模式开关') },
+  // ㉑ 2026-12-30 美化：义项折叠（首屏 6 条）
+  { id: 'C34', word: 'СК', name: '义项折叠：超过 6 条给「…展开剩余 N 条义项」',
+    hit: (t) => (/…展开剩余 \d+ 条义项/.test(t) ? null : 'СК（104 条义项）没有折叠入口') },
+  // ㉒ 2026-12-30 美化：原文释义 ClampText + 语言徽标
+  { id: 'C35', word: 'вода', name: '原文释义带 RU/EN 语种徽标（ClampText）',
+    hit: (_t, _e, h) => (/class="sense-src-lang">RU</.test(h) && /class="sense-src-lang">EN</.test(h)
+      ? null : '原文释义缺 RU/EN 语言徽标') },
+  // ㉓ 2026-12-30 美化：词源前移到义项之前 + 多支分支符 + 摘要全文入口
+  { id: 'C36', word: 'вода', name: '词源在义项之前、多支画分支符、摘要+全文',
+    hit: (_t, _e, h) => {
+      const ei = h.indexOf('class="etym-text');
+      const si = h.indexOf('class="sense-item"');
+      if (ei < 0 || si < 0 || ei > si) return '词源不在义项之前';
+      if (!/class="etym-label">词源 ①/.test(h)) return '多支词源没有编号';
+      if (!h.includes('etym-group-mid') || !h.includes('etym-group-end')) return '多支词源没有 ├/└ 分支符';
+      return null;
+    } },
+  // ⑲ 2026-12-30 美化：topic 桶补中文映射后用标准 .sense-chip 显示
+  { id: 'C31', word: 'ксилофон', name: '领域标签照标准 .sense-chip 显示（topic 桶）',
+    hit: (_t, _e, h) => (/class="sense-chip top">音乐</.test(h) ? null : '看不到领域标签「音乐」') },
   // ⑨ 读者口径的标签覆盖：标签区一个英文键都不许漏出来（ko：映射表与展示层读不同列 ⇒ 徽标全空/漏键）
   ...['вода', 'замок', 'показать', 'полвека', 'все', 'Москва', 'идти', 'красный', 'быть', 'дом'].map((w, i) => ({
     id: `L${i + 1}`, word: w, name: `「${w}」标签区没有漏出英文键`,
@@ -283,8 +394,6 @@ if (!MUTATE) {
     ['C3', '变格表丢了带重音的形式', (_w, e) => { e.inflections.forEach((r: any) => { r.stressed = null; }); return e; }],
     ['C4', '体对丢了', (_w, e) => { e.relations = e.relations.filter((r: any) => r.kind !== 'aspect_pair'); return e; }],
     ['C5', '词族分组丢了', (_w, e) => { e.relations.forEach((r: any) => { r.relGroup = null; }); return e; }],
-    ['C6', '模型标记丢了', (_w, e) => { e.examples.forEach((x: any) => { if (x.zhSrc) x.zhSrc = 'zh-edition-trad'; });
-      e.senses.forEach((s: any) => s.glosses.forEach((g: any) => { g.model = false; })); return e; }],
     ['C7', '占位回到词源', (w, e) => { if (w === 'тараса') e.etymologies.push({ entryId: e.entries[0].id, etymNo: 0, text: 'От ??', etymType: null, src: 'ru-edition' }); return e; }],
     ['C8', '构词示意式被放出来', (w, e) => { if (w === 'на-') e.examples.push({ senseId: null, entryId: e.entries[0].id, text: 'на- (na-) + идти́ (idtí, “to go”) → найти́', ref: null, zh: null, zhSrc: null, en: null, src: 'en-edition' }); return e; }],
     ['C9', '指针词源被放出来', (w, e) => { if (w === 'день') e.etymologies.push({ entryId: e.entries[0].id, etymNo: 0, text: 'See the etymology of the corresponding lemma form.', etymType: null, src: 'en-edition' }); return e; }],
@@ -330,6 +439,8 @@ if (!MUTATE) {
       (h) => h + '<button data-audio-file="Ru-ноги.ogg"></button>'],
     ['C29', 'ебать', '真人录音换成浏览器原生播放器',
       (h) => h + '<audio controls src="x"></audio>'],
+    ['C6', 'вода', '「机翻」标签被重新印出来',
+      (h) => h + '<span class="ru-mt">机翻</span>'],
   ];
   for (const [id, word, why, inject] of htmlMuts) {
     const e = svc.getEntry(word);

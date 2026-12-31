@@ -1,3 +1,5 @@
+import { REL_TAG_LABELS } from './common.js';
+
 // ============================================================================
 // 俄语专属映射表。2026-10-25（ru 阶段 9a）。
 //
@@ -6,7 +8,7 @@
 //
 // ═══ 🔴🔴 键是展示层**真的 SELECT 的那一列** ═══
 // 词性键是 `entry.pos`（不是 `dict.pos` —— 那是词形级的斜杠合并串，ko 栽过：双方一致报全绿而徽标全空）；
-// 变位表键是 `inflection.tags` 拆开后的单个标签；义项标签键是 `sense_tag.value`（按 `bucket` 分表）。
+// 变位表键是 `inflection.tags` 拆开后的单个标签；义项标签键是 `sense_tag.value`（按 `kind` 分五桶）。
 // ============================================================================
 
 /** 词性覆盖层：查不到就落回全局 POS_LABELS。 */
@@ -22,11 +24,15 @@ export const RU_POS_LABELS: Record<string, string> = {
 
 /** 关系种类：全局 REL_LABELS 没有的 6 种。 */
 export const RU_RELATION_LABELS: Record<string, string> = {
+  // 2026-12-30 美化：标准 §7.1 组名统一带「词」（全局 REL_LABELS 是「近义/反义…」旧短名）
+  synonym: '近义词', antonym: '反义词', hypernym: '上位词', hyponym: '下位词',
+  holonym: '整体词', meronym: '部分词', coordinate: '同类词', related: '相关词', derived: '派生词',
   // 🔴 ru 版 «Родственные слова» —— 同根词族，**不是**「派生词」也不是「相关词」（RU_PLAN §5.3）
   word_family: '同根词',
   // 🔴 体对：外审两家一致指出 zh-t 那 4,093 条里混着方式体（поработать），源头没标 ⇒ 标题不写「完成体伙伴」
   aspect_pair: '体的对应词',
   abbreviation: '缩写', paronym: '形近词', descendant: '后代词', troponym: '方式下位词',
+  proverb: '谚语',
 };
 
 /** 体对的 subkind（源头标签，不猜）。 */
@@ -141,7 +147,7 @@ export const RU_INFL_TAG_LABELS: Record<string, string> = {
   aorist: '不定过去时',
 };
 
-/** 义项语法标签（sense_tag bucket=grammar）。 */
+/** 义项语法标签（sense_tag kind=grammar）。 */
 export const RU_GRAMMAR_LABELS: Record<string, string> = {
   transitive: '及物', intransitive: '不及物', reflexive: '反身', pronominal: '代词性', passive: '被动',
   inanimate: '非动物', animate: '动物', relational: '关系', masculine: '阳性', feminine: '阴性', neuter: '中性',
@@ -182,7 +188,8 @@ export const RU_GRAMMAR_LABELS: Record<string, string> = {
   'third-person': '第三人称',
 };
 
-/** 义项语体/领域标签（sense_tag bucket=label）—— 只放全局 REGISTER_LABELS 没有或意思不同的。 */
+/** 义项语体/用法/地区标签（sense_tag kind=register/usage/region）—— 五桶结构对齐后
+ *  非 topic/grammar 的标签共用这张中文表（值域由 C11 全值域守）。 */
 /** 例句标签（R25／B31，2026-11-05）：`example.tags` 的受控值域（`ru/pipeline/criteria.EXAMPLE_TAG_ORDER`）。
  *  ⚠️ 不借 `RU_INFL_TAG_LABELS`：那张里 `pejorative`＝「指小表蔑」（构词后缀义），印在例句上是错的。 */
 export const RU_EXAMPLE_TAG_LABELS: Record<string, string> = {
@@ -192,38 +199,38 @@ export const RU_EXAMPLE_TAG_LABELS: Record<string, string> = {
 };
 
 export const RU_USAGE_LABELS: Record<string, string> = {
-  colloquial: '口', figuratively: '转', slang: '俚', dated: '旧', historical: '史', derogatory: '贬',
-  vulgar: '粗', literary: '书', archaic: '古', obsolete: '废', dialectal: '方', poetic: '诗', rare: '罕',
-  Internet: '网', neologism: '新', humorous: '谑', informal: '非正式', idiomatic: '习语', regional: '地区',
-  offensive: '冒犯', slur: '蔑称', ironic: '讽', euphemistic: '婉', vernacular: '俗', formal: '正式',
-  uncommon: '少用', abbreviation: '缩写', morpheme: '语素', letter: '字母',
+  colloquial: '口语', figuratively: '转义', slang: '俚语', dated: '过时', historical: '历史', derogatory: '贬义',
+  vulgar: '粗俗', literary: '书面', archaic: '古旧', obsolete: '已废', dialectal: '方言', poetic: '诗歌', rare: '罕用',
+  Internet: '网络', neologism: '新词', humorous: '诙谐', informal: '非正式', idiomatic: '习语', regional: '地区性',
+  offensive: '冒犯', slur: '蔑称', ironic: '反讽', euphemistic: '委婉', vernacular: '本土说法', formal: '正式',
+  uncommon: '少见', abbreviation: '缩写', morpheme: '语素', letter: '字母',
   // ── 2026-10-25 补：契约闸「全值域覆盖」逼出来的（抽样页只逮到 emphatic 一个） ──
   adverb: '副词用法',
   adjective: '形容词用法',
   broadly: '广义',
-  ethnic: '民族',
+  ethnic: '族群',
   anatomy: '解剖',
   Greek: '希腊',
-  nonstandard: '不规范',
-  childish: '儿语',
+  nonstandard: '非标准',
+  childish: '童语',
   'by-personal-gender': '按人的性别',
-  proscribed: '不规范',
+  proscribed: '非规范',
   disapproving: '不赞成',
-  sarcastic: '讽',
-  Roman: '罗马',
+  sarcastic: '讽刺',
+  Roman: '古罗马',
   specifically: '特指',
   pronoun: '代词用法',
   person: '指人',
   metonymically: '转喻',
   Northern: '北部',
-  taboo: '禁忌',
-  literally: '字面',
+  taboo: '禁忌语',
+  literally: '字面义',
   'no-genitive': '无属格',
   Biblical: '圣经',
   'Central-Asia': '中亚',
   rhetoric: '修辞',
-  bureaucratese: '公文腔',
-  mildly: '略',
+  bureaucratese: '官腔',
+  mildly: '轻度',
   English: '英语',
   onomatopoeic: '拟声',
   subjective: '主观',
@@ -243,12 +250,66 @@ export const RU_USAGE_LABELS: Record<string, string> = {
   familiar: '通俗',
   sometimes: '有时',
   Southern: '南部',
-  endearing: '爱称',
+  endearing: '亲昵',
   Judaism: '犹太教',
   diminutive: '指小',
   invariable: '不变',
   especially: '尤指',
   Pskov: '普斯科夫',
+  // 2026-12-31：zh 释义里 `〈…〉` 标签转 sense_tag 时补的语体/用法键（C11 全值域守）
+  jargon: '行话', professional: '行业用语', youth: '青年用语', soviet: '苏联时期',
+  nominalized: '名词化', foreign: '外来语',
+  // 2026-12-31 第二轮：把残余 zh 词典缩写转标签时补的键
+  Wikipedia: '维基百科', augmentative: '指大', 'automotive-jargon': '汽车行话',
+  'climbing-jargon': '登山行话', 'criminal-jargon': '犯罪行话', 'criminal-slang': '犯罪俚语',
+  'diminutive-affectionate': '指小表爱', 'film-jargon': '电影行话', 'financial-jargon': '金融行话',
+  honorific: '敬称', humble: '谦让', interjection: '感叹词', 'police-jargon': '警察行话',
+  'political-jargon': '政治行话', 'prefix-usage': '前缀', 'professional-jargon': '行业行话',
+  'pronominal-adverb': '代副词', 'railway-jargon': '铁路行话', stative: '状态',
+  'student-slang': '学生行话', 'student-usage': '学生用语', technical: '专业',
+  'technical-jargon': '技术行话', 'word-formation': '构词', 'youth-jargon': '青年行话',
+  // 2026-12-31：对齐全局 REGISTER_LABELS 的标准文案
+  emphatic: '强调',
+  elevated: '高雅',
+  meliorative: '褒义',
+  approving: '褒义',
+  proverbial: '谚语',
+};
+
+/** 义项领域标签（sense_tag kind=topic）覆盖层：全局 TOPIC_LABELS 已覆盖
+ *  ru 的 377 个值里的 369 个；这里只补缺失的 8 个（2026-12-30 美化补齐，C11 全值域守）。 */
+export const RU_TOPIC_LABELS: Record<string, string> = {
+  'English': '英语',
+  'gastronomy': '美食学',
+  'speleology': '洞穴学',
+  'polygraphy': '印刷业',
+  'musical-note': '音符',
+  'telegram': '电报',
+  'regionalism': '方言',
+  'internet': '互联网',
+  'electrotechnology': '电工技术',
+  'cutting': '切削',
+  'cranes': '起重机',
+  'barbering': '理发',
+  'birds': '鸟类',
+  'cinema': '电影',
+  'geophysics': '地球物理学',
+  'hydraulic-engineering': '水利工程',
+  'military-history': '军事史',
+  'music-history': '音乐史',
+  'philology': '语文学',
+  'printing-history': '印刷史',
+  'publicistic': '政论',
+  'railway': '铁路',
+  'spaceflight': '航天',
+  'specialized': '专业用语',
+  // 2026-12-31 第二轮残余领域缩写
+  'animation': '动画', 'chinese-philosophy': '中国哲学', 'circus-history': '马戏史',
+  'cultural-studies': '文化学', 'culture': '文化', 'folk-poetry': '民间诗歌',
+  'geodesy': '大地测量', 'international': '国际', 'leatherworking': '制革',
+  'metallography': '金相学', 'narcotics': '毒品', 'printmaking': '版画',
+  'religious-history': '宗教史', 'social-work': '社会工作', 'sound': '声音',
+  'superstition': '迷信', 'symbol': '符号', 'woodcut': '木刻', 'yoga': '瑜伽',
 };
 
 /** 版名（来源标注；同一个词三版各说一遍时读者要分得出）。 */
@@ -271,7 +332,7 @@ export const RU_ETYM_TYPE_LABELS: Record<string, string> = {
   abbreviation: '缩略', unknown: '来源不明',
 };
 
-/** 义项语体标签里**有意不印**的长尾（2026-10-25 值域快照：出现 <10 次的 149 个、合计 355 行）。
+/** 义项标签里**有意不印**的长尾（原只在 label 桶，2026-12-31 五桶拆分后跨 register/usage/region/grammar/topic）（2026-10-25 值域快照：出现 <10 次的 149 个、合计 355 行）。
  *  地名（`Kaluga`）、模板错误（`error-lua-exec`）、英文限定语（`with-negation`）—— 印英文原词对中文读者是噪声，逐个译不值。
  *  🔴 **这是带锁的冻结名单**：契约闸 C11 断言库里每个值要么在 RU_USAGE_LABELS、要么在这里 ——
  *  源头加一个新值就红，不会像第一版那样 `?? null` **静默丢掉**。 */
@@ -426,3 +487,45 @@ export const RU_USAGE_UNPRINTED: ReadonlySet<string> = new Set([
   'with-negation',
   'without-noun',
 ]);
+
+
+// ── 关系项标签（sense_relation.tags，2026-12-31 补）──
+// 其他门都有这一列并在页面印中文徽标；ru 关系抽取原先没存。覆盖层只放
+// common REL_TAG_LABELS / RU_GRAMMAR_LABELS / RU_USAGE_LABELS 没有的 68 个值。
+export const RU_RELATION_TAG_LABELS: Record<string, string> = {
+  deliberate: '故意', 'addressee-masculine': '男性受话者', 'addressee-feminine': '女性受话者',
+  'addressee-singular': '单数受话者', 'gender-neutral': '中性',
+  Belarusian: '白俄罗斯语', Kazakh: '哈萨克语', Azerbaijani: '阿塞拜疆语',
+  Moldavian: '摩尔多瓦语', Kyrgyz: '吉尔吉斯语', Tajik: '塔吉克语', Turkmen: '土库曼语',
+  Russian: '俄语', Greek: '希腊语', Norse: '古诺斯', Muslim: '穆斯林', Jewish: '犹太',
+  Catholic: '天主教', Hinduism: '印度教', katakana: '片假名',
+  Limburg: '林堡', Bern: '伯尔尼', Georgia: '格鲁吉亚', 'Saint-Petersburg': '圣彼得堡',
+  Ukraine: '乌克兰', Russia: '俄罗斯', China: '中国', India: '印度', Peru: '秘鲁',
+  Kursk: '库尔斯克', Pskov: '普斯科夫', Southern: '南部', 'Central-Asia': '中亚',
+  'Middle-Ages': '中世纪', Ancient: '古代',
+  relative: '关系', compound: '复合', patronymic: '父称', intimate: '亲昵',
+  calque: '仿译', abstract: '抽象', concrete: '具体', variant: '变体',
+  ellipsis: '省略', privative: '残缺', clipping: '截短词', '-i': '-i',
+  continuative: '继续体', simplified: '简体', traditional: '繁体',
+  toponymic: '地名', comeronym: '并列部分词', substantive: '名词性',
+  contemplative: '静观体', reduced: '简略', expressively: '表情', irregular: '不规则',
+  superior: '上位', demonym: '居民名', euphemism: '委婉语', scornfully: '轻蔑',
+  'word-forming': '构词', officially: '正式', ordinal: '序数', neutral: '中性',
+  elevatedly: '高雅', commonly: '常用', periphrastic: '迂说',
+  'no-singulative': '无单数', cardinal: '基数', uninflected: '不变格',
+  contemporary: '当代', possibly: '可能', initialism: '首字母缩写',
+  prefix: '前缀', suffix: '后缀', phrase: '短语', surname: '姓氏', semelfactive: '一次体',
+  name: '专名', 'proper-noun': '专名', particle: '语气词', symbol: '符号',
+  // 关系类型自身的冗余标签不显示（与 common REL_TAG_LABELS 的 synonym/antonym 同规则）
+  derived: '', 'alt-of': '', definition: '',
+};
+
+/** 关系项 tag → 中文；null = 未登记的未知值（契约闸 C11 会报）。已知但有意不印 (空串) 返回 ''。 */
+export function ruRelTagLabel(tag: string): string | null {
+  if (!tag) return null;
+  if (Object.prototype.hasOwnProperty.call(REL_TAG_LABELS, tag)) return REL_TAG_LABELS[tag];
+  if (Object.prototype.hasOwnProperty.call(RU_RELATION_TAG_LABELS, tag)) return RU_RELATION_TAG_LABELS[tag];
+  if (Object.prototype.hasOwnProperty.call(RU_GRAMMAR_LABELS, tag)) return RU_GRAMMAR_LABELS[tag];
+  if (Object.prototype.hasOwnProperty.call(RU_USAGE_LABELS, tag)) return RU_USAGE_LABELS[tag];
+  return null;
+}
